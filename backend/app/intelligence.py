@@ -145,7 +145,8 @@ def export_stix_bundle(limit: int = Query(1000, ge=1, le=5000),
     objects = []
     included_ids = set()
     for item in db.scalars(select(AttackObject).where(
-        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False)
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False),
+        AttackObject.object_type.notin_(["x-mitre-tactic", "x-mitre-matrix"])
     ).order_by(AttackObject.object_type, AttackObject.name).limit(limit)).all():
         data = {"type": item.object_type, "spec_version": "2.1", "id": item.stix_id,
             "created": stix_time(item.modified_at) or stix_time(datetime.now(timezone.utc)),
