@@ -403,6 +403,17 @@ def correlate_intelligence():
                         event_id=event.id,attack_object_id=obj.id,correlation_type="event_attack_cve",
                         confidence=90,evidence=f"Same CVE {cve.upper()} is explicitly present in event and ATT&CK description."))
                     created+=1
+                    # When an IOC is also present in this event, materialize the full IOC -> event -> CVE -> ATT&CK chain.
+                    event_text=" ".join((event.title or "",event.summary or "",event.url or "",event.external_id or ""))
+                    for ioc in iocs:
+                        indicator=ioc.ioc_value or ""
+                        if len(indicator)<6:continue
+                        if re.search(r"(?<![A-Za-z0-9._-])"+re.escape(indicator)+r"(?![A-Za-z0-9._-])",event_text,re.IGNORECASE):
+                            key=f"ioc-event-cve-attack:{ioc.id}:{event.id}:{obj.id}:{cve.upper()}"
+                            session.add(IntelligenceCorrelation(correlation_key=key,ioc_id=ioc.id,event_id=event.id,
+                                attack_object_id=obj.id,correlation_type="ioc_event_cve_attack",confidence=95,
+                                evidence=f"Exact IOC match in event; event and ATT&CK object both explicitly reference {cve.upper()}."))
+                            created+=1
         session.commit()
     logging.info("Intelligence correlation rebuild completed: %d links",created)
 
