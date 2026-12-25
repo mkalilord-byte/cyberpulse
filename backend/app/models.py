@@ -3,6 +3,7 @@ from sqlalchemy import String, Text, DateTime, Integer, Float, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
+
 class Event(Base):
     __tablename__ = "events"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -23,4 +24,18 @@ class Event(Base):
     epss_percentile: Mapped[float | None] = mapped_column(Float, nullable=True)
     enrichment_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+
+class CollectorRun(Base):
+    __tablename__ = "collector_runs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_name: Mapped[str] = mapped_column(String(160), index=True)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    items_before: Mapped[int] = mapped_column(Integer, default=0)
+    items_after: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 Index("ix_events_category_published", Event.category, Event.published_at)
+Index("ix_collector_runs_source_started", CollectorRun.source_name, CollectorRun.started_at)
