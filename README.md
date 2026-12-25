@@ -313,7 +313,7 @@ Evidence semantics are intentionally distinct:
 - **Exploit-DB** is treated as a public exploit reference; it does not prove exploitation in the wild.
 - Missing matches mean no evidence in the currently collected sources, not proof that no exploit exists.
 
-The vulnerability component of the Strategic Risk Engine now considers public Exploit-DB references alongside CVSS, EPSS and CISA KEV. Its internal vulnerability-component weights are CVSS 50%, EPSS 25%, CISA KEV 15% and Exploit-DB 10%, renormalized over available evidence. The overall strategic index dimensions remain unchanged.
+The vulnerability component of the Strategic Risk Engine now considers public Exploit-DB references alongside CVSS, EPSS and CISA KEV. Its internal vulnerability-component weights are CVSS 50%, EPSS 25%, CISA KEV 15% and public Exploit-DB reference 10% (the reference signal is capped at 75/100), renormalized over available evidence. The overall strategic index dimensions remain unchanged.
 
 ### Malware Intelligence 2.0 API
 
