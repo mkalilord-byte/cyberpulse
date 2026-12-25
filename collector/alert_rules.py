@@ -66,3 +66,19 @@ def assess_vulnerability_alert(event, min_cvss=9.0, min_epss=0.50):
             "CVSS and EPSS are separate prioritization signals."
         ),
     }
+
+
+def format_alert_message(severity, title, message, evidence=None, max_length=3900):
+    """Render a concise, newline-safe message with deduplicated source references."""
+    lines = ["CyberPulse | " + str(severity or "info").upper(), str(title or ""), str(message or "")]
+    seen = set()
+    for item in evidence or []:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url") or item.get("reference")
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        label = item.get("label") or item.get("signal") or "Source"
+        lines.append(str(label) + ": " + str(url))
+    return "\\n".join(lines)[:max(1, int(max_length))]
