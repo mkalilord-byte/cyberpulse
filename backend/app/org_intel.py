@@ -185,6 +185,18 @@ def _event_dict(e):
         "category":e.category,"severity":e.cvss_severity or e.severity,"cvss_score":e.cvss_score,
         "epss_score":e.epss_score,"published_at":e.published_at,"external_id":e.external_id}
 
+def _monthly_activity(matched_events):
+    buckets={}
+    for event in matched_events:
+        observed=event.published_at or event.collected_at
+        if observed is None:continue
+        month=observed.strftime("%Y-%m")
+        row=buckets.setdefault(month,{"month":month,"events":0,"vulnerabilities":0,"critical":0})
+        row["events"]+=1
+        if event.category=="vulnerability":row["vulnerabilities"]+=1
+        if (event.cvss_severity or event.severity or "").lower()=="critical":row["critical"]+=1
+    return sorted(buckets.values(),key=lambda x:x["month"])[-18:]
+
 def _organization_records(db, events):
     result=[]
     catalog=list(ORGANIZATIONS)
