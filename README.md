@@ -323,3 +323,7 @@ The vulnerability component of the Strategic Risk Engine now considers public Ex
 Profiles include IOC counts, source diversity, reputation summaries, observation recency and documented ATT&CK relationships. Exact malware labels and framework relationships are contextual leads only; they do not prove infection, sample execution or actor attribution.
 
 The dashboard exposes these capabilities under **Advanced Threat Intel**. All views are bounded and read-only; the existing collector remains responsible for source ingestion.
+
+- `GET /api/advanced-intel/attack-coverage` — aggregate explicit ATT&CK technique references and stored event-to-technique correlations by tactic, with source evidence and limitations.
+
+ATT&CK coverage is a measure of technique mapping in collected public intelligence, not the defensive detection coverage of an organization. Unmapped events are not treated as proof that no technique applies.
