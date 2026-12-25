@@ -15,7 +15,7 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 
 ## Organization & Country Intelligence
 - A dedicated workspace builds organization and country profiles from the public event corpus.
-- Organization matching uses a curated, explicit company/brand alias catalogue and displays matched aliases, sector, headquarters reference, matched reporting, CVE references, and any stored IOC / ATT&CK correlations linked to those event records.
+- Organization matching uses a curated, explicit company/brand alias catalogue plus vendor names supplied by CISA KEV records. Profiles display matched aliases, sector (or Unclassified), headquarters reference when catalogued, matched reporting, CVE references, and any stored IOC / ATT&CK correlations linked to those event records.
 - Country matching detects country-name mentions in article title, summary and source name. Country profiles show matched terms, reporting, vulnerability references and organizations co-mentioned in the same event records.
 - Publisher-country metadata is separately labeled when a source can be mapped to a known national CERT/CSIRT. It is not conflated with a country mentioned in an article.
 - API: `GET /api/org-intel/overview`, `GET /api/org-intel/organizations?q=&country=&sector=`, `GET /api/org-intel/organizations/{slug}`, `GET /api/org-intel/countries?q=`, and `GET /api/org-intel/countries/{code}`.
