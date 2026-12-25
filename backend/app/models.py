@@ -110,3 +110,21 @@ class AttackRelationship(Base):
 
 Index("ix_attack_objects_type_external", AttackObject.object_type, AttackObject.external_id)
 Index("ix_attack_relationship_refs", AttackRelationship.source_ref, AttackRelationship.target_ref)
+
+
+class CollectorRuntime(Base):
+    __tablename__ = "collector_runtime_status"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    process_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    cycle_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cycle_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_cycle_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="starting")
+    cycle_number: Mapped[int] = mapped_column(Integer, default=0)
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_cycle_duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    successful_sources: Mapped[int] = mapped_column(Integer, default=0)
+    failed_sources: Mapped[int] = mapped_column(Integer, default=0)
+    skipped_sources: Mapped[int] = mapped_column(Integer, default=0)
