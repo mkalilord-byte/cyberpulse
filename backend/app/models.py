@@ -1,0 +1,21 @@
+from datetime import datetime, timezone
+from sqlalchemy import String, Text, DateTime, Integer, Index
+from sqlalchemy.orm import Mapped, mapped_column
+from .db import Base
+
+class Event(Base):
+    __tablename__ = "events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_key: Mapped[str] = mapped_column(String(512), unique=True, index=True)
+    source_name: Mapped[str] = mapped_column(String(160), index=True)
+    category: Mapped[str] = mapped_column(String(48), index=True)
+    title: Mapped[str] = mapped_column(String(500))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    url: Mapped[str] = mapped_column(String(2048))
+    severity: Mapped[str] = mapped_column(String(24), default="unknown", index=True)
+    confidence: Mapped[str] = mapped_column(String(24), default="unassessed")
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    external_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+
+Index("ix_events_category_published", Event.category, Event.published_at)
