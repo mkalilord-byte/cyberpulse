@@ -123,7 +123,7 @@ def intelligence_data_quality(db: Session = Depends(get_db)):
         if (row.ioc_id and row.ioc_id not in ioc_ids)
         or (row.event_id and row.event_id not in event_ids)
         or (row.attack_object_id and row.attack_object_id not in attack_ids))
-    runs = db.scalars(select(CollectorRun).order_by(CollectorRun.started_at.desc())).all()
+    runs = db.scalars(select(CollectorRun).order_by(CollectorRun.started_at.desc()).limit(500)).all()
     source_status = {}
     for run in runs:
         if run.source_name not in source_status:
@@ -200,7 +200,7 @@ def export_stix_bundle(limit: int = Query(1000, ge=1, le=5000),
             "name": (item.malware or item.threat_type or item.ioc_type or "CyberPulse indicator")[:240],
             "pattern": pattern, "pattern_type": "stix", "valid_from": stix_time(item.first_seen) or created,
             "labels": [str(item.threat_type or "malicious-activity")[:80]],
-            "confidence": max(0, min(100, int(item.confidence or 50)))}
+            "confidence": max(0, min(100, int(item.confidence if item.confidence is not None else 50)))}
         if item.reference:
             indicator["external_references"] = [{"source_name": item.source_name or "CyberPulse",
                 "url": item.reference}]
