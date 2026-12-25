@@ -5,6 +5,7 @@ type Campaign={stix_id:string;id:string|null;name:string;description:string;url:
 type Vulnerability={id:number;title:string;summary:string;url:string;source:string;published_at:string|null;cves:string[];cvss:number|null;cvss_severity:string|null;epss:number|null;epss_percentile:number|null;priority:{score:number|null;coverage:number;kev:boolean;method:string}};
 type Chain={event_id:number;event:string;url:string;source:string;published_at:string|null;cves:string[];techniques:{id:string|null;name:string;url:string|null;tactics:string[];evidence:string;matched_cves:string[];confidence:string}[];linked_intelligence?:{type:string;name:string;external_id:string|null;url:string|null;relationship:string;confidence:number;evidence:string}[];iocs?:{id:number;value:string;type:string;malware:string|null;source:string;reputation_score:number|null;reference:string|null}[];sequence_semantics:string};
 type Timeline={kind:string;id:string;title:string;description:string;timestamp:string|null;source:string;url:string|null;cves:string[]};
+type Quality={generated_at:string;counts:Record<string,number>;checks:Record<string,number>;sources:Record<string,{status:string;started_at:string|null;finished_at:string|null;error:string}>;notes:string[]};
 const API='/api/intelligence';
 const date=(v:string|null)=>v?new Date(v).toLocaleString():'Date not supplied';
 const clean=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim();
@@ -16,25 +17,27 @@ export default function IntelligenceWorkbench(){
  const [chains,setChains]=useState<Chain[]>([]);
  const [timeline,setTimeline]=useState<Timeline[]>([]);
  const [summary,setSummary]=useState<Record<string,number>>({});
+ const [quality,setQuality]=useState<Quality|null>(null);
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let active=true;const timer=setTimeout(async()=>{
   setLoading(true);
   try{
    const p=encodeURIComponent(query.trim());
-   const urls=[`${API}/summary`,`${API}/malware?limit=100&q=${p}`,`${API}/campaigns?limit=100&q=${p}`,`${API}/vulnerabilities?limit=100&q=${p}`,`${API}/attack-chains?limit=100&q=${p}`,`${API}/timeline?limit=200&q=${p}`];
+   const urls=[`${API}/summary`,`${API}/malware?limit=100&q=${p}`,`${API}/campaigns?limit=100&q=${p}`,`${API}/vulnerabilities?limit=100&q=${p}`,`${API}/attack-chains?limit=100&q=${p}`,`${API}/timeline?limit=200&q=${p}`,`${API}/data-quality`];
    const responses=await Promise.all(urls.map(x=>fetch(x)));
    if(responses.some(x=>!x.ok))throw new Error('API error');
-   const [s,m,c,v,a,t]=await Promise.all(responses.map(x=>x.json()));
-   if(active){setSummary(s);setMalware(m);setCampaigns(c);setVulns(v.items||[]);setChains(a);setTimeline(t.items||[]);setError('')}
+   const [s,m,c,v,a,t,dq]=await Promise.all(responses.map(x=>x.json()));
+   if(active){setSummary(s);setMalware(m);setCampaigns(c);setVulns(v.items||[]);setChains(a);setTimeline(t.items||[]);setQuality(dq);setError('')}
   }catch{if(active)setError('Intelligence APIs are temporarily unavailable.')}
   finally{if(active)setLoading(false)}
  },300);return()=>{active=false;clearTimeout(timer)}},[query]);
  return <section className="intelWorkbench">
-  <div className="toolbar"><div><h3>Intelligence Operations Center</h3><p>Malware profiles, campaign context, vulnerability prioritization, attack-chain evidence and unified timeline.</p></div><span className="correlationTotal">INTELLIGENCE CORE</span></div>
+  <div className="toolbar"><div><h3>Intelligence Operations Center</h3><p>Malware profiles, campaign context, vulnerability prioritization, attack-chain evidence and unified timeline.</p></div><div className="intelActions"><a href={`${API}/stix/bundle?limit=5000`} target="_blank" rel="noreferrer">Export STIX 2.1 ↗</a><span className="correlationTotal">INTELLIGENCE CORE</span></div></div>
   <div className="intelStats">{[['MALWARE / TOOLS',summary.malware_families],['CAMPAIGNS',summary.campaigns],['VULNERABILITY EVENTS',summary.vulnerability_events],['UNIQUE CVEs',summary.unique_cves],['MALWARE SAMPLES',summary.malware_samples],['EXPLOIT REFERENCES',summary.exploit_references],['IOCs',summary.ioc_count],['CORRELATIONS',summary.correlations]].map(([k,v])=><div key={String(k)}><b>{Number(v||0).toLocaleString()}</b><span>{k}</span></div>)}</div>
   <input className="intelSearch" aria-label="Search intelligence core" placeholder="Search malware, aliases, campaigns, CVEs, events or IOC…" value={query} onChange={e=>setQuery(e.target.value)}/>
   {error&&<div className="error">{error}</div>}
   {loading?<div className="empty">Loading intelligence workspace…</div>:<>
+   {quality&&<div className="intelBlock intelWide"><div className="intelHeading"><h4>Data quality & source health</h4><span>{Object.keys(quality.sources).length} collector sources</span></div><div className="intelPills">{Object.entries(quality.checks).map(([k,v])=><span key={k}>{k.replaceAll("_"," ")}: <b>{Number(v).toLocaleString()}</b></span>)}</div><div className="intelPills">{Object.entries(quality.sources).map(([name,s])=><span key={name}>{name}: <b>{s.status}</b>{s.error?(" · "+s.error.slice(0,100)):""}</span>)}</div><p className="attackFoot">{quality.notes.join(" ")}</p></div>}
    <div className="intelColumns">
     <div className="intelBlock"><div className="intelHeading"><h4>Malware intelligence</h4><span>{malware.length} profiles</span></div>{malware.length===0?<p className="intelEmpty">No malware/tool objects match this query.</p>:malware.slice(0,30).map(x=><article key={x.stix_id}><div className="intelItemHead"><b>{x.name}</b><span>{x.id||x.type}</span></div><p>{clean(x.description).slice(0,240)}{x.description.length>240?'…':''}</p>{x.aliases.length>0&&<small>Aliases: {x.aliases.slice(0,8).join(', ')}</small>}<div className="intelPills"><span>{x.ioc_count} linked IOCs</span><span>{x.actors.length} actor links</span><span>{x.correlation_count} correlations</span></div>{x.iocs.slice(0,5).map(i=><div className="intelIOC" key={i.id}><code>{i.value}</code><span>{i.type} · {i.source} · {i.reputation_score===null?'unscored':i.reputation_score+'/100'}</span></div>)}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">ATT&CK reference ↗</a>}</article>)}</div>
     <div className="intelBlock"><div className="intelHeading"><h4>Campaign intelligence</h4><span>{campaigns.length} campaigns</span></div>{campaigns.length===0?<p className="intelEmpty">No campaign objects match this query.</p>:campaigns.slice(0,30).map(x=><article key={x.stix_id}><div className="intelItemHead"><b>{x.name}</b><span>{x.id||'Campaign'}</span></div><p>{clean(x.description).slice(0,240)}{x.description.length>240?'…':''}</p><div className="intelPills"><span>{x.actor_count} actors</span><span>{x.event_count} event links</span><span>{x.correlation_count} correlations</span></div>{x.related_intelligence.slice(0,8).map((r,i)=><small className="intelRelation" key={i}>{r.type.replaceAll('-',' ')} · {r.relationship}: {r.name}</small>)}{x.events.slice(0,4).map(e=><a className="intelEventLink" key={e.id} href={e.url} target="_blank" rel="noreferrer">{e.title} ↗</a>)}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">ATT&CK reference ↗</a>}</article>)}</div>
