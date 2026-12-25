@@ -1,4 +1,4 @@
-import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress
+import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress, re
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
@@ -66,6 +66,17 @@ class IOC(Base):
     reporter:Mapped[str|None]=mapped_column(String(160),nullable=True)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class IntelligenceCorrelation(Base):
+    __tablename__="intelligence_correlations"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    correlation_key:Mapped[str]=mapped_column(String(512),unique=True,index=True)
+    ioc_id:Mapped[int|None]=mapped_column(Integer,nullable=True,index=True)
+    event_id:Mapped[int|None]=mapped_column(Integer,nullable=True,index=True)
+    attack_object_id:Mapped[int|None]=mapped_column(Integer,nullable=True,index=True)
+    correlation_type:Mapped[str]=mapped_column(String(48),index=True)
+    confidence:Mapped[int]=mapped_column(Integer,default=50)
+    evidence:Mapped[str]=mapped_column(Text,default="")
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class CollectorRun(Base):
     __tablename__="collector_runs"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -341,6 +352,60 @@ def collect_attack():
         session.commit()
     logging.info("MITRE ATT&CK Enterprise synced: %d objects, %d relationships",len(accepted),len(relationships))
 
+def correlate_intelligence():
+    """Rebuild explainable IOC/event/ATT&CK correlations from current intelligence data."""
+    with Session() as session:
+        iocs=session.query(IOC).all()
+        events=session.query(Event).all()
+        attack=session.query(AttackObject).filter(AttackObject.revoked.is_(False),AttackObject.deprecated.is_(False)).all()
+        relationships=session.query(AttackRelationship).filter(AttackRelationship.revoked.is_(False)).all()
+        by_stix={obj.stix_id:obj for obj in attack}
+        session.query(IntelligenceCorrelation).delete(synchronize_session=False)
+        created=0
+        for ioc in iocs:
+            value=ioc.ioc_value or ""
+            if len(value)<6:continue
+            pattern=re.compile(r"(?<![A-Za-z0-9._-])"+re.escape(value)+r"(?![A-Za-z0-9._-])",re.IGNORECASE)
+            for event in events:
+                haystack=" ".join((event.title or "",event.summary or "",event.url or "",event.external_id or ""))
+                if pattern.search(haystack):
+                    session.add(IntelligenceCorrelation(correlation_key=f"ioc-event:{ioc.id}:{event.id}",
+                        ioc_id=ioc.id,event_id=event.id,correlation_type="ioc_event_exact",confidence=95,
+                        evidence="Exact IOC value found in event title, summary, URL or external ID."))
+                    created+=1
+            family=(ioc.malware or "").strip().casefold()
+            if family and len(family)>=4:
+                for obj in attack:
+                    if obj.object_type not in {"malware","tool"} or obj.name.strip().casefold()!=family:continue
+                    session.add(IntelligenceCorrelation(correlation_key=f"ioc-attack:{ioc.id}:{obj.id}",
+                        ioc_id=ioc.id,attack_object_id=obj.id,correlation_type="ioc_attack_software",
+                        confidence=85,evidence="IOC malware family exactly matches MITRE ATT&CK software name."))
+                    created+=1
+                    for rel in relationships:
+                        if rel.relationship_type not in {"uses","used-by"}:continue
+                        other=rel.target_ref if rel.source_ref==obj.stix_id else rel.source_ref if rel.target_ref==obj.stix_id else None
+                        target=by_stix.get(other) if other else None
+                        if target and target.object_type in {"attack-pattern","intrusion-set"}:
+                            key=f"ioc-attack-related:{ioc.id}:{target.id}:{rel.stix_id}"
+                            session.add(IntelligenceCorrelation(correlation_key=key,ioc_id=ioc.id,
+                                attack_object_id=target.id,correlation_type="ioc_attack_related",confidence=70,
+                                evidence=f"MITRE STIX '{rel.relationship_type}' relationship connects matched software '{obj.name}' to this ATT&CK object."))
+                            created+=1
+        for event in events:
+            text_value=" ".join((event.title or "",event.summary or "",event.external_id or ""))
+            cves=set(re.findall(r"\bCVE-\d{4}-\d{4,}\b",text_value,re.IGNORECASE))
+            if not cves:continue
+            for obj in attack:
+                if obj.object_type not in {"malware","tool","attack-pattern","intrusion-set"}:continue
+                refs=set(re.findall(r"\bCVE-\d{4}-\d{4,}\b",obj.description or "",re.IGNORECASE))
+                for cve in cves & refs:
+                    session.add(IntelligenceCorrelation(correlation_key=f"event-attack-cve:{event.id}:{obj.id}:{cve.upper()}",
+                        event_id=event.id,attack_object_id=obj.id,correlation_type="event_attack_cve",
+                        confidence=90,evidence=f"Same CVE {cve.upper()} is explicitly present in event and ATT&CK description."))
+                    created+=1
+        session.commit()
+    logging.info("Intelligence correlation rebuild completed: %d links",created)
+
 while True:
     record_run("CISA KEV",collect_kev)
     record_run("RSS feeds",collect_rss)
@@ -348,4 +413,5 @@ while True:
     record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
     record_run("ThreatFox",collect_threatfox,IOC)
     record_run("URLhaus",collect_urlhaus,IOC)
+    record_run("Intelligence correlation",correlate_intelligence,IntelligenceCorrelation)
     time.sleep(max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900"))))
