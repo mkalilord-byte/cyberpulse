@@ -359,7 +359,7 @@ def collect_urlhaus():
 def update_ioc_reputation():
     """Transparent heuristic using feed confidence, source corroboration and recency."""
     now=datetime.now(timezone.utc)
-    source_quality={"ThreatFox":88.0,"URLhaus":82.0}
+    source_quality={"ThreatFox":88.0,"URLhaus":82.0,"MalwareBazaar":90.0}
     with Session() as session:
         rows=session.query(IOC).all()
         for row in rows:
