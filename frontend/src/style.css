@@ -362,3 +362,10 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .collectorDiagnostics{margin-top:18px;padding:14px 16px;border:1px solid #263a50;border-radius:8px;background:#0b1522;color:#91a4ba;font-size:10px;line-height:1.6}.collectorDiagnostics ul{padding-left:18px;margin:8px 0 0}.collectorHealthFooter{margin-top:12px;color:#647b92;font:9px 'DM Mono',monospace}
 @media(max-width:900px){.collectorHealthHero{grid-template-columns:repeat(2,minmax(0,1fr))}.collectorHealthStats{grid-template-columns:repeat(3,minmax(0,1fr))}.collectorInventory{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){.collectorHealthHero{grid-template-columns:1fr 1fr}.collectorHealthStats{grid-template-columns:repeat(2,minmax(0,1fr))}.collectorInventory{grid-template-columns:repeat(2,minmax(0,1fr))}.collectorSourceHeader{display:none}.collectorSourceRow summary{grid-template-columns:minmax(0,1fr) auto;gap:7px}.collectorSourceRow summary>span:nth-child(3),.collectorSourceRow summary>span:nth-child(4){font-size:9px}.collectorSourceRow summary>span:nth-child(3){grid-column:1}.collectorSourceRow summary>span:nth-child(4){grid-column:2;grid-row:2}.collectorSourceRow summary>span:nth-child(2){grid-column:2;grid-row:1}}
+
+
+.collectorQuality{margin:20px 0}.collectorQualityTitle{margin-bottom:10px}.collectorQualityTitle h4{margin:0 0 5px;font-size:12px}.collectorQualityTitle small{color:#8296ac;font-size:9px;line-height:1.5}
+.collectorQualityGrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px}.collectorQualityGrid>div{background:#0d1726;border:1px solid #1b2b40;border-radius:8px;padding:13px;min-width:0}
+.collectorQualityGrid span{display:block;color:#8296ac;font:9px 'DM Mono',monospace;text-transform:uppercase;line-height:1.5;min-height:28px}.collectorQualityGrid b{display:block;color:#e8eef8;font-size:23px;margin:8px 0}.collectorQualityGrid small{display:block;color:#71859b;font-size:9px;line-height:1.5}
+@media(max-width:900px){.collectorQualityGrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.collectorQualityGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
