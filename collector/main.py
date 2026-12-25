@@ -157,6 +157,31 @@ def record_run(source, fn, count_model=Event):
             row.items_after=after; row.error=str(exc)[:4000]; session.commit()
         logging.exception("Collector source %s failed",source)
 
+def collect_exploitdb():
+    """Collect public Exploit-DB RSS references and attach explicit CVE identifiers."""
+    url=os.getenv("EXPLOITDB_RSS_URL","https://www.exploit-db.com/rss.xml")
+    feed=feedparser.parse(url)
+    if getattr(feed,"bozo",False) and not feed.entries:
+        raise RuntimeError("Exploit-DB RSS feed could not be parsed")
+    count=0
+    for entry in feed.entries[:150]:
+        link=entry.get("link",url)
+        title=(entry.get("title") or "Exploit-DB public exploit reference")[:490]
+        summary=(entry.get("summary") or "")[:5000]
+        content=" ".join((title,summary,entry.get("id","")))
+        cves=sorted(set(re.findall(r"\\bCVE-\\d{4}-\\d{4,}\\b",content,re.IGNORECASE)))
+        if not cves:continue
+        published=parse_date(entry)
+        for cve in cves:
+            store(Session(),source_key="exploit-db:"+cve.upper()+":"+hashlib.sha256((entry.get("id") or link).encode()).hexdigest()[:20],
+                source_name="Exploit-DB",category="vulnerability",
+                title=cve.upper()+": "+title,
+                summary=summary+" | Public exploit reference from Exploit-DB; availability does not prove exploitation in the wild.",
+                url=link,severity="unknown",confidence="public_reference",
+                published_at=published,external_id=cve.upper())
+            count+=1
+    logging.info("Exploit-DB CVE references processed: %d",count)
+
 def collect_kev():
     url=os.getenv("CISA_KEV_URL","https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json")
     r=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/0.4"}); r.raise_for_status()
@@ -167,7 +192,7 @@ def collect_kev():
 def enrich_kev():
     cutoff=datetime.now(timezone.utc)-timedelta(days=1)
     with Session() as session:
-        rows=session.query(Event).filter(Event.source_name.like("%CISA KEV%"),Event.external_id.isnot(None)).filter((Event.enrichment_checked_at.is_(None))|(Event.enrichment_checked_at<cutoff)).all()
+        rows=session.query(Event).filter(Event.category=="vulnerability",Event.external_id.isnot(None)).filter((Event.enrichment_checked_at.is_(None))|(Event.enrichment_checked_at<cutoff)).all()
         cves=[e.external_id for e in rows if e.external_id and e.external_id.startswith("CVE-")]
     if not cves:return
     logging.info("Enriching %d KEV CVEs with NVD and EPSS",len(cves))
@@ -183,7 +208,7 @@ def enrich_kev():
                 if not cve_id or not candidates:continue
                 cvss=candidates[0].get("cvssData",{})
                 with Session() as session:
-                    event=session.query(Event).filter_by(external_id=cve_id,source_name="CISA KEV").first()
+                    event=session.query(Event).filter_by(external_id=cve_id).filter(Event.category=="vulnerability").first()
                     if event:
                         event.cvss_score=cvss.get("baseScore"); event.cvss_severity=(cvss.get("baseSeverity") or candidates[0].get("baseSeverity") or "").lower() or None; session.commit()
         except Exception as e:nvd_success=False; logging.warning("NVD enrichment failed for batch starting %s: %s",batch[0],e)
@@ -194,12 +219,12 @@ def enrich_kev():
             response=requests.get("https://api.first.org/data/v1/epss",params={"cve":",".join(batch)},timeout=30); response.raise_for_status()
             for item in response.json().get("data",[]):
                 with Session() as session:
-                    event=session.query(Event).filter_by(external_id=item.get("cve"),source_name="CISA KEV").first()
+                    event=session.query(Event).filter_by(external_id=item.get("cve")).filter(Event.category=="vulnerability").first()
                     if event:
                         event.epss_score=float(item["epss"]) if item.get("epss") is not None else None; event.epss_percentile=float(item["percentile"]) if item.get("percentile") is not None else None; session.commit()
         except Exception as e:epss_success=False; logging.warning("EPSS enrichment failed for batch starting %s: %s",batch[0],e)
     if nvd_success and epss_success:
-        with Session() as session:session.query(Event).filter(Event.source_name.like("%CISA KEV%"),Event.external_id.in_(cves)).update({Event.enrichment_checked_at:datetime.now(timezone.utc)},synchronize_session=False); session.commit()
+        with Session() as session:session.query(Event).filter(Event.category=="vulnerability",Event.external_id.in_(cves)).update({Event.enrichment_checked_at:datetime.now(timezone.utc)},synchronize_session=False); session.commit()
     else:logging.warning("Incomplete enrichment; will retry next collector cycle.")
 
 def parse_ioc_datetime(value):
@@ -274,6 +299,42 @@ def collect_threatfox():
                 item.get("reference"),item.get("tags") or [],item.get("reporter")))
         session.commit()
     logging.info("ThreatFox IOC records processed: %d",count)
+
+def collect_malwarebazaar():
+    """Ingest recent, family-labelled malware hashes from abuse.ch MalwareBazaar."""
+    api_key=os.getenv("MALWAREBAZAAR_AUTH_KEY","").strip()
+    if not api_key:
+        logging.info("MalwareBazaar skipped: configure MALWAREBAZAAR_AUTH_KEY.")
+        return False
+    response=requests.post("https://mb-api.abuse.ch/api/v1/",
+        headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},
+        data={"query":"recent_detections","hours":48},timeout=60)
+    response.raise_for_status()
+    payload=response.json()
+    status=payload.get("query_status")
+    if status not in ("ok","no_results"):
+        raise RuntimeError("MalwareBazaar API returned "+str(status))
+    count=0
+    with Session() as session:
+        for item in payload.get("data") or []:
+            family=(item.get("signature") or "").strip() or None
+            first=parse_ioc_datetime(item.get("first_seen"))
+            last=parse_ioc_datetime(item.get("last_seen"))
+            sha256=item.get("sha256_hash")
+            reference=("https://bazaar.abuse.ch/sample/"+sha256+"/") if sha256 else "https://bazaar.abuse.ch/"
+            tags=[str(x)[:120] for x in (item.get("tags") or []) if x]
+            for field,kind in (("sha256_hash","sha256"),("sha1_hash","sha1"),("md5_hash","md5")):
+                value=item.get(field)
+                if not value:continue
+                metadata=list(tags)
+                for key in ("file_type","file_format","file_arch"):
+                    if item.get(key):metadata.append(key+":"+str(item[key])[:80])
+                if item.get("file_name"):metadata.append("file:"+str(item["file_name"])[:120])
+                count+=bool(upsert_ioc(session,value,"MalwareBazaar",kind,
+                    "malware_sample",family,90,first,last,reference,metadata,
+                    item.get("reporter")))
+        session.commit()
+    logging.info("MalwareBazaar family-labelled hashes processed: %d",count)
 
 def collect_urlhaus():
     api_key=os.getenv("URLHAUS_AUTH_KEY","").strip()
@@ -494,3 +555,30 @@ def correlate_intelligence():
         session.commit()
     logging.info("Evidence-backed intelligence correlation rebuild completed: %d links",created)
 
+
+
+def run_cycle():
+    """Run collectors in dependency order; each source has isolated health telemetry."""
+    record_run("CISA Known Exploited Vulnerabilities",collect_kev)
+    record_run("Exploit-DB",collect_exploitdb)
+    record_run("NVD and FIRST EPSS enrichment",enrich_kev)
+    record_run("RSS threat news",collect_rss)
+    record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
+    record_run("ThreatFox",collect_threatfox,IOC)
+    record_run("URLhaus",collect_urlhaus,IOC)
+    record_run("MalwareBazaar",collect_malwarebazaar,IOC)
+    record_run("IOC reputation scoring",update_ioc_reputation,IOC)
+    record_run("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation)
+
+
+if __name__ == "__main__":
+    interval=max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900")))
+    logging.info("CyberPulse collector started; interval=%s seconds",interval)
+    while True:
+        started=time.monotonic()
+        try:
+            run_cycle()
+        except Exception:
+            logging.exception("Unexpected collector cycle failure")
+        elapsed=time.monotonic()-started
+        time.sleep(max(5,interval-elapsed))
