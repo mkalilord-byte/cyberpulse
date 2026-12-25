@@ -39,3 +39,36 @@ class CollectorRun(Base):
 
 Index("ix_events_category_published", Event.category, Event.published_at)
 Index("ix_collector_runs_source_started", CollectorRun.source_name, CollectorRun.started_at)
+
+
+class AttackObject(Base):
+    __tablename__ = "attack_objects"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    stix_id: Mapped[str] = mapped_column(String(160), unique=True, index=True)
+    object_type: Mapped[str] = mapped_column(String(48), index=True)
+    external_id: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
+    name: Mapped[str] = mapped_column(String(500), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    kill_chain_phases: Mapped[str] = mapped_column(Text, default="[]")
+    platforms: Mapped[str] = mapped_column(Text, default="[]")
+    revoked: Mapped[bool] = mapped_column(default=False)
+    deprecated: Mapped[bool] = mapped_column(default=False)
+    modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_version: Mapped[str] = mapped_column(String(32), default="enterprise-attack")
+
+
+class AttackRelationship(Base):
+    __tablename__ = "attack_relationships"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    stix_id: Mapped[str] = mapped_column(String(160), unique=True, index=True)
+    source_ref: Mapped[str] = mapped_column(String(160), index=True)
+    target_ref: Mapped[str] = mapped_column(String(160), index=True)
+    relationship_type: Mapped[str] = mapped_column(String(80), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    revoked: Mapped[bool] = mapped_column(default=False)
+    modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+Index("ix_attack_objects_type_external", AttackObject.object_type, AttackObject.external_id)
+Index("ix_attack_relationship_refs", AttackRelationship.source_ref, AttackRelationship.target_ref)
