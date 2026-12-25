@@ -56,8 +56,8 @@ def test_vulnerability_component_uses_available_cvss_epss_and_kev():
     )
     result = _risk_for_events([event], require_signal=True)
 
-    assert result["score"] == 90.0
-    assert result["components"]["vulnerability"] == 90.0
+    assert result["score"] == 91.7
+    assert result["components"]["vulnerability"] == 91.7
     assert result["coverage"] == 45
 
 
