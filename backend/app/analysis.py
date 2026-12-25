@@ -209,7 +209,8 @@ def analysis_paths(q: str = Query(..., min_length=2, max_length=200),
     term = q.strip().casefold()
     roots = [key for key, node in nodes.items()
         if term in (node["name"] + " " + str(node.get("subtype") or "") + " " +
-            str(node.get("details", {}).get("external_id") or "")).casefold()]
+            str(node.get("details", {}).get("external_id") or "") + " " +
+            " ".join(node.get("details", {}).get("cves", []))).casefold()]
     roots = roots[:30]
     if not roots:
         return {"query": q, "roots": [], "items": [], "total": 0, "coverage": coverage,
@@ -228,6 +229,8 @@ def analysis_paths(q: str = Query(..., min_length=2, max_length=200),
                 continue
             for edge in adjacency.get(current, []):
                 if edge["family"] not in allowed_families:
+                    continue
+                if edge["family"] == "published_attack_knowledge" and edge["source"] != current:
                     continue
                 other = edge["target"] if edge["source"] == current else edge["source"]
                 if other in node_path:
@@ -262,9 +265,8 @@ def analysis_paths(q: str = Query(..., min_length=2, max_length=200),
 def analysis_hypotheses(limit: int = Query(40, ge=1, le=100),
                         min_families: int = Query(2, ge=2, le=4),
                         db: Session = Depends(_db)):
-    nodes, edges, adjacency, coverage = _build_graph(db)
+    nodes, edges, adjacency, coverage = _cached_graph(db)
     # Components use only persisted correlation and explicit malware-label edges; STIX knowledge is not used to merge incidents.
-    usable = [x for x in edges if x["family"] in {"stored_correlation", "malware_label_overlap"}]
     remaining = set(nodes)
     hypotheses = []
     while remaining:
