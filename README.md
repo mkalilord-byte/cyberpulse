@@ -19,7 +19,7 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - `/api/attack/actors/summary` provides actor and campaign counts.
 - ATT&CK relationships represent published framework knowledge, not attribution of CyberPulse events or ownership of an IOC.
 
-## Automatic intelligence correlation
+## Evidence-backed Actor & Campaign Correlation\n- ATT&CK software objects retain their published aliases. IOC malware-family labels are matched only against exact software names or aliases.\n- Actor links require an official STIX `uses` relationship between an intrusion set and the matched software object. Campaign links additionally require a STIX `attributed-to` relationship connecting the campaign and actor.\n- Every link records the matched feed value, software STIX ID, relationship ID/type/direction, relationship description, scoring confidence and interpretation.\n- These are contextual intelligence associations, not attribution of an IOC, malware sample or event to a threat actor/campaign.\n- `GET /api/intelligence/graph` returns nodes and provenance-bearing edges; optional `q` filters by indicator, malware family, actor, campaign or event.\n\n## Automatic intelligence correlation
 - Rebuilds explainable links after each collector cycle across IOC records, public events and MITRE ATT&CK Enterprise STIX objects.
 - Exact IOC matches in event title, summary, URL or external ID create IOC-to-event links (95% confidence).
 - Exact malware-family name matches to ATT&CK malware/tool objects create software context links; documented STIX `uses` / `used-by` relationships extend these to techniques and intrusion sets (85% / 70%).
@@ -88,7 +88,7 @@ Each collection cycle records source, status, timestamps, event-store counts bef
 - `GET /api/iocs/reputation/summary`
 - `GET /api/attack/actors`
 - `GET /api/attack/campaigns`
-- `GET /api/attack/actors/summary`\n- `GET /api/iocs?q=example&ioc_type=domain&source=ThreatFox&limit=100`\n- `GET /api/attack/summary`
+- `GET /api/attack/actors/summary`\n- `GET /api/intelligence/graph`\n- `GET /api/iocs?q=example&ioc_type=domain&source=ThreatFox&limit=100`\n- `GET /api/attack/summary`
 - `GET /api/attack/tactics`
 - `GET /api/attack/techniques?q=T1059&limit=100`
 - `GET /api/attack/techniques/{external_id}`
