@@ -2,12 +2,13 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import re
+import json
 from fastapi import FastAPI, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from .db import Base, engine, SessionLocal
-from .models import Event, CollectorRun
+from .models import Event, CollectorRun, AttackObject, AttackRelationship
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -159,3 +160,80 @@ def events(
             "risk": risk_assessment(e),
         })
     return output
+
+
+
+def attack_object_payload(obj):
+    return {
+        "stix_id": obj.stix_id, "type": obj.object_type, "external_id": obj.external_id,
+        "name": obj.name, "description": obj.description, "url": obj.url,
+        "tactics": json.loads(obj.kill_chain_phases or "[]"),
+        "platforms": json.loads(obj.platforms or "[]"),
+        "revoked": obj.revoked, "deprecated": obj.deprecated,
+        "modified_at": obj.modified_at, "source_version": obj.source_version,
+    }
+
+
+@app.get("/api/attack/summary")
+def attack_summary(db: Session = Depends(get_db)):
+    counts = db.query(AttackObject.object_type, func.count(AttackObject.id)).filter(
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False)
+    ).group_by(AttackObject.object_type).all()
+    return {"objects": {kind: count for kind, count in counts},
+            "relationships": db.scalar(select(func.count(AttackRelationship.id)).where(AttackRelationship.revoked.is_(False))) or 0,
+            "source": "MITRE ATT&CK Enterprise STIX 2.1"}
+
+
+@app.get("/api/attack/tactics")
+def attack_tactics(q: str | None = Query(None, max_length=160), limit: int = Query(100, ge=1, le=200), db: Session = Depends(get_db)):
+    stmt = select(AttackObject).where(AttackObject.object_type == "x-mitre-tactic", AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False))
+    if q:
+        stmt = stmt.where(AttackObject.name.ilike(f"%{q}%"))
+    rows = db.scalars(stmt.order_by(AttackObject.name).limit(limit)).all()
+    return [attack_object_payload(row) for row in rows]
+
+
+@app.get("/api/attack/techniques")
+def attack_techniques(q: str | None = Query(None, max_length=160), tactic: str | None = None,
+                      platform: str | None = None, limit: int = Query(100, ge=1, le=200),
+                      offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    stmt = select(AttackObject).where(AttackObject.object_type == "attack-pattern",
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False))
+    if q:
+        stmt = stmt.where(or_(AttackObject.name.ilike(f"%{q}%"), AttackObject.external_id.ilike(f"%{q}%"), AttackObject.description.ilike(f"%{q}%")))
+    if tactic:
+        stmt = stmt.where(AttackObject.kill_chain_phases.ilike(f"%{tactic}%"))
+    if platform:
+        stmt = stmt.where(AttackObject.platforms.ilike(f"%{platform}%"))
+    rows = db.scalars(stmt.order_by(AttackObject.external_id, AttackObject.name).limit(limit).offset(offset)).all()
+    return [attack_object_payload(row) for row in rows]
+
+
+@app.get("/api/attack/groups")
+def attack_groups(q: str | None = Query(None, max_length=160), limit: int = Query(100, ge=1, le=200), db: Session = Depends(get_db)):
+    stmt = select(AttackObject).where(AttackObject.object_type == "intrusion-set", AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False))
+    if q:
+        stmt = stmt.where(or_(AttackObject.name.ilike(f"%{q}%"), AttackObject.external_id.ilike(f"%{q}%")))
+    rows = db.scalars(stmt.order_by(AttackObject.name).limit(limit)).all()
+    return [attack_object_payload(row) for row in rows]
+
+
+@app.get("/api/attack/techniques/{external_id}")
+def attack_technique_detail(external_id: str, db: Session = Depends(get_db)):
+    obj = db.scalar(select(AttackObject).where(AttackObject.object_type == "attack-pattern", AttackObject.external_id == external_id.upper()))
+    if not obj:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=404, detail="ATT&CK technique not found")
+    relations = db.scalars(select(AttackRelationship).where(
+        or_(AttackRelationship.source_ref == obj.stix_id, AttackRelationship.target_ref == obj.stix_id),
+        AttackRelationship.revoked.is_(False)
+    ).limit(200)).all()
+    related_ids = {r.source_ref for r in relations} | {r.target_ref for r in relations}
+    related = db.scalars(select(AttackObject).where(AttackObject.stix_id.in_(related_ids))).all() if related_ids else []
+    by_id = {x.stix_id: x for x in related}
+    return {**attack_object_payload(obj), "relationships": [
+        {"type": r.relationship_type, "description": r.description,
+         "source": attack_object_payload(by_id[r.source_ref]) if r.source_ref in by_id else None,
+         "target": attack_object_payload(by_id[r.target_ref]) if r.target_ref in by_id else None}
+        for r in relations
+    ]}
