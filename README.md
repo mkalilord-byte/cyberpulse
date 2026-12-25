@@ -2,7 +2,7 @@
 
 Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional email/Telegram notifications.
 
-## Included in MVP
+## Current capabilities\n- Collector execution telemetry for CISA KEV, RSS and NVD/FIRST enrichment, exposed through public source-health endpoints.\n- Initial CyberPulse Risk Score (0–100) with visible data coverage and contributing factors; it is a transparent heuristic, not an official severity standard.\n- Public dashboard source-health panel and risk indicators.\n\n## Included in MVP
 - CISA Known Exploited Vulnerabilities (KEV) JSON ingestion.
 - RSS ingestion (BleepingComputer, The Hacker News, Krebs by default).
 - Deduplication by stable source key / URL.
@@ -36,7 +36,7 @@ Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or T
 - The MVP does not claim live global attack visibility. DDoS and ransomware claims require dedicated, separately validated sources.
 - Source URLs and publication timestamps are retained. Validate each source's terms before public redistribution.
 
-## Security notes before public deployment
+## Risk score methodology\nThe initial CyberPulse score uses only available factors and renormalizes weights over observed data: CVSS (25%), EPSS (35%), CISA KEV presence (25%) and documented ransomware evidence (15%). The API returns score, level, coverage and factors. Missing inputs are not treated as zero. The score is a CyberPulse heuristic and must not be interpreted as an official CVSS value or a substitute for organizational risk assessment.\n\n## Collector telemetry\nEach collection cycle records source, status, timestamps, event-store counts before/after, and a bounded error message. The public endpoints expose operational status only, not credentials or stack traces. RSS feeds are currently recorded as one logical source.\n\n## Security notes before public deployment
 This Compose file binds web/API ports to loopback. Do not expose it directly to the Internet. Before public release add TLS reverse proxy, admin authentication, rate limiting, secure headers, backup/restore testing, monitoring, dependency scanning and source-specific licensing review. Keep all secrets in an untracked `.env` or secret manager.
 
 ## Repository layout
