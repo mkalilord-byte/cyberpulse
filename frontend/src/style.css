@@ -146,3 +146,24 @@
 @media(max-width:650px){.intelColumns,.intelVulns{grid-template-columns:1fr}.intelStats{grid-template-columns:repeat(2,minmax(0,1fr))}.intelHeading{align-items:flex-start;flex-direction:column}.intelItemHead{flex-direction:column;gap:4px}.intelIOC{align-items:flex-start;flex-direction:column}}
 
 .intelActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.intelActions>a{display:inline-flex;align-items:center;padding:8px 12px;border:1px solid var(--border,#344054);border-radius:8px;text-decoration:none;font-weight:650}.intelActions>a:hover{background:var(--panel,#182230)}
+
+/* Browser-local investigation casebook */
+.casebook{background:#0b1523;border:1px solid #1b2b40;border-radius:10px;padding:17px;margin:0 0 18px}
+.casebookHead,.casebookCaseHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.casebookHead h4{margin:0;font-size:14px}.casebookHead p{margin:5px 0 0;color:#8296ac;font-size:10px}
+.casebook button,.casebook select,.casebook input,.casebook textarea{background:#101d2d;border:1px solid #2a4057;color:#dce7f3;border-radius:6px;padding:9px 10px;font:11px Manrope,sans-serif;min-width:0}
+.casebook button{cursor:pointer;color:#65d5cf}.casebook button:disabled{opacity:.4;cursor:not-allowed}
+.casebookCreate,.casebookAdd{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:13px}
+.casebookSelect{margin-top:9px}.casebookSelect select{width:100%}
+.casebookBody{border-top:1px solid #203249;margin-top:14px;padding-top:13px}
+.casebookCaseHead b{font-size:13px}.casebookCaseHead>div{display:flex;gap:7px}.casebook .casebookDanger{color:#f0a2a2}
+.casebookBody label{display:grid;gap:7px;margin-top:12px;color:#91a5ba;font-size:10px}
+.casebookBody textarea{min-height:100px;resize:vertical;line-height:1.5}
+.casebookEvidence{margin-top:14px}.casebookEvidence>b{font-size:11px}
+.casebookEvidence article{display:grid;grid-template-columns:110px minmax(0,1fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #203249}
+.casebookEvidence article span{color:#66d5cf;font:9px 'DM Mono',monospace}.casebookEvidence article b{font-size:10px;overflow-wrap:anywhere}
+.casebookEvidence article a{grid-column:2;color:#8296ac;font-size:9px;overflow-wrap:anywhere}.casebookEvidence article button{grid-column:3;grid-row:1/3}
+.casebookAdd{grid-template-columns:150px minmax(0,1fr) minmax(0,1fr) auto}
+.casebookBody>small{display:block;color:#71869d;font-size:9px;line-height:1.5;margin-top:12px}
+@media(max-width:750px){.casebookAdd{grid-template-columns:1fr 1fr}.casebookAdd select,.casebookAdd input:first-of-type{grid-column:1/-1}}
+@media(max-width:520px){.casebookCreate{grid-template-columns:1fr}.casebookEvidence article{grid-template-columns:1fr auto}.casebookEvidence article span{grid-column:1/-1}.casebookEvidence article a{grid-column:1}.casebookEvidence article button{grid-column:2;grid-row:2}.casebookAdd{grid-template-columns:1fr}.casebookAdd>*{grid-column:1!important}}
