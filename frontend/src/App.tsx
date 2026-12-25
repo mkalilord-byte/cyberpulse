@@ -32,6 +32,7 @@ export default function App(){
  const [attackQuery,setAttackQuery]=useState('');
  const [category,setCategory]=useState('all'),[source,setSource]=useState(''),[severity,setSeverity]=useState(''),[q,setQ]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [activeView,setActiveView]=useState('overview');
  async function load(){
   try{
    const params=new URLSearchParams({limit:'100'});
@@ -54,10 +55,30 @@ export default function App(){
  }
  useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,fromDate,toDate,attackQuery,iocQuery,iocType,iocSource,iocMalware,actorQuery]);
  function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setFromDate('');setToDate('')}
- return <main>
+ return <div className="appShell">
+  <aside className="sidebar">
+   <div className="sidebarBrand"><div className="logo">C</div><div><b>CyberPulse</b><small>THREAT INTELLIGENCE</small></div></div>
+   <div className="sidebarLabel">WORKSPACE</div>
+   <nav className="sideNav">
+    <button className={activeView==='overview'?'active':''} onClick={()=>setActiveView('overview')}><span>◫</span> Overview</button>
+    <button className={activeView==='feed'?'active':''} onClick={()=>setActiveView('feed')}><span>◉</span> Threat feed</button>
+    <button className={activeView==='attack'?'active':''} onClick={()=>setActiveView('attack')}><span>⌘</span> ATT&CK & Actors</button>
+    <button className={activeView==='iocs'?'active':''} onClick={()=>setActiveView('iocs')}><span>⌁</span> IOC Intelligence</button>
+    <button className={activeView==='operations'?'active':''} onClick={()=>setActiveView('operations')}><span>▦</span> Operations Center</button>
+    <button className={activeView==='graph'?'active':''} onClick={()=>setActiveView('graph')}><span>⌘</span> Intelligence Graph</button>
+    <button className={activeView==='correlations'?'active':''} onClick={()=>setActiveView('correlations')}><span>⇄</span> Correlations</button>
+    <button className={activeView==='sources'?'active':''} onClick={()=>setActiveView('sources')}><span>◌</span> Source health</button>
+   </nav>
+   <div className="sidebarBottom"><i/> SYSTEM ONLINE <small>PUBLIC CTI WORKSPACE</small></div>
+  </aside>
+  <main className="workspace">
+  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',sources:'Data source health'} as Record<string,string>)[activeView]}</h1></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
   <header><div className="brand"><div className="logo">C</div><div><h1>CyberPulse</h1><p>GLOBAL CYBER THREAT INTELLIGENCE</p></div></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
+  {activeView==='overview' && <>
   <section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section>
   <section className="stats"><Stat label="TOTAL EVENTS" value={summary.total_events}/><Stat label="PUBLISHED TODAY" value={summary.published_today}/><Stat label="CISA KEV ENTRIES" value={summary.kev_entries}/><Stat label="CONNECTED SOURCES" value={summary.connected_sources}/></section>
+  </>}
+  {activeView==='feed' && <>
   <section className="toolbar"><div><h3>Threat intelligence feed</h3><p>Search, filter and correlate public threat intelligence</p></div></section>
   <section className="filters">
    <input aria-label="Search intelligence" placeholder="Search CVE, vendor, product or keyword…" value={q} onChange={e=>setQ(e.target.value)}/>
@@ -75,6 +96,8 @@ export default function App(){
    <h4><a href={e.url} target="_blank" rel="noreferrer">{e.title} ↗</a></h4><p>{strip(e.summary)}</p>
    <div className="eventBottom"><span>Confidence: {e.confidence}</span><span>CVSS: {e.cvss_score!==null?`${e.cvss_score.toFixed(1)} · ${(e.cvss_severity||'unrated').toUpperCase()}`:'Not available'}</span><span>EPSS: {e.epss_score!==null?`${(e.epss_score*100).toFixed(2)}% · Pctl ${e.epss_percentile!==null?(e.epss_percentile*100).toFixed(1)+'%':'—'}`:'Not available'}</span><span>Severity: {e.severity==='unknown'?'Not assessed':e.severity}</span>{e.risk.score!==null&&<span className={'risk risk-'+e.risk.level}>CYBER RISK {e.risk.score.toFixed(1)}/100 · {e.risk.coverage}% DATA</span>}{e.exploitation_status==='known_exploited'&&<span className="exploitation">Known exploited · CISA KEV</span>}{e.correlation_count>1&&<span className="correlation">CVE correlation · {e.correlation_count} records</span>}</div>
   </article>)}</section>}
+  </>}
+  {activeView==='attack' && <>
   <section className="attackPanel">
    <div className="toolbar"><div><h3>MITRE ATT&CK Enterprise</h3><p>Adversary tactics, techniques and documented relationships · STIX 2.1</p></div><a className="attackSource" href="https://attack.mitre.org/" target="_blank" rel="noreferrer">MITRE ATT&CK ↗</a></div>
    <div className="attackStats"><div><b>{(attack.objects['attack-pattern']||0).toLocaleString()}</b><span>TECHNIQUES</span></div><div><b>{(attack.objects['x-mitre-tactic']||0).toLocaleString()}</b><span>TACTICS</span></div><div><b>{(attack.objects['intrusion-set']||0).toLocaleString()}</b><span>GROUPS</span></div><div><b>{attack.relationships.toLocaleString()}</b><span>RELATIONSHIPS</span></div></div>
@@ -89,6 +112,8 @@ export default function App(){
    <div className="attackList">{techniques.map(t=><article key={t.external_id||t.name}><div><b>{t.external_id||'ATT&CK'}</b><span>{t.platforms.slice(0,4).join(' · ')}</span></div><h4>{t.url?<a href={t.url} target="_blank" rel="noreferrer">{t.name} ↗</a>:t.name}</h4><p>{strip(t.description).slice(0,260)}{t.description.length>260?'…':''}</p><small>{t.tactics.join(' · ')||'Tactic not specified'}</small></article>)}</div>
    <p className="attackFoot">Dataset: MITRE ATT&CK Enterprise · {attack.source}. Technique mappings are framework data, not automatic attribution of CyberPulse news events.</p>
   </section>
+  </>}
+  {activeView==='iocs' && <>
   <section className="iocPanel">
    <div className="toolbar"><div><h3>IOC Intelligence</h3><p>Malware-associated indicators from abuse.ch · verify before operational use</p></div><a className="attackSource" href="https://abuse.ch/" target="_blank" rel="noreferrer">abuse.ch ↗</a></div>
    <div className="iocStats"><div><b>{iocSummary.total.toLocaleString()}</b><span>INDICATORS</span></div><div><b>{reputationSummary.average_score!==null?reputationSummary.average_score.toFixed(1):'—'}</b><span>AVG REPUTATION</span></div><div><b>{reputationSummary.high.toLocaleString()}</b><span>SCORE ≥75</span></div><div><b>{reputationSummary.critical.toLocaleString()}</b><span>SCORE ≥90</span></div>{['ip','domain','url','md5','sha1','sha256'].map(k=><div key={k}><b>{(iocSummary.by_type[k]||0).toLocaleString()}</b><span>{k.toUpperCase()}</span></div>)}</div>
@@ -97,23 +122,30 @@ export default function App(){
    <p className="attackFoot">Sources: ThreatFox and URLhaus by abuse.ch. IOC records are observations from external feeds, not confirmation of current compromise. Last update: {iocSummary.last_updated?new Date(iocSummary.last_updated).toLocaleString():'not yet available'}.</p>
   </section>
 
+  </>}
+  {activeView==='attack' && <>
   <section className="actorPanel">
    <div className="toolbar"><div><h3>Threat Actors & Campaign Intelligence</h3><p>MITRE ATT&CK intrusion sets and campaign objects with documented STIX relationships</p></div><span className="correlationTotal">{actors.length} ACTORS · {campaigns.length} CAMPAIGNS</span></div>
    <input className="attackSearch" aria-label="Search actors and campaigns" placeholder="Search threat actor or campaign…" value={actorQuery} onChange={e=>setActorQuery(e.target.value)}/>
    <div className="actorColumns"><div><h4>Threat actors / intrusion sets</h4>{actors.length===0?<div className="empty">No actor records found in the current ATT&CK dataset.</div>:<div className="actorList">{actors.map(x=><article key={x.stix_id}><div className="actorTop"><b>{x.name}</b><span>{x.id||'ATT&CK group'}</span></div><p>{strip(x.description).slice(0,320)}{x.description.length>320?'…':''}</p><small>{x.relationship_count} documented relationships</small>{x.related_intelligence.length>0&&<div className="actorTags">{x.related_intelligence.slice(0,8).map((r,i)=><span key={i}>{r.type.replaceAll('-',' ')}: {r.name}</span>)}</div>}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">MITRE group reference ↗</a>}</article>)}</div>}</div><div><h4>Campaigns</h4>{campaigns.length===0?<div className="empty">No campaign objects are currently available in the ingested ATT&CK dataset.</div>:<div className="actorList">{campaigns.map(x=><article key={x.stix_id}><div className="actorTop"><b>{x.name}</b><span>{x.id||'Campaign'}</span></div><p>{strip(x.description).slice(0,320)}{x.description.length>320?'…':''}</p><small>{x.relationship_count} documented relationships{x.modified_at?' · Updated '+new Date(x.modified_at).toLocaleDateString():''}</small>{x.related_intelligence.length>0&&<div className="actorTags">{x.related_intelligence.slice(0,8).map((r,i)=><span key={i}>{r.type.replaceAll('-',' ')}: {r.name}</span>)}</div>}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">MITRE campaign reference ↗</a>}</article>)}</div>}</div></div>
    <p className="attackFoot">ATT&CK relationships are published framework knowledge, not attribution of CyberPulse events or IOC ownership.</p>
   </section>
-  <IntelligenceWorkbench />
-  <GraphExplorer />
+  </>}
+  {activeView==='operations' && <IntelligenceWorkbench />}
+  {activeView==='graph' && <GraphExplorer />}
+  {activeView==='correlations' && <>
   <section className="correlationPanel">
    <div className="toolbar"><div><h3>Intelligence Correlations</h3><p>Evidence-backed links across IOC, events, ATT&CK software, threat actors and campaigns</p></div><span className="correlationTotal">{correlationSummary.total.toLocaleString()} LINKS</span></div>
    <div className="correlationStats">{Object.entries(correlationSummary.by_type).map(([k,v])=><div key={k}><b>{v.toLocaleString()}</b><span>{k.replaceAll('_',' ').toUpperCase()}</span></div>)}</div>
    {correlations.length===0?<div className="empty">Correlations will appear after IOC and ATT&CK data have been collected.</div>:<div className="correlationList">{correlations.map(x=><article key={x.id}><div className="correlationHead"><span>{x.type.replaceAll('_',' ').toUpperCase()}</span><b>{x.confidence}% CONFIDENCE</b></div><div className="correlationGraph"><div><small>IOC</small><code>{x.ioc||'—'}</code>{x.malware&&<small>{x.malware}</small>}</div><div className="correlationArrow">↔</div><div><small>{x.attack_type||'EVENT'}</small><strong>{x.attack_id?x.attack_id+' · ':''}{x.attack_name||x.event_title||'—'}</strong>{x.event_title&&x.attack_name&&<small>{x.event_title}</small>}</div></div><div className="evidenceSummary"><b>{evidenceSummary(x.evidence).method}</b><p>{evidenceSummary(x.evidence).interpretation}</p><details><summary>Evidence provenance and STIX references</summary><pre>{evidenceSummary(x.evidence).detail}</pre></details></div><div className="correlationLinks">{x.event_url&&<a href={x.event_url} target="_blank" rel="noreferrer">Open event ↗</a>}{x.attack_url&&<a href={x.attack_url} target="_blank" rel="noreferrer">MITRE reference ↗</a>}</div></article>)}</div>}
-   <p className="attackFoot">Exact IOC-to-event matches and explicit CVE overlaps are evidence matches. Actor and campaign links require an exact IOC malware-family-to-ATT&CK software name/alias match plus official STIX relationships. These are contextual associations, never attribution. The graph API is available at /api/intelligence/graph.</p>
+   <p className="attackFoot">Exact IOC-to-event matches and explicit CVE overlaps are evidence matches. Actor and campaign links require an exact IOC malware-family-to-ATT&CK software name/alias match plus official STIX relationships. These are contextual associations, never attribution. The graph API is available at /api/  {activeView==='sources' && <>
+intelligence/graph.</p>
   </section>
+  </>}
   <section className="sourcePanel"><div className="toolbar"><div><h3>Data source health</h3><p>Latest collector execution status. A source appears after its first run.</p></div></div>
    {sources.length===0?<div className="empty">Collector telemetry will appear after the next collection cycle.</div>:<div className="sourceGrid">{sources.map(s=><article className="sourceCard" key={s.name}><div><b>{s.name}</b><span className={'status status-'+s.status}>{s.status}</span></div><small>Last run: {new Date(s.last_run).toLocaleString()}</small>{s.last_success&&<small>Last success: {new Date(s.last_success).toLocaleString()}</small>}{s.last_error&&<small className="sourceError">{s.last_error}</small>}</article>)}</div>}
   </section>
+  </>}
   <footer><span>CYBERPULSE · PUBLIC THREAT INTELLIGENCE</span><span>Data from third-party sources · Verify before acting</span></footer>
  </main>
 }
