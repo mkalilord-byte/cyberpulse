@@ -30,7 +30,7 @@ export default function App(){
  const [correlations,setCorrelations]=useState<Correlation[]>([]);
  const [correlationSummary,setCorrelationSummary]=useState<CorrelationSummary>({total:0,by_type:{}});
  const [attackQuery,setAttackQuery]=useState('');
- const [category,setCategory]=useState('all'),[source,setSource]=useState(''),[severity,setSeverity]=useState(''),[q,setQ]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
+ const [category,setCategory]=useState('all'),[source,setSource]=useState(''),[severity,setSeverity]=useState(''),[q,setQ]=useState(''),[company,setCompany]=useState(''),[country,setCountry]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  const [activeView,setActiveView]=useState('overview');
  async function load(){
@@ -40,6 +40,8 @@ export default function App(){
    if(source.trim())params.set('source',source.trim());
    if(severity)params.set('severity',severity);
    if(q.trim())params.set('q',q.trim());
+   if(company.trim())params.set('company',company.trim());
+   if(country.trim())params.set('country',country.trim());
    if(fromDate)params.set('from_date',fromDate);
    if(toDate)params.set('to_date',toDate);
    const iocParams=new URLSearchParams({limit:'100'});
@@ -60,8 +62,8 @@ export default function App(){
   }catch{setError('Unable to reach CyberPulse API. Check that the services are running.')}
   finally{setLoading(false)}
  }
- useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,fromDate,toDate,attackQuery,iocQuery,iocType,iocSource,iocMalware,actorQuery]);
- function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setFromDate('');setToDate('')}
+ useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,company,country,fromDate,toDate,attackQuery,iocQuery,iocType,iocSource,iocMalware,actorQuery]);
+ function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setCompany('');setCountry('');setFromDate('');setToDate('')}
  return <div className="appShell">
   <aside className="sidebar">
    <div className="sidebarBrand"><div className="logo">C</div><div><b>CyberPulse</b><small>THREAT INTELLIGENCE</small></div></div>
@@ -89,7 +91,9 @@ export default function App(){
   {activeView==='feed' && <>
   <section className="toolbar"><div><h3>Threat intelligence feed</h3><p>Search, filter and correlate public threat intelligence</p></div></section>
   <section className="filters">
-   <input aria-label="Search intelligence" placeholder="Search CVE, vendor, product or keyword…" value={q} onChange={e=>setQ(e.target.value)}/>
+   <input aria-label="Search intelligence" placeholder="Search CVE, product, malware or keyword…" value={q} onChange={e=>setQ(e.target.value)}/>
+   <input aria-label="Company or vendor" placeholder="Company / vendor (e.g. Microsoft, Cisco)…" value={company} onChange={e=>setCompany(e.target.value)}/>
+   <input aria-label="Country" placeholder="Country mentioned (e.g. Italy, Germany)…" value={country} onChange={e=>setCountry(e.target.value)}/>
    <select aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option><option value="news">Cyber news</option><option value="vulnerability">Vulnerabilities</option></select>
    <input aria-label="Source" placeholder="Source…" value={source} onChange={e=>setSource(e.target.value)}/>
    <select aria-label="CVSS severity" value={severity} onChange={e=>setSeverity(e.target.value)}><option value="">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
