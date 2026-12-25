@@ -23,6 +23,8 @@ services:
       AI_ANALYST_MODEL: ${AI_ANALYST_MODEL:-qwen2.5-coder:7b}
       AI_ANALYST_API_KEY: ${AI_ANALYST_API_KEY:-}
       AI_ANALYST_TIMEOUT_SECONDS: ${AI_ANALYST_TIMEOUT_SECONDS:-45}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-1048576}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -30,6 +32,13 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:18000:8000"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     restart: unless-stopped
 
   collector:
@@ -71,6 +80,13 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     restart: unless-stopped
 
   web:
@@ -79,6 +95,15 @@ services:
       - api
     ports:
       - "127.0.0.1:18080:80"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m
+      - /var/run:rw,noexec,nosuid,size=8m
+      - /tmp:rw,noexec,nosuid,size=16m
     restart: unless-stopped
 
 volumes:
