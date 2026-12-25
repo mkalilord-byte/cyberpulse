@@ -200,12 +200,22 @@ def malware_intelligence_v2(
         .order_by(IOC.reputation_score.desc().nullslast(), IOC.last_seen.desc().nullslast())
         .limit(5000)
     ).all()
+    iocs_by_malware = {}
+    for ioc in iocs:
+        label = (ioc.malware or "").strip().casefold()
+        if label:
+            iocs_by_malware.setdefault(label, []).append(ioc)
     for obj in objects:
         aliases = safe_json(obj.aliases)
         names = [obj.name] + [value for value in aliases if isinstance(value, str)]
         if q and q.casefold() not in " ".join(names + [obj.description or "", obj.external_id or ""]).casefold():
             continue
-        matched = [ioc for ioc in iocs if malware_name_matches(ioc.malware, names)]
+        matched_by_id = {
+            ioc.id: ioc
+            for name in names
+            for ioc in iocs_by_malware.get(name.strip().casefold(), [])
+        }
+        matched = list(matched_by_id.values())
         rels = relationships_by_object.get(obj.stix_id, [])
         related = []
         for rel in rels:
@@ -277,7 +287,10 @@ def advanced_intel_coverage(db: Session = Depends(get_db)):
     events = db.scalars(select(Event).where(Event.category == "vulnerability")).all()
     cves = {}
     for event in events:
-        for cve in event_cves(event):
+        identifiers = event_cves(event)
+        if not identifiers and event.external_id and CVE_RE.fullmatch(event.external_id):
+            identifiers = [event.external_id.upper()]
+        for cve in identifiers:
             cves.setdefault(cve, []).append(event)
     malware = db.scalar(select(func.count(AttackObject.id)).where(
         AttackObject.object_type.in_(["malware", "tool"]),
