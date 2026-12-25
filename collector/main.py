@@ -93,6 +93,44 @@ class AlertDelivery(Base):
     delivered_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     channels:Mapped[str]=mapped_column(String(80),default="")
 
+class CampaignLifecycleState(Base):
+    __tablename__="campaign_lifecycle_states"
+    hypothesis_id:Mapped[str]=mapped_column(String(160),primary_key=True)
+    label:Mapped[str]=mapped_column(String(500))
+    status:Mapped[str]=mapped_column(String(40),index=True)
+    confidence_score:Mapped[int]=mapped_column(Integer,default=0)
+    risk_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    signal_count:Mapped[int]=mapped_column(Integer,default=0)
+    entity_ids:Mapped[str]=mapped_column(Text,default="[]")
+    first_seen_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    last_seen_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    missed_checks:Mapped[int]=mapped_column(Integer,default=0)
+    history:Mapped[str]=mapped_column(Text,default="[]")
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+
+class AlertEvent(Base):
+    __tablename__="alert_events"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    fingerprint:Mapped[str]=mapped_column(String(64),unique=True,index=True)
+    category:Mapped[str]=mapped_column(String(64),index=True)
+    severity:Mapped[str]=mapped_column(String(24),index=True)
+    title:Mapped[str]=mapped_column(String(500))
+    message:Mapped[str]=mapped_column(Text,default="")
+    hypothesis_id:Mapped[str|None]=mapped_column(String(160),nullable=True,index=True)
+    evidence:Mapped[str]=mapped_column(Text,default="[]")
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
+
+class AlertChannelDelivery(Base):
+    __tablename__="alert_channel_deliveries"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    event_id:Mapped[int]=mapped_column(Integer,index=True)
+    channel:Mapped[str]=mapped_column(String(32),index=True)
+    status:Mapped[str]=mapped_column(String(24),index=True,default="pending")
+    attempts:Mapped[int]=mapped_column(Integer,default=0)
+    last_attempt_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    delivered_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    last_error:Mapped[str|None]=mapped_column(Text,nullable=True)
+
 class CollectorRun(Base):
     __tablename__="collector_runs"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -191,6 +229,165 @@ def evaluate_intelligence_alerts():
             dispatch_alert("ioc:"+str(item.id),"high-confidence IOC",item.ioc_value,"Type: %s; reputation: %s; confidence: %s; sources: %s" % (item.ioc_type,item.reputation_score,item.confidence_score,item.source_name),item.reference)
         if os.getenv("ALERT_CAMPAIGNS_ENABLED","false").lower()=="true":
             for item in campaigns: dispatch_alert("campaign:"+item.stix_id,"new campaign intelligence",item.name,(item.description or "")[:1200],item.url)
+
+def _campaign_json(value, fallback):
+    try:return json.loads(value or "")
+    except (TypeError,ValueError):return fallback
+
+def _campaign_entity_ids(item):
+    return sorted({str(x.get("id")) for x in item.get("entities",[]) if x.get("id")})
+
+def _campaign_match(item, records):
+    target=set(_campaign_entity_ids(item)); exact=next((x for x in records if x.hypothesis_id==item.get("id")),None)
+    if exact:return exact
+    best=None; best_score=0.0
+    for row in records:
+        prior=set(_campaign_json(row.entity_ids,[]))
+        score=len(target & prior)/len(target | prior) if target and prior else 0.0
+        if score>=0.5 and score>best_score:best=row;best_score=score
+    return best
+
+def _persist_campaign_alert(category,severity,title,message,hypothesis_id,evidence,identity):
+    if os.getenv("ALERTS_ENABLED","false").lower()!="true":return
+    fingerprint=hashlib.sha256((category+":"+identity).encode()).hexdigest()
+    with Session() as session:
+        event=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
+        if event:return
+        event=AlertEvent(fingerprint=fingerprint,category=category,severity=severity,title=title[:500],
+            message=message[:12000],hypothesis_id=hypothesis_id,evidence=json.dumps(evidence[:40],ensure_ascii=False))
+        session.add(event);session.flush()
+        channels=[]
+        if os.getenv("ALERT_CHANNEL_DASHBOARD","true").lower()=="true":channels.append("dashboard")
+        if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
+        if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+        if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
+        for channel in channels:
+            session.add(AlertChannelDelivery(event_id=event.id,channel=channel,status="delivered" if channel=="dashboard" else "pending",
+                attempts=0,delivered_at=datetime.now(timezone.utc) if channel=="dashboard" else None))
+        session.commit()
+    retry_pending_alert_deliveries()
+
+def retry_pending_alert_deliveries():
+    if os.getenv("ALERTS_ENABLED","false").lower()!="true":return
+    with Session() as session:
+        pending=session.query(AlertChannelDelivery).filter(AlertChannelDelivery.status.in_(["pending","failed"]),
+            AlertChannelDelivery.attempts<8).order_by(AlertChannelDelivery.id).limit(100).all()
+        jobs=[]
+        for delivery in pending:
+            event=session.get(AlertEvent,delivery.event_id)
+            if not event:continue
+            if delivery.last_attempt_at and (datetime.now(timezone.utc)-delivery.last_attempt_at).total_seconds()<min(3600,60*(2**min(delivery.attempts,6))):continue
+            jobs.append((delivery.id,delivery.channel,event.id,event.category,event.severity,event.title,event.message,event.hypothesis_id,_campaign_json(event.evidence,[])))
+    for delivery_id,channel,event_id,category,severity,title,message,hypothesis_id,evidence in jobs:
+        ok=False;error=None;now=datetime.now(timezone.utc)
+        try:
+            if channel=="telegram":
+                response=requests.post("https://api.telegram.org/bot"+os.getenv("TELEGRAM_BOT_TOKEN","")+"/sendMessage",
+                    json={"chat_id":os.getenv("TELEGRAM_CHAT_ID"),"text":("CyberPulse | "+severity.upper()+"\n"+title+"\n"+message)[:3900]},timeout=15)
+                response.raise_for_status();ok=True
+            elif channel=="email":
+                msg=EmailMessage();msg["Subject"]="[CyberPulse]["+severity.upper()+"] "+title[:180]
+                msg["From"]=os.getenv("SMTP_FROM");msg["To"]=os.getenv("ALERT_EMAIL_TO");msg.set_content(message)
+                host=os.getenv("SMTP_HOST");port=int(os.getenv("SMTP_PORT","587"))
+                if os.getenv("SMTP_USE_SSL","false").lower()=="true":
+                    with smtplib.SMTP_SSL(host,port,timeout=20) as smtp:
+                        user=os.getenv("SMTP_USER");password=os.getenv("SMTP_PASSWORD")
+                        if user:smtp.login(user,password)
+                        smtp.send_message(msg)
+                else:
+                    with smtplib.SMTP(host,port,timeout=20) as smtp:
+                        if os.getenv("SMTP_STARTTLS","true").lower()=="true":smtp.starttls()
+                        user=os.getenv("SMTP_USER");password=os.getenv("SMTP_PASSWORD")
+                        if user:smtp.login(user,password)
+                        smtp.send_message(msg)
+                ok=True
+            elif channel=="webhook":
+                urls=[x.strip() for x in os.getenv("ALERT_WEBHOOK_URLS","").split(",") if x.strip()]
+                if not urls:raise RuntimeError("No webhook URL configured")
+                for url in urls:
+                    if not url.lower().startswith("https://") and os.getenv("ALERT_WEBHOOK_ALLOW_HTTP","false").lower()!="true":
+                        raise RuntimeError("Webhook requires HTTPS unless explicitly allowed for a trusted test network")
+                    headers={"Content-Type":"application/json","User-Agent":"CyberPulse-Alerting/1.0"}
+                    secret=os.getenv("ALERT_WEBHOOK_SECRET","")
+                    if secret:headers["Authorization"]="Bearer "+secret
+                    response=requests.post(url,json={"event_id":event_id,"category":category,"severity":severity,
+                        "title":title,"message":message,"hypothesis_id":hypothesis_id,"evidence":evidence,
+                        "created_at":now.isoformat()},headers=headers,timeout=15)
+                    response.raise_for_status()
+                ok=True
+        except Exception as exc:
+            error=str(exc)[:1000]
+            logging.warning("Alert delivery failed channel=%s event=%s: %s",channel,event_id,error)
+        with Session() as session:
+            row=session.get(AlertChannelDelivery,delivery_id)
+            if row:
+                row.attempts=(row.attempts or 0)+1;row.last_attempt_at=now
+                row.status="delivered" if ok else "failed";row.delivered_at=now if ok else row.delivered_at
+                row.last_error=None if ok else error
+                session.commit()
+
+def evaluate_detected_campaigns():
+    if os.getenv("CAMPAIGN_ALERTING_ENABLED","true").lower()!="true":return False
+    api=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
+    response=requests.get(api+"/api/fusion/detected-campaigns",params={"limit":200,"window_days":int(os.getenv("CAMPAIGN_DETECTION_WINDOW_DAYS","30"))},timeout=90)
+    response.raise_for_status();items=response.json().get("items",[])
+    now=datetime.now(timezone.utc)
+    with Session() as session:
+        records=session.query(CampaignLifecycleState).all()
+        seen=set()
+        for item in items:
+            hypothesis_id=str(item.get("id") or "")
+            if not hypothesis_id:continue
+            row=_campaign_match(item,records)
+            entity_ids=_campaign_entity_ids(item)
+            confidence=int(item.get("confidence_score") or 0);risk=item.get("risk_score")
+            signal_count=int(item.get("signal_count") or 0)
+            if row is None:
+                row=CampaignLifecycleState(hypothesis_id=hypothesis_id,label=str(item.get("label") or "Observed activity cluster")[:500],
+                    status="emerging",confidence_score=confidence,risk_score=risk,signal_count=signal_count,
+                    entity_ids=json.dumps(entity_ids),first_seen_at=now,last_seen_at=now,missed_checks=0,
+                    history=json.dumps([{"at":now.isoformat(),"status":"emerging","reason":"First server-side observation."}]))
+                session.add(row);session.flush()
+                _persist_campaign_alert("campaign-emerging","high" if confidence>=65 else "medium",row.label,
+                    "Nuova ipotesi osservazionale rilevata. Confidence heuristic: %s/100; risk score: %s; signal families: %s."%(confidence,risk if risk is not None else "n/a",signal_count),
+                    hypothesis_id,item.get("evidence",[]),"emerging:"+hypothesis_id)
+            else:
+                previous_confidence=row.confidence_score;previous_signals=row.signal_count;previous_status=row.status
+                delta=confidence-previous_confidence
+                status="stable";reason="No material change in available signals."
+                if previous_status in {"dormant","not-currently-detected"}:
+                    status="emerging";reason="Hypothesis reappeared after one or more successful checks without detection."
+                elif delta>=int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10")) or signal_count>previous_signals:
+                    status="strengthening";reason="Confidence increased or new signal families appeared."
+                elif delta<=-int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10")) or signal_count<previous_signals:
+                    status="weakening";reason="Confidence decreased or signal families were lost."
+                row.label=str(item.get("label") or row.label)[:500];row.status=status
+                row.confidence_score=confidence;row.risk_score=risk;row.signal_count=signal_count
+                row.entity_ids=json.dumps(entity_ids);row.last_seen_at=now;row.missed_checks=0
+                history=_campaign_json(row.history,[]);history.append({"at":now.isoformat(),"status":status,"reason":reason,
+                    "confidence_score":confidence,"signal_count":signal_count});row.history=json.dumps(history[-30:])
+                if status in {"emerging","strengthening"}:
+                    _persist_campaign_alert("campaign-"+status,"critical" if risk is not None and float(risk)>=float(os.getenv("CAMPAIGN_ALERT_MIN_RISK","90")) else "high",
+                        row.label,reason+" Confidence: %s/100; risk: %s; signals: %s."%(confidence,risk if risk is not None else "n/a",signal_count),
+                        hypothesis_id,item.get("evidence",[]),status+":"+hypothesis_id+":"+str(confidence)+":"+str(signal_count))
+                if risk is not None and float(risk)>=float(os.getenv("CAMPAIGN_ALERT_MIN_RISK","90")):
+                    _persist_campaign_alert("campaign-critical-risk","critical",row.label,
+                        "Ipotesi con risk score euristico >= soglia configurata (%s). Verificare le evidenze originali."%risk,
+                        hypothesis_id,item.get("evidence",[]),"critical-risk:"+hypothesis_id+":"+str(int(float(risk))))
+            row.updated_at=now;seen.add(row.hypothesis_id)
+        # Missing records are aged only after a successful API response.
+        for row in records:
+            if row.hypothesis_id in seen:continue
+            row.missed_checks=(row.missed_checks or 0)+1
+            if row.missed_checks==1:row.status="dormant"
+            elif row.missed_checks>=3:row.status="not-currently-detected"
+            history=_campaign_json(row.history,[]);history.append({"at":now.isoformat(),"status":row.status,
+                "reason":"Not returned by successful detection refresh; this does not prove campaign termination."})
+            row.history=json.dumps(history[-30:]);row.updated_at=now
+        session.commit()
+    retry_pending_alert_deliveries()
+    logging.info("Campaign early-warning evaluated %d hypotheses",len(items))
+    return True
 
 def record_run(source, fn, count_model=Event):
     started=datetime.now(timezone.utc)
@@ -702,6 +899,7 @@ def run_cycle():
     record_run("IOC reputation scoring",update_ioc_reputation,IOC)
     record_run("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation)
     record_run("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery)
+    record_run("Campaign Alerting and Early Warning",evaluate_detected_campaigns,CampaignLifecycleState)
 
 
 if __name__ == "__main__":
