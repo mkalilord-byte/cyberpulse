@@ -3,7 +3,7 @@ import sys
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
-from alert_rules import assess_vulnerability_alert
+from alert_rules import assess_vulnerability_alert, format_alert_message
 
 
 def event(**overrides):
@@ -64,3 +64,13 @@ def test_configured_cvss_threshold_controls_the_alert_trigger():
     assert assess_vulnerability_alert(item, min_cvss=9.5) is None
     result = assess_vulnerability_alert(item, min_cvss=9.0)
     assert result["severity"] == "critical"
+
+
+def test_alert_message_uses_real_line_breaks_and_deduplicates_source_links():
+    message = format_alert_message("high", "Example CVE", "Trigger: EPSS threshold", [
+        {"label": "NVD", "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-12345"},
+        {"label": "Duplicate NVD", "url": "https://nvd.nist.gov/vuln/detail/CVE-2026-12345"},
+    ])
+    assert message.splitlines()[0] == "CyberPulse | HIGH"
+    assert "Example CVE" in message.splitlines()[1]
+    assert message.count("https://nvd.nist.gov/vuln/detail/CVE-2026-12345") == 1
