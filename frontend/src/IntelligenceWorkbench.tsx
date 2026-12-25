@@ -12,6 +12,45 @@ type AnalystResult={query:string;analysis:string;method:string;model:string|null
 const API='/api/intelligence';
 const date=(v:string|null)=>v?new Date(v).toLocaleString():'Date not supplied';
 const clean=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim();
+
+type CampaignLifecycleRecord={tracking_id:string;hypothesis_id:string;label:string;status:'emerging'|'strengthening'|'stable'|'weakening'|'dormant'|'not-currently-detected';confidence_score:number;risk_score:number|null;signal_count:number;entity_ids:string[];first_seen_at:string;last_seen_at:string;missed_checks:number;history:{at:string;status:string;confidence_score:number;signal_count:number;reason:string}[]};
+const LIFECYCLE_KEY='cyberpulse.campaign-lifecycle.v1';
+function reconcileCampaignLifecycle(items:any[]):CampaignLifecycleRecord[]{
+ const now=new Date().toISOString();
+ let previous:CampaignLifecycleRecord[]=[];
+ try{previous=JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||'[]')}catch{}
+ const used=new Set<string>();
+ const next=previous.map(x=>({...x,history:[...(x.history||[])]}));
+ const overlap=(a:string[],b:string[])=>{const aa=new Set(a),bb=new Set(b);const intersection=[...aa].filter(x=>bb.has(x)).length;return intersection/Math.max(1,new Set([...aa,...bb]).size)};
+ for(const item of items){
+  const entityIds=(item.entities||[]).map((e:any)=>e.id).filter(Boolean);
+  let match=next.find(x=>!used.has(x.tracking_id)&&x.hypothesis_id===item.id);
+  if(!match){let best=0;for(const candidate of next){if(used.has(candidate.tracking_id))continue;const score=overlap(candidate.entity_ids||[],entityIds);if(score>best&&score>=0.5){best=score;match=candidate}}}
+  if(!match){
+   const record:CampaignLifecycleRecord={tracking_id:item.id,hypothesis_id:item.id,label:item.label,status:'emerging',confidence_score:item.confidence_score,risk_score:item.risk_score??null,signal_count:item.signal_count,entity_ids:entityIds,first_seen_at:now,last_seen_at:now,missed_checks:0,history:[{at:now,status:'emerging',confidence_score:item.confidence_score,signal_count:item.signal_count,reason:'First observation in this browser lifecycle history.'}]};
+   next.unshift(record);used.add(record.tracking_id);continue;
+  }
+  used.add(match.tracking_id);
+  const oldConfidence=match.confidence_score,oldSignals=match.signal_count;
+  let status:CampaignLifecycleRecord['status']='stable',reason='No material change in available signals.';
+  if(item.confidence_score>=oldConfidence+10||item.signal_count>oldSignals){status='strengthening';reason='Evidence-strength score increased by at least 10 points or new signal families appeared.'}
+  else if(item.confidence_score<=oldConfidence-10||item.signal_count<oldSignals){status='weakening';reason='Evidence-strength score decreased by at least 10 points or signal families were lost.'}
+  else if(match.status==='emerging'&&match.first_seen_at===match.last_seen_at){status='emerging';reason='Recently detected hypothesis; insufficient subsequent observations to classify a trend.'}
+  match.history.push({at:now,status,confidence_score:item.confidence_score,signal_count:item.signal_count,reason});
+  match.history=match.history.slice(-30);
+  Object.assign(match,{hypothesis_id:item.id,label:item.label,status,confidence_score:item.confidence_score,risk_score:item.risk_score??null,signal_count:item.signal_count,entity_ids:entityIds,last_seen_at:now,missed_checks:0});
+ }
+ for(const record of next){
+  if(used.has(record.tracking_id))continue;
+  record.missed_checks=(record.missed_checks||0)+1;
+  const status=record.missed_checks>=3?'not-currently-detected':'dormant';
+  if(record.status!==status){record.status=status;record.history.push({at:now,status,confidence_score:record.confidence_score,signal_count:record.signal_count,reason:record.missed_checks>=3?'Not returned by three consecutive successful refreshes.':'Not returned by the latest successful refresh; may reflect changing evidence or source coverage.'});record.history=record.history.slice(-30)}
+ }
+ const retained=next.filter(x=>Date.now()-new Date(x.last_seen_at).getTime()<90*86400000||x.missed_checks<3).slice(0,200);
+ try{localStorage.setItem(LIFECYCLE_KEY,JSON.stringify(retained))}catch{}
+ return retained;
+}
+
 export default function IntelligenceWorkbench(){
  const [query,setQuery]=useState('');
  const [malware,setMalware]=useState<Malware[]>([]);
@@ -27,6 +66,7 @@ export default function IntelligenceWorkbench(){
  const [fusionInfrastructure,setFusionInfrastructure]=useState<any[]>([]);
  const [fusionTimeline,setFusionTimeline]=useState<any[]>([]);
  const [detectedCampaigns,setDetectedCampaigns]=useState<any[]>([]);
+ const [campaignLifecycle,setCampaignLifecycle]=useState<CampaignLifecycleRecord[]>(()=>{try{return JSON.parse(localStorage.getItem(LIFECYCLE_KEY)||'[]')}catch{return[]}});
  const [fusionError,setFusionError]=useState('');
  const [quality,setQuality]=useState<Quality|null>(null);
  const [analystQuery,setAnalystQuery]=useState('');
@@ -49,9 +89,9 @@ export default function IntelligenceWorkbench(){
  const runAnalyst=async()=>{const q=analystQuery.trim();if(q.length<3)return;setAnalystLoading(true);setAnalystError('');try{const response=await fetch(`${API}/analyst?query=${encodeURIComponent(q)}`);if(!response.ok)throw new Error('Analyst API error');setAnalystResult(await response.json())}catch{setAnalystError('Analyst API temporarily unavailable.')}finally{setAnalystLoading(false)}};
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let active=true;const p=encodeURIComponent(query.trim());
-  Promise.all([fetch(`/api/fusion/overview`),fetch(`/api/fusion/assessments?q=${p}&limit=50`),fetch(`/api/fusion/clusters?q=${p}&limit=30`),fetch(`/api/fusion/alerts?limit=30`),fetch(`/api/fusion/infrastructure?q=${p}&limit=50`),fetch(`/api/fusion/timeline?q=${p}&limit=200`),fetch(`/api/fusion/detected-campaigns?q=${p}&limit=50&window_days=30`)])
+  Promise.all([fetch(`/api/fusion/overview`),fetch(`/api/fusion/assessments?q=${p}&limit=50`),fetch(`/api/fusion/clusters?q=${p}&limit=30`),fetch(`/api/fusion/alerts?limit=30`),fetch(`/api/fusion/infrastructure?q=${p}&limit=50`),fetch(`/api/fusion/timeline?q=${p}&limit=200`),fetch(`/api/fusion/detected-campaigns?limit=100&window_days=30`)])
    .then(async responses=>{if(responses.some(x=>!x.ok))throw new Error('Fusion API error');return Promise.all(responses.map(x=>x.json()))})
-   .then(([o,a,c,l,i,t,d])=>{if(active){setFusionOverview(o);setFusionAssessments(a.items||[]);setFusionClusters(c.items||[]);setFusionAlerts(l.items||[]);setFusionInfrastructure(i.items||[]);setFusionTimeline(t.items||[]);setDetectedCampaigns(d.items||[]);setFusionError('')}})
+   .then(([o,a,c,l,i,t,d])=>{if(active){setFusionOverview(o);setFusionAssessments(a.items||[]);setFusionClusters(c.items||[]);setFusionAlerts(l.items||[]);setFusionInfrastructure(i.items||[]);setFusionTimeline(t.items||[]);setDetectedCampaigns(d.items||[]);setCampaignLifecycle(reconcileCampaignLifecycle(d.items||[]));setFusionError('')}})
    .catch(()=>{if(active)setFusionError('Fusion Center API temporarily unavailable.')});
   return()=>{active=false};
  },[query]);
@@ -107,6 +147,15 @@ export default function IntelligenceWorkbench(){
      </details>
     </article>)}</div>}
     <p className="attackFoot">Rule-based hypotheses, calculated on demand. Confidence measures evidence strength, not probability; risk index is a separate metric. No campaign is written to the ATT&CK catalogue and no actor attribution is made.</p>
+   </div>
+   <div className="intelBlock campaignLifecycle"><div className="intelHeading"><h4>Campaign lifecycle tracking</h4><span>{campaignLifecycle.length} tracked hypotheses</span></div>
+    <div className="lifecycleStats">{[['EMERGING',campaignLifecycle.filter(x=>x.status==='emerging').length],['STRENGTHENING',campaignLifecycle.filter(x=>x.status==='strengthening').length],['STABLE',campaignLifecycle.filter(x=>x.status==='stable').length],['WEAKENING',campaignLifecycle.filter(x=>x.status==='weakening').length],['DORMANT',campaignLifecycle.filter(x=>x.status==='dormant').length],['NOT CURRENTLY DETECTED',campaignLifecycle.filter(x=>x.status==='not-currently-detected').length]].map(([label,count])=><div key={String(label)}><b>{Number(count)}</b><span>{label}</span></div>)}</div>
+    {campaignLifecycle.length===0?<p className="intelEmpty">No lifecycle history yet. It will begin accumulating after the first successful campaign analysis.</p>:<div className="lifecycleList">{campaignLifecycle.slice(0,30).map(record=><article key={record.tracking_id}>
+     <div className="intelItemHead"><b>{record.label}</b><span className={'lifecycleStatus lifecycle-'+record.status}>{record.status.replaceAll('-',' ').toUpperCase()}</span></div>
+     <div className="intelPills"><span>Confidence {record.confidence_score}/100</span><span>{record.signal_count} signal families</span><span>First seen {date(record.first_seen_at)}</span><span>Last seen {date(record.last_seen_at)}</span></div>
+     <details><summary>Lifecycle history ({record.history.length} changes)</summary>{record.history.slice().reverse().map((entry,index)=><div className="lifecycleEvent" key={entry.at+'-'+index}><b>{entry.status.replaceAll('-',' ').toUpperCase()}</b><span>{date(entry.at)} · confidence {entry.confidence_score}/100 · {entry.signal_count} signal families</span><small>{entry.reason}</small></div>)}</details>
+    </article>)}</div>}
+    <p className="attackFoot">Lifecycle state is maintained in this browser profile and updated after successful dashboard refreshes. A missing hypothesis is marked dormant/not currently detected, not confirmed terminated. History is local, not shared with other analysts or server instances.</p>
    </div>
    <div className="intelBlock"><div className="intelHeading"><h4>Priority observations</h4><span>{fusionAlerts.length} observations</span></div>
     {fusionAlerts.length===0?<p className="intelEmpty">No CISA KEV or high-reputation IOC observations in the current bounded dataset.</p>:<div className="fusionAlertList">{fusionAlerts.map((a:any)=><article key={a.id}><div><b>{a.kind}</b><span>{a.score===null?'—':a.score+'/100'}</span></div><p>{a.title}</p><small>{a.source} · {date(a.updated_at)}</small>{a.url&&<a href={a.url} target="_blank" rel="noreferrer">Open source ↗</a>}</article>)}</div>}
