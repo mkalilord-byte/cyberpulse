@@ -6,7 +6,7 @@ associations. No actor attribution or attack-chain certainty is inferred.
 import json
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
@@ -100,7 +100,7 @@ def stix_indicator_pattern(ioc):
 @router.get("/data-quality")
 def intelligence_data_quality(db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
-    cutoff = now - __import__("datetime").timedelta(days=90)
+    cutoff = now - timedelta(days=90)
     event_count = db.scalar(select(func.count(Event.id))) or 0
     ioc_count = db.scalar(select(func.count(IOC.id))) or 0
     correlation_count = db.scalar(select(func.count(IntelligenceCorrelation.id))) or 0
