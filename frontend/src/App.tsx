@@ -3,6 +3,7 @@ import IntelligenceWorkbench from './IntelligenceWorkbench';
 import OrganizationCountryIntel from './OrganizationCountryIntel';
 import StrategicRiskCenter from './StrategicRiskCenter';
 import CollectorHealth from './CollectorHealth';
+import AdvancedThreatIntel from './AdvancedThreatIntel';
 type Risk={score:number|null;level:string;coverage:number;factors:Record<string,number>};
 type Event={id:number;source:string;category:string;title:string;summary:string;url:string;severity:string;confidence:string;published_at:string|null;exploitation_status:string;cvss_score:number|null;cvss_severity:string|null;epss_score:number|null;epss_percentile:number|null;correlation_count:number;risk:Risk};
 type Summary={total_events:number;published_today:number;kev_entries:number;connected_sources:number};
@@ -86,7 +87,7 @@ export default function App(){
    <div className="sidebarBottom"><i/> SYSTEM ONLINE <small>PUBLIC CTI WORKSPACE</small></div>
   </aside>
   <main className="workspace">
-  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence'} as Record<string,string>)[activeView]}</h1></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
+  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',advanced:'Advanced Threat Intelligence'} as Record<string,string>)[activeView]}</h1></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
   {activeView==='overview' && <>
   <section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section>
   <section className="stats"><Stat label="TOTAL EVENTS" value={summary.total_events}/><Stat label="PUBLISHED TODAY" value={summary.published_today}/><Stat label="CISA KEV ENTRIES" value={summary.kev_entries}/><Stat label="CONNECTED SOURCES" value={summary.connected_sources}/><Stat label="IOC INDICATORS" value={iocSummary.total}/><Stat label="ATT&CK OBJECTS" value={Object.values(attack.objects).reduce((total,count)=>total+count,0)}/></section>
