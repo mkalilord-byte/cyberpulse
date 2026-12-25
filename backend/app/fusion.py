@@ -202,7 +202,10 @@ def build_fusion(db: Session, q: str | None = None, limit: int = 500):
             "name": next((n["name"] for n in members if n["kind"] in {"campaign", "actor", "malware"}), members[0]["name"]),
             "node_count": len(members), "edge_count": len(high_conf), "score": score,
             "coverage": coverage, "max_edge_confidence": max((e["confidence"] or 0 for e in high_conf), default=0),
-            "shared_infrastructure_links": len(shared_links), "timeline": timeline,\n            "first_observed": chronological[0]["updated_at"] if chronological else None,\n            "last_observed": chronological[-1]["updated_at"] if chronological else None,\n            "temporal_span_hours": temporal_span,
+            "shared_infrastructure_links": len(shared_links), "timeline": timeline,
+            "first_observed": chronological[0]["updated_at"] if chronological else None,
+            "last_observed": chronological[-1]["updated_at"] if chronological else None,
+            "temporal_span_hours": temporal_span,
             "unknown_timestamp_count": sum(1 for n in members if not n.get("updated_at")),
             "kinds": dict((kind, sum(1 for n in members if n["kind"] == kind))
                 for kind in sorted({n["kind"] for n in members})),
@@ -246,7 +249,10 @@ def fusion_assessments(q: str | None = Query(None, max_length=200),
             "coverage": cluster["coverage"], "priority": "critical" if cluster["score"] is not None and cluster["score"] >= 85
                 else "high" if cluster["score"] is not None and cluster["score"] >= 70
                 else "medium" if cluster["score"] is not None and cluster["score"] >= 40 else "unassessed",
-            "entities": cluster["node_count"], "relationships": cluster["edge_count"],\n            "shared_infrastructure_links": cluster["shared_infrastructure_links"],\n            "first_observed": cluster["first_observed"], "last_observed": cluster["last_observed"],\n            "temporal_span_hours": cluster["temporal_span_hours"],
+            "entities": cluster["node_count"], "relationships": cluster["edge_count"],
+            "shared_infrastructure_links": cluster["shared_infrastructure_links"],
+            "first_observed": cluster["first_observed"], "last_observed": cluster["last_observed"],
+            "temporal_span_hours": cluster["temporal_span_hours"],
             "evidence": cluster["nodes"][:8]})
     return {"items": items, "total": len(items),
         "method": "Risk score is the mean of available IOC reputation and vulnerability priority scores; it is not probability."}
@@ -297,6 +303,166 @@ def fusion_timeline(q: str | None = Query(None, max_length=200),
         "caveats": ["Ordering reflects source publication, ATT&CK modification or IOC observation timestamps.",
             "Timestamp proximity does not establish a shared incident, causal relationship or attack sequence.",
             "Missing timestamps are excluded from the ordered timeline and counted on each cluster."]}
+
+
+
+
+@router.get("/detected-campaigns")
+def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
+                              limit: int = Query(50, ge=1, le=200),
+                              window_days: int = Query(30, ge=1, le=90),
+                              db: Session = Depends(get_db)):
+    """Generate explainable, ephemeral campaign hypotheses from independent evidence signals."""
+    nodes, edges, clusters = build_fusion(db, q=q, limit=500)
+    now = datetime.now(timezone.utc)
+    items = []
+
+    for cluster in clusters:
+        members = [node for node in cluster.get("nodes", [])]
+        # Clusters expose at most 40 display nodes; use the complete bounded node set
+        # from the graph for signal calculations.
+        member_ids = {node["id"] for node in members}
+        if len(member_ids) < 3:
+            continue
+        member_edges = [edge for edge in edges
+                        if edge["source"] in member_ids and edge["target"] in member_ids]
+        iocs = [node for node in members if node["kind"] == "ioc"]
+        events = [node for node in members if node["kind"] in {"event", "vulnerability"}]
+        attack_nodes = [node for node in members if node["id"].startswith("attack:")]
+        signals = []
+        evidence = []
+
+        shared = [edge for edge in member_edges if edge["type"] == "shared-infrastructure-candidate"]
+        shared_observables = sorted({edge.get("via") for edge in shared if edge.get("via")})
+        if shared_observables:
+            signals.append({"key": "shared_infrastructure", "label": "Shared infrastructure",
+                            "strength": "supporting", "count": len(shared_observables)})
+            for observable_id in shared_observables[:10]:
+                observable = nodes.get(observable_id)
+                if observable:
+                    evidence.append({"signal": "shared_infrastructure", "label": observable["name"],
+                                     "detail": f"Observable {observable['subtype']} collegato a più entità ATT&CK.",
+                                     "source": observable["source"], "url": observable["url"]})
+
+        malware_groups = defaultdict(list)
+        for node in iocs:
+            malware = (node.get("details") or {}).get("malware")
+            if malware:
+                malware_groups[str(malware).strip().lower()].append(node)
+        recurring = {name: group for name, group in malware_groups.items() if len(group) >= 2}
+        if recurring:
+            count = sum(len(group) for group in recurring.values())
+            signals.append({"key": "malware_recurrence", "label": "Malware recurrence",
+                            "strength": "supporting", "count": len(recurring)})
+            for name, group in list(sorted(recurring.items()))[:8]:
+                evidence.append({"signal": "malware_recurrence", "label": name,
+                                 "detail": f"Family label presente su {len(group)} IOC distinti.",
+                                 "source": ", ".join(sorted({str(x.get('source') or 'unknown') for x in group})),
+                                 "url": next((x.get("url") for x in group if x.get("url")), None)})
+
+        cve_events = defaultdict(list)
+        for node in events:
+            for cve in (node.get("details") or {}).get("cves", []):
+                cve_events[cve].append(node)
+        overlapping_cves = {cve: group for cve, group in cve_events.items() if len(group) >= 2}
+        if overlapping_cves:
+            signals.append({"key": "vulnerability_overlap", "label": "Vulnerability overlap",
+                            "strength": "supporting", "count": len(overlapping_cves)})
+            for cve, group in sorted(overlapping_cves.items())[:10]:
+                evidence.append({"signal": "vulnerability_overlap", "label": cve,
+                                 "detail": f"Riferimento CVE presente in {len(group)} record evento distinti.",
+                                 "source": ", ".join(sorted({str(x.get('source') or 'unknown') for x in group})),
+                                 "url": next((x.get("url") for x in group if x.get("url")), None)})
+
+        dated = []
+        for node in members:
+            raw = node.get("updated_at")
+            if not raw:
+                continue
+            try:
+                stamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=timezone.utc)
+                dated.append((stamp, node))
+            except (TypeError, ValueError):
+                continue
+        window_start = now - __import__("datetime").timedelta(days=window_days)
+        recent = [(stamp, node) for stamp, node in dated if stamp >= window_start]
+        if len(recent) >= 3:
+            recent_stamps = sorted(stamp for stamp, _ in recent)
+            span_days = (recent_stamps[-1] - recent_stamps[0]).total_seconds() / 86400
+            if span_days <= window_days:
+                signals.append({"key": "temporal_cooccurrence", "label": "Temporal co-occurrence",
+                                "strength": "supporting", "count": len(recent)})
+                evidence.append({"signal": "temporal_cooccurrence", "label": f"{len(recent)} observations / {span_days:.1f} days",
+                                 "detail": f"Timestamp di fonte/osservazione concentrati nella finestra mobile di {window_days} giorni; non prova una sequenza d'attacco.",
+                                 "source": "Event, IOC and ATT&CK timestamps", "url": None})
+
+        sources = {str(node.get("source")).strip() for node in members if node.get("source")}
+        if len(sources) >= 2 and len(iocs) >= 2:
+            signals.append({"key": "cross_source", "label": "Cross-source corroboration",
+                            "strength": "supporting", "count": len(sources)})
+            evidence.append({"signal": "cross_source", "label": f"{len(sources)} distinct sources",
+                             "detail": "Le entità del cluster riportano più fonti dichiarate; la diversità delle fonti non garantisce indipendenza editoriale.",
+                             "source": ", ".join(sorted(sources)[:12]), "url": None})
+
+        # Published ATT&CK campaigns are contextual references, never treated as proof
+        # that the observed cluster belongs to that campaign.
+        published_campaigns = [{"name": node["name"], "url": node.get("url"), "source": node.get("source")}
+                               for node in attack_nodes if node.get("kind") == "campaign"]
+        signal_count = len(signals)
+        if signal_count < 2:
+            continue
+        weights = {"shared_infrastructure": 30, "malware_recurrence": 25,
+                   "vulnerability_overlap": 25, "temporal_cooccurrence": 20,
+                   "cross_source": 15}
+        confidence = min(85, sum(weights.get(signal["key"], 0) for signal in signals))
+        confidence = min(85, confidence + (5 if len(sources) >= 3 else 0))
+        confidence_level = "high" if confidence >= 65 else "medium" if confidence >= 40 else "low"
+        risk_values = [node["score"] for node in members if node.get("score") is not None]
+        risk_score = round(sum(risk_values) / len(risk_values), 1) if risk_values else None
+        chronological = sorted((stamp, node) for stamp, node in dated)
+        first_seen = chronological[0][0].isoformat() if chronological else None
+        last_seen = chronological[-1][0].isoformat() if chronological else None
+        span = round((chronological[-1][0] - chronological[0][0]).total_seconds() / 3600, 1) if len(chronological) > 1 else 0
+        items.append({
+            "id": "hypothesis-" + cluster["id"].replace("cluster-", ""),
+            "cluster_id": cluster["id"],
+            "hypothesis_type": "observed-activity-cluster",
+            "label": cluster["name"] or "Observed activity cluster",
+            "summary": f"Cluster di {len(members)} entità con {signal_count} famiglie di segnali indipendenti disponibili.",
+            "confidence_score": confidence,
+            "confidence_level": confidence_level,
+            "confidence_semantics": "Heuristic evidence-strength score; not a probability or attribution confidence.",
+            "risk_score": risk_score,
+            "risk_semantics": "Mean of available IOC reputation and vulnerability priority scores; separate from hypothesis confidence.",
+            "signal_count": signal_count,
+            "signals": signals,
+            "evidence": evidence[:40],
+            "entities": [{"id": node["id"], "kind": node["kind"], "name": node["name"],
+                          "source": node.get("source"), "url": node.get("url")} for node in members[:40]],
+            "related_attack_campaigns": published_campaigns[:10],
+            "first_observed": first_seen,
+            "last_observed": last_seen,
+            "temporal_span_hours": span,
+            "caveats": [
+                "Ipotesi di clustering osservazionale: non dimostra che i record appartengano a una singola campagna o incidente.",
+                "Nessuna attribuzione di attore o operatore viene effettuata.",
+                "Le campagne ATT&CK pubblicate sono mostrate solo come contesto separato.",
+                "Timestamp, infrastruttura condivisa, CVE e label malware possono avere spiegazioni alternative.",
+                "Confidenza e rischio sono metriche euristiche distinte, non probabilità."
+            ]
+        })
+
+    items.sort(key=lambda item: (item["confidence_score"], item["risk_score"] or -1,
+                                 item["signal_count"], item["last_observed"] or ""), reverse=True)
+    return {"items": items[:limit], "total": len(items),
+            "method": "Rule-based, on-demand campaign hypotheses over bounded evidence clusters. No database writes or ATT&CK campaign objects are created.",
+            "window_days": window_days,
+            "caveats": ["Hypotheses require at least two distinct signal families.",
+                        "A cluster with one shared observable alone is not promoted to a campaign hypothesis.",
+                        "Confidence is an evidence-strength heuristic, not a probability.",
+                        "Published ATT&CK campaigns are contextual references, not inferred attribution."]}
 
 
 @router.get("/alerts")
