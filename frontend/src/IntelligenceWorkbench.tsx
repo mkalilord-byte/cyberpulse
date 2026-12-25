@@ -24,6 +24,8 @@ export default function IntelligenceWorkbench(){
  const [fusionAssessments,setFusionAssessments]=useState<any[]>([]);
  const [fusionClusters,setFusionClusters]=useState<any[]>([]);
  const [fusionAlerts,setFusionAlerts]=useState<any[]>([]);
+ const [fusionInfrastructure,setFusionInfrastructure]=useState<any[]>([]);
+ const [fusionTimeline,setFusionTimeline]=useState<any[]>([]);
  const [fusionError,setFusionError]=useState('');
  const [quality,setQuality]=useState<Quality|null>(null);
  const [analystQuery,setAnalystQuery]=useState('');
@@ -46,9 +48,9 @@ export default function IntelligenceWorkbench(){
  const runAnalyst=async()=>{const q=analystQuery.trim();if(q.length<3)return;setAnalystLoading(true);setAnalystError('');try{const response=await fetch(`${API}/analyst?query=${encodeURIComponent(q)}`);if(!response.ok)throw new Error('Analyst API error');setAnalystResult(await response.json())}catch{setAnalystError('Analyst API temporarily unavailable.')}finally{setAnalystLoading(false)}};
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let active=true;const p=encodeURIComponent(query.trim());
-  Promise.all([fetch(`/api/fusion/overview`),fetch(`/api/fusion/assessments?q=${p}&limit=50`),fetch(`/api/fusion/clusters?q=${p}&limit=30`),fetch(`/api/fusion/alerts?limit=30`)])
+  Promise.all([fetch(`/api/fusion/overview`),fetch(`/api/fusion/assessments?q=${p}&limit=50`),fetch(`/api/fusion/clusters?q=${p}&limit=30`),fetch(`/api/fusion/alerts?limit=30`),fetch(`/api/fusion/infrastructure?q=${p}&limit=50`),fetch(`/api/fusion/timeline?q=${p}&limit=200`)])
    .then(async responses=>{if(responses.some(x=>!x.ok))throw new Error('Fusion API error');return Promise.all(responses.map(x=>x.json()))})
-   .then(([o,a,c,l])=>{if(active){setFusionOverview(o);setFusionAssessments(a.items||[]);setFusionClusters(c.items||[]);setFusionAlerts(l.items||[]);setFusionError('')}})
+   .then(([o,a,c,l,i,t])=>{if(active){setFusionOverview(o);setFusionAssessments(a.items||[]);setFusionClusters(c.items||[]);setFusionAlerts(l.items||[]);setFusionInfrastructure(i.items||[]);setFusionTimeline(t.items||[]);setFusionError('')}})
    .catch(()=>{if(active)setFusionError('Fusion Center API temporarily unavailable.')});
   return()=>{active=false};
  },[query]);
@@ -93,6 +95,25 @@ export default function IntelligenceWorkbench(){
    <div className="intelBlock"><div className="intelHeading"><h4>Priority observations</h4><span>{fusionAlerts.length} observations</span></div>
     {fusionAlerts.length===0?<p className="intelEmpty">No CISA KEV or high-reputation IOC observations in the current bounded dataset.</p>:<div className="fusionAlertList">{fusionAlerts.map((a:any)=><article key={a.id}><div><b>{a.kind}</b><span>{a.score===null?'—':a.score+'/100'}</span></div><p>{a.title}</p><small>{a.source} · {date(a.updated_at)}</small>{a.url&&<a href={a.url} target="_blank" rel="noreferrer">Open source ↗</a>}</article>)}</div>}
     <p className="attackFoot">This is a read-only prioritization view, not a notification channel or incident declaration.</p>
+   </div>
+   <div className="fusionGrid">
+    <div className="intelBlock"><div className="intelHeading"><h4>Shared infrastructure candidates</h4><span>{fusionInfrastructure.length} observables</span></div>
+     {fusionInfrastructure.length===0?<p className="intelEmpty">No IP, domain or URL is currently linked to multiple ATT&CK entities through recorded correlations.</p>:fusionInfrastructure.slice(0,30).map((item:any)=><article key={item.id}>
+      <div className="intelItemHead"><b>{item.observable}</b><span>{item.observable_type}</span></div>
+      <div className="intelPills"><span>{item.reuse_count} related entities</span><span>Reputation {item.reputation_score===null?'—':item.reputation_score+'/100'}</span><span>{item.source}</span></div>
+      {item.related_entities.map((entity:any)=><div className="fusionEvidence" key={entity.id}><b>{entity.kind}</b><span>{entity.name}</span><small>{entity.source}</small>{entity.reference&&<a href={entity.reference} target="_blank" rel="noreferrer">Reference ↗</a>}</div>)}
+      <small>{item.interpretation}</small>{item.reference&&<a href={item.reference} target="_blank" rel="noreferrer">IOC source ↗</a>}
+     </article>)}
+     <p className="attackFoot">A shared IP/domain/URL is a lead for investigation, not evidence of common ownership. CDN, hosting, sinkhole and multi-tenant infrastructure can create legitimate reuse.</p>
+    </div>
+    <div className="intelBlock"><div className="intelHeading"><h4>Temporal reconstruction</h4><span>{fusionTimeline.length} observations</span></div>
+     {fusionTimeline.length===0?<p className="intelEmpty">No timestamped observations are available inside connected clusters.</p>:<div className="intelTimeline">{fusionTimeline.slice(0,100).map((item:any,index:number)=><article key={item.cluster_id+'-'+item.node_id+'-'+index}>
+      <i className="timelineDot"/><small>{item.kind.toUpperCase()} · {date(item.timestamp)}</small><b>{item.name}</b>
+      <p>{item.cluster_name} · {item.source}{item.hours_since_previous===null?'':' · '+item.hours_since_previous+'h since previous observation in cluster'}</p>
+      {item.url&&<a href={item.url} target="_blank" rel="noreferrer">Source ↗</a>}
+     </article>)}</div>}
+     <p className="attackFoot">The sequence is a chronology of source and observation timestamps, not a reconstruction of proven attack execution or causality.</p>
+    </div>
    </div>
    {fusionOverview&&<p className="attackFoot">{fusionOverview.method} {fusionOverview.coverage_note}</p>}
   </section>
