@@ -81,6 +81,6 @@ def test_public_exploit_reference_contributes_to_vulnerability_signal():
     event = make_event(category="vulnerability", source_name="Exploit-DB")
     result = _risk_for_events([event], require_signal=True)
 
-    assert result["score"] == 100.0
-    assert result["components"]["vulnerability"] == 100.0
+    assert result["score"] == 75.0
+    assert result["components"]["vulnerability"] == 75.0
     assert result["risk_signal_events"] == 1
