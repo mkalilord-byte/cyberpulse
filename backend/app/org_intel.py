@@ -4,6 +4,9 @@ Country associations are text mentions, not incident origin or victim-location a
 Organization associations are name/alias matches, not confirmation of compromise.
 """
 import re
+import time
+import copy
+from threading import RLock
 from functools import lru_cache
 from collections import Counter
 from fastapi import APIRouter, Depends, Query
@@ -84,6 +87,24 @@ def _pattern(value):
 
 def _events(db, limit=5000):
     return db.scalars(select(Event).order_by(Event.published_at.desc().nullslast(),Event.collected_at.desc()).limit(limit)).all()
+
+_SNAPSHOT_LOCK = RLock()
+_SNAPSHOT = {"expires": 0.0, "events": None, "organizations": None, "countries": None}
+
+def _intel_snapshot(db):
+    """Reuse the bounded 5,000-event analysis for a short TTL across dashboard endpoints."""
+    now = time.monotonic()
+    with _SNAPSHOT_LOCK:
+        if now < _SNAPSHOT["expires"] and _SNAPSHOT["events"] is not None:
+            return _SNAPSHOT["events"], copy.deepcopy(_SNAPSHOT["organizations"]), copy.deepcopy(_SNAPSHOT["countries"])
+        events = _events(db)
+        organizations = _organization_records(db, events)
+        countries = _country_records(events)
+        _SNAPSHOT.update({
+            "expires": now + 60.0, "events": events,
+            "organizations": organizations, "countries": countries,
+        })
+        return events, copy.deepcopy(organizations), copy.deepcopy(countries)
 
 AMBIGUOUS_ORG_ALIASES = {"apple","orange","sap","hp","amd","intel","ibm","ing","dell","amazon","leonardo"}
 SECURITY_CONTEXT = re.compile(
@@ -226,8 +247,7 @@ def _country_records(events):
 
 @router.get("/overview")
 def overview(db:Session=Depends(_db)):
-    events=_events(db)
-    orgs=_organization_records(db,events); countries=_country_records(events)
+    events,orgs,countries=_intel_snapshot(db)
     return {"events_analyzed":len(events),"organizations_detected":len(orgs),"countries_detected":len(countries),
         "organization_mentions":sum(x["event_count"] for x in orgs),"country_mentions":sum(x["mention_count"] for x in countries),
         "top_organizations":[{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(orgs,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:10]],
@@ -237,7 +257,7 @@ def overview(db:Session=Depends(_db)):
 @router.get("/organizations")
 def organizations(q:str|None=Query(None,max_length=120),country:str|None=None,sector:str|None=None,
                   limit:int=Query(100,ge=1,le=200),db:Session=Depends(_db)):
-    rows=_organization_records(db,_events(db))
+    _,rows,_=_intel_snapshot(db)
     if q: rows=[x for x in rows if q.lower() in (x["name"]+" "+" ".join(x["aliases"])).lower()]
     if country: rows=[x for x in rows if (x["hq_country"] or "").lower()==country.lower()]
     if sector: rows=[x for x in rows if x["sector"].lower()==sector.lower()]
@@ -262,7 +282,7 @@ def organization_profile(slug:str,db:Session=Depends(_db)):
 
 @router.get("/countries")
 def countries(q:str|None=Query(None,max_length=120),limit:int=Query(100,ge=1,le=200),db:Session=Depends(_db)):
-    rows=_country_records(_events(db))
+    _,_,rows=_intel_snapshot(db)
     if q: rows=[x for x in rows if q.lower() in x["name"].lower() or q.lower()==x["code"].lower()]
     return [{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(rows,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:limit]]
 
@@ -272,15 +292,15 @@ def country_profile(code:str,db:Session=Depends(_db)):
     row=next((x for x in rows if x["code"].lower()==code.lower() or x["name"].lower()==code.lower()),None)
     if not row:return {"error":"Country not found in current intelligence corpus","code":code}
     # Organizations mentioned in the same event corpus are presented as co-mentions only.
-    events=_events(db)
+    events,orgs,_=_intel_snapshot(db)
     event_ids=set(row["event_ids"])
-    orgs=[]
-    for org in _organization_records(db,events):
+    co_mentioned=[]
+    for org in orgs:
         co_mentions=len(event_ids.intersection(org["event_ids"]))
         if co_mentions:
-            orgs.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],
+            co_mentioned.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],
                 "co_mention_count":co_mentions,"hq_country":org["hq_country"]})
     row.pop("event_ids",None)
-    row["organizations_co_mentioned"]=sorted(orgs,key=lambda x:x["co_mention_count"],reverse=True)[:20]
+    row["organizations_co_mentioned"]=sorted(co_mentioned,key=lambda x:x["co_mention_count"],reverse=True)[:20]
     row["interpretation"]="Country-name mention only. It does not identify the victim's location, attacker origin, hosting location or operational jurisdiction."
     return row
