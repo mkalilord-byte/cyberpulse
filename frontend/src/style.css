@@ -238,3 +238,23 @@
 .detectedRelated a{color:#65d5cf;text-decoration:none}
 .detectedCaveat{display:block;color:#9aabc0;font-size:9px;line-height:1.5;margin-top:6px}
 @media(max-width:850px){.detectedCampaignList{grid-template-columns:1fr}}
+
+
+/* Campaign lifecycle tracking */
+.campaignLifecycle{margin:16px 0}
+.lifecycleStats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:12px 0}
+.lifecycleStats>div{background:#0d1726;border:1px solid #203249;border-radius:7px;padding:10px;min-width:0}
+.lifecycleStats b{display:block;font-size:20px}
+.lifecycleStats span{display:block;margin-top:5px;color:#8296ac;font:8px 'DM Mono',monospace;line-height:1.4}
+.lifecycleList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.lifecycleList>article{background:#0d1929;border:1px solid #29405a;border-radius:8px;padding:12px;min-width:0}
+.lifecycleStatus{font:8px 'DM Mono',monospace;border:1px solid #40536a;border-radius:4px;padding:4px 6px;white-space:nowrap}
+.lifecycle-emerging,.lifecycle-strengthening{color:#8ce0c0;border-color:#39785e}
+.lifecycle-stable{color:#91bce5;border-color:#3c6288}
+.lifecycle-weakening,.lifecycle-dormant{color:#edc477;border-color:#806638}
+.lifecycle-not-currently-detected{color:#a6aeb9;border-color:#59616d}
+.lifecycleEvent{display:grid;gap:4px;padding:8px 0;border-bottom:1px solid #203249}
+.lifecycleEvent>b{color:#65d5cf;font:9px 'DM Mono',monospace}
+.lifecycleEvent>span,.lifecycleEvent>small{color:#9aabc0;font-size:9px;line-height:1.5}
+@media(max-width:850px){.lifecycleList{grid-template-columns:1fr}.lifecycleStats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:480px){.lifecycleStats{grid-template-columns:repeat(2,minmax(0,1fr))}}
