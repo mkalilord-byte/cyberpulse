@@ -169,7 +169,7 @@ def collect_exploitdb():
         title=(entry.get("title") or "Exploit-DB public exploit reference")[:490]
         summary=(entry.get("summary") or "")[:5000]
         content=" ".join((title,summary,entry.get("id","")))
-        cves=sorted(set(re.findall(r"\\bCVE-\\d{4}-\\d{4,}\\b",content,re.IGNORECASE)))
+        cves=sorted(set(re.findall(r"\bCVE-\d{4}-\d{4,}\b",content,re.IGNORECASE)))
         if not cves:continue
         published=parse_date(entry)
         for cve in cves:
@@ -193,7 +193,7 @@ def enrich_kev():
     cutoff=datetime.now(timezone.utc)-timedelta(days=1)
     with Session() as session:
         rows=session.query(Event).filter(Event.category=="vulnerability",Event.external_id.isnot(None)).filter((Event.enrichment_checked_at.is_(None))|(Event.enrichment_checked_at<cutoff)).all()
-        cves=sorted({e.external_id.upper() for e in rows if e.external_id and re.fullmatch(r"CVE-\\d{4}-\\d{4,}",e.external_id,re.IGNORECASE)})
+        cves=sorted({e.external_id.upper() for e in rows if e.external_id and re.fullmatch(r"CVE-\d{4}-\d{4,}",e.external_id,re.IGNORECASE)})
     if not cves:return
     logging.info("Enriching %d KEV CVEs with NVD and EPSS",len(cves))
     nvd_url="https://services.nvd.nist.gov/rest/json/cves/2.0"; nvd_key=os.getenv("NVD_API_KEY")
