@@ -204,31 +204,69 @@ def vulnerability_intelligence(q: str | None = Query(None, max_length=160),
 @router.get("/attack-chains")
 def attack_chains(q: str | None = Query(None, max_length=160),
                   limit: int = Query(100, ge=1, le=300), db: Session = Depends(get_db)):
-    """Evidence-backed technique paths; sequence order is ATT&CK tactic order, not observed chronology."""
-    events = db.scalars(select(Event).order_by(Event.published_at.desc().nullslast()).limit(500)).all()
+    """Evidence-backed event context. Tactic ordering is not incident chronology."""
+    events = db.scalars(select(Event).order_by(Event.published_at.desc().nullslast()).limit(1000)).all()
     output = []
     for event in events:
+        event_text = " ".join((event.title or "", event.summary or "", event.external_id or "", event.url or ""))
         cves = event_cves(event)
-        if q and q.casefold() not in " ".join([event.title, event.summary or "", *cves]).casefold():
+        if q and q.casefold() not in (event_text + " " + " ".join(cves)).casefold():
             continue
-        related = []
-        if cves:
-            pattern = "%" + "%".join(cves) + "%"
-            candidates = db.scalars(select(AttackObject).where(
-                AttackObject.object_type == "attack-pattern",
-                AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False),
-                AttackObject.description.ilike(pattern)).limit(100)).all()
-            for technique in candidates:
-                matched = sorted(set(cves) & {x.upper() for x in CVE_RE.findall(technique.description or "")})
-                if matched:
-                    related.append({"id": technique.external_id, "name": technique.name,
-                        "url": technique.url, "tactics": safe_json(technique.kill_chain_phases),
-                        "evidence": "Explicit CVE overlap between event and ATT&CK technique description",
-                        "matched_cves": matched, "confidence": "contextual"})
-        related.sort(key=lambda x: min([TACTIC_ORDER.index(t) for t in x["tactics"] if t in TACTIC_ORDER] or [99]))
+        correlations = db.scalars(select(IntelligenceCorrelation).where(
+            IntelligenceCorrelation.event_id == event.id).limit(500)).all()
+        linked_objects = {}
+        linked_iocs = {}
+        for link in correlations:
+            if link.attack_object_id:
+                obj = db.get(AttackObject, link.attack_object_id)
+                if obj and not obj.revoked and not obj.deprecated:
+                    linked_objects[obj.id] = (obj, link)
+            if link.ioc_id:
+                indicator = db.get(IOC, link.ioc_id)
+                if indicator:
+                    linked_iocs[indicator.id] = indicator
+        techniques = {}
+        for obj in db.scalars(select(AttackObject).where(
+            AttackObject.object_type == "attack-pattern",
+            AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False)).limit(5000)).all():
+            matched_cves = sorted(set(cves) & {x.upper() for x in CVE_RE.findall(obj.description or "")})
+            matched_id = bool(obj.external_id and re.search(
+                r"(?<![A-Z0-9])" + re.escape(obj.external_id) + r"(?![A-Z0-9])",
+                event_text, re.IGNORECASE))
+            matched_name = bool(obj.name and len(obj.name) >= 9 and re.search(
+                r"(?<![A-Z0-9])" + re.escape(obj.name) + r"(?![A-Z0-9])",
+                event_text, re.IGNORECASE))
+            if matched_cves or matched_id or matched_name:
+                techniques[obj.id] = {"id": obj.external_id, "name": obj.name, "url": obj.url,
+                    "tactics": safe_json(obj.kill_chain_phases),
+                    "evidence": ("Explicit ATT&CK technique ID in event" if matched_id else
+                        "Explicit ATT&CK technique name in event" if matched_name else
+                        "Explicit CVE overlap between event and ATT&CK technique description"),
+                    "matched_cves": matched_cves, "confidence": "contextual"}
+        for obj, link in linked_objects.values():
+            if obj.object_type == "attack-pattern":
+                techniques[obj.id] = {"id": obj.external_id, "name": obj.name, "url": obj.url,
+                    "tactics": safe_json(obj.kill_chain_phases),
+                    "evidence": "Existing intelligence correlation: " + link.correlation_type,
+                    "matched_cves": cves, "confidence": "correlated"}
+        technique_list = list(techniques.values())
+        technique_list.sort(key=lambda x: min(
+            [TACTIC_ORDER.index(t) for t in x["tactics"] if t in TACTIC_ORDER] or [99]))
+        contextual = []
+        for obj, link in linked_objects.values():
+            if obj.object_type != "attack-pattern":
+                contextual.append({"type": obj.object_type, "name": obj.name,
+                    "external_id": obj.external_id, "url": obj.url,
+                    "relationship": link.correlation_type, "confidence": link.confidence,
+                    "evidence": link.evidence})
         output.append({"event_id": event.id, "event": event.title, "url": event.url,
             "source": event.source_name, "published_at": event.published_at, "cves": cves,
-            "techniques": related, "sequence_semantics": "ATT&CK tactic ordering only; not a claim that these steps were observed in this incident."})
+            "techniques": technique_list, "linked_intelligence": contextual[:50],
+            "iocs": [{"id": x.id, "value": x.ioc_value, "type": x.ioc_type,
+                "malware": x.malware, "source": x.source_name,
+                "reputation_score": x.reputation_score, "reference": x.reference}
+                for x in linked_iocs.values()],
+            "sequence_semantics": "Techniques are ordered by ATT&CK tactic taxonomy, not observed timestamps. Correlations and contextual matches are evidence leads, not proof every step occurred in this incident."})
         if len(output) >= limit:
             break
     return output
