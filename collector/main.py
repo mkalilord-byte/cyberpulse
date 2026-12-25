@@ -86,7 +86,7 @@ def collect_kev():
         store(session=Session(), source_key="cisa-kev:"+cve, source_name="CISA KEV", category="vulnerability", title=f"{cve}: {item.get('vulnerabilityName','Known exploited vulnerability')}", summary=f"{item.get('vendorProject','')} / {item.get('product','')} — {item.get('shortDescription','')} | Added: {item.get('dateAdded','')} | Ransomware use: {item.get('knownRansomwareCampaignUse','Unknown')}", url=link, severity="unknown", confidence="authoritative", published_at=datetime.strptime(item.get("dateAdded"), "%Y-%m-%d").replace(tzinfo=timezone.utc) if item.get("dateAdded") else None, external_id=cve)
 
 def enrich_kev():
-    cutoff=datetime.now(timezone.utc)-timedelta(days=7)
+    cutoff=datetime.now(timezone.utc)-timedelta(days=1)
     with Session() as session:
         rows=session.query(Event).filter(Event.source_name.like("%CISA KEV%"),Event.external_id.isnot(None)).filter((Event.enrichment_checked_at.is_(None)) | (Event.enrichment_checked_at < cutoff)).all()
         cves=[e.external_id for e in rows if e.external_id and e.external_id.startswith("CVE-")]
