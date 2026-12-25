@@ -89,6 +89,22 @@ def _build_graph(db):
         adjacency[edge["source"]].append(edge)
         adjacency[edge["target"]].append(edge)
 
+    # CVEs explicitly named in event records become first-class nodes so paths can bridge
+    # multiple reports without implying those reports describe the same incident.
+    for event_id, node in [(key, value) for key, value in list(nodes.items()) if value["kind"] in {"event", "vulnerability"}]:
+        for cve in node.get("details", {}).get("cves", []):
+            cve_key = "cve:" + cve.upper()
+            nodes.setdefault(cve_key, {"id": cve_key, "kind": "cve", "name": cve.upper(),
+                "subtype": "CVE", "source": "Explicit event text reference",
+                "timestamp": None, "url": "https://nvd.nist.gov/vuln/detail/" + cve.upper(),
+                "score": None, "details": {"reference_semantics": "explicit_text_reference"}})
+            add_edge({"id": "event-cve:" + event_id + ":" + cve.upper(),
+                "source": event_id, "target": cve_key, "family": "explicit_vulnerability_reference",
+                "type": "event_explicitly_mentions_CVE", "confidence": None,
+                "evidence": "CVE identifier is explicitly present in the event title, summary or external identifier.",
+                "provenance": "Event record " + event_id,
+                "recorded_at": node.get("timestamp"), "direction": "undirected_explicit_reference"})
+
     correlations = db.scalars(select(IntelligenceCorrelation).order_by(
         IntelligenceCorrelation.confidence.desc()).limit(12000)).all()
     for row in correlations:
