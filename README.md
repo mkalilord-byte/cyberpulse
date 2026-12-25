@@ -53,8 +53,11 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 ## Included in MVP
 - CISA Known Exploited Vulnerabilities (KEV) JSON ingestion.
 - RSS ingestion (BleepingComputer, The Hacker News, Krebs by default).
+- Additional public intelligence feeds: CERT-EU, UK NCSC, German BSI CERT-Bund, CERT Polska, Microsoft MSRC, Siemens ProductCERT, Cisco Talos, Palo Alto Unit 42, AWS Security Blog and Microsoft Security Blog. These are added to operator-configured `RSS_FEEDS` and deduplicated by feed URL.
+- Threat-feed filters for company/vendor and country terms. These match mentions in article title, summary or source name; they are text searches, not verified affected-company attribution, incident location or attacker origin.
 - Deduplication by stable source key / URL.
 - Public event list, keyword search and filters for category, source, CVSS severity and publication date.
+- Optional `company` and `country` query parameters on `/api/events` (for example `?company=Microsoft&country=Germany`). These perform mention-based filtering over indexed event text.
 - CISA KEV enrichment with CVSS metrics from NVD and EPSS probability/percentile from FIRST (no API key required; optional NVD key supported).
 - Cross-feed article deduplication by canonical URL, source aggregation and CVE-based correlation indicators.
 - Optional SMTP and Telegram notifications (off by default).
