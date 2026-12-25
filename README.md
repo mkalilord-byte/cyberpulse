@@ -178,3 +178,13 @@ docker-compose.yml
 - Default model settings target Ollama on the Docker host at `http://host.docker.internal:11434/v1` with `qwen2.5-coder:7b`. This is optional; the feature remains in evidence-only mode until enabled.
 - The model prompt requires evidence IDs, separation of facts/inference/gaps, and prohibits unsupported attribution. The original source records remain separately visible in the UI. For Ollama running on the Kali host, ensure its listener accepts connections from Docker (not only 127.0.0.1); the Compose `host.docker.internal` mapping is already configured.
 - Before enabling a remote model, assess data handling and provider terms. Do not send sensitive or restricted intelligence to an external model without authorization.
+
+
+## HTTP and container hardening
+- Browser CORS is same-origin by default. Set `CORS_ORIGINS` to a comma-separated exact origin allowlist only when a separate trusted frontend must call the API.
+- Nginx applies per-client request and connection limits, with a tighter limit for the AI Analyst endpoint, bounded request bodies and upstream timeouts. Excess traffic receives HTTP 429.
+- Security headers are applied at the web edge and API; the dashboard CSP allows same-origin resources only.
+- API and web containers run as non-root, with read-only root filesystems, dropped Linux capabilities and `no-new-privileges`. Writable runtime paths are limited to tmpfs.
+- Compose publishes web/API only on loopback by default. Keep them private behind a TLS reverse proxy if remote access is required; do not expose the API port directly.
+- This deployment remains a public read-only intelligence portal: no write/admin API or server-side user workspace is introduced. Authentication and RBAC should be added together with any future write-capable management features, not simulated with a browser-embedded shared secret.
+- Nginx limits are per source IP and are an additional abuse-control layer, not a substitute for an upstream WAF/DDoS service. If deployed behind another reverse proxy, configure trusted client-IP handling there before relying on IP-based limits.
