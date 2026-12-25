@@ -1,0 +1,215 @@
+"""Threat Intelligence Fusion Center: bounded, evidence-led entity clustering."""
+import json
+import re
+from collections import defaultdict
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select, or_
+from sqlalchemy.orm import Session
+
+from .db import SessionLocal
+from .models import Event, IOC, AttackObject, IntelligenceCorrelation
+
+router = APIRouter(prefix="/api/fusion", tags=["threat-intelligence-fusion"])
+CVE_RE = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _json(value, fallback=None):
+    try:
+        return json.loads(value or "[]")
+    except (TypeError, ValueError):
+        return fallback if fallback is not None else []
+
+
+def _event_priority(event):
+    factors = []
+    if event.cvss_score is not None:
+        factors.append((max(0.0, min(10.0, float(event.cvss_score))) * 10, .40))
+    if event.epss_score is not None:
+        factors.append((max(0.0, min(1.0, float(event.epss_score))) * 100, .35))
+    if "CISA KEV" in (event.source_name or ""):
+        factors.append((100.0, .25))
+    weight = sum(w for _, w in factors)
+    return (round(sum(v*w for v, w in factors) / weight, 1), round(weight*100)) if weight else (None, 0)
+
+
+def _iso(value):
+    if not value:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat()
+
+
+def build_fusion(db: Session, q: str | None = None, limit: int = 500):
+    """Build ephemeral connected components from recorded, source-backed correlations."""
+    pattern = f"%{q.strip()}%" if q and q.strip() else None
+    ioc_stmt = select(IOC).order_by(IOC.reputation_score.desc().nullslast()).limit(limit)
+    event_stmt = select(Event).order_by(Event.published_at.desc().nullslast()).limit(limit)
+    attack_stmt = select(AttackObject).where(AttackObject.revoked.is_(False),
+        AttackObject.deprecated.is_(False)).order_by(AttackObject.name).limit(limit)
+    if pattern:
+        ioc_stmt = ioc_stmt.where(or_(IOC.ioc_value.ilike(pattern), IOC.malware.ilike(pattern),
+            IOC.threat_type.ilike(pattern), IOC.tags.ilike(pattern)))
+        event_stmt = event_stmt.where(or_(Event.title.ilike(pattern), Event.summary.ilike(pattern),
+            Event.external_id.ilike(pattern)))
+        attack_stmt = attack_stmt.where(or_(AttackObject.name.ilike(pattern),
+            AttackObject.aliases.ilike(pattern), AttackObject.external_id.ilike(pattern)))
+    iocs = db.scalars(ioc_stmt).all()
+    events = db.scalars(event_stmt).all()
+    attacks = db.scalars(attack_stmt).all()
+    correlations = db.scalars(select(IntelligenceCorrelation).order_by(
+        IntelligenceCorrelation.confidence.desc()).limit(5000)).all()
+
+    nodes = {}
+    for x in iocs:
+        key = f"ioc:{x.id}"
+        nodes[key] = {"id": key, "kind": "ioc", "name": x.ioc_value, "subtype": x.ioc_type,
+            "source": x.source_name, "score": round(float(x.reputation_score), 1) if x.reputation_score is not None else None,
+            "confidence": round(float(x.confidence_score), 1) if x.confidence_score is not None else None,
+            "updated_at": _iso(x.last_seen or x.first_seen or x.updated_at), "url": x.reference,
+            "details": {"malware": x.malware, "threat_type": x.threat_type, "source_count": x.source_count or 1}}
+    for x in events:
+        score, coverage = _event_priority(x)
+        key = f"event:{x.id}"
+        nodes[key] = {"id": key, "kind": "vulnerability" if x.category == "vulnerability" else "event",
+            "name": x.title, "subtype": x.category, "source": x.source_name, "score": score,
+            "confidence": None, "updated_at": _iso(x.published_at or x.collected_at), "url": x.url,
+            "details": {"cves": sorted(set(c.upper() for c in CVE_RE.findall(
+                " ".join((x.title or "", x.summary or "", x.external_id or ""))))),
+                "cvss": x.cvss_score, "epss": x.epss_score, "kev": "CISA KEV" in (x.source_name or ""),
+                "score_coverage": coverage}}
+    for x in attacks:
+        key = f"attack:{x.id}"
+        kind = {"malware": "malware", "tool": "tool", "intrusion-set": "actor",
+            "campaign": "campaign"}.get(x.object_type, "attack-pattern" if x.object_type == "attack-pattern" else "attack-object")
+        nodes[key] = {"id": key, "kind": kind, "name": x.name, "subtype": x.object_type,
+            "source": x.source_version or "ATT&CK/STIX", "score": None, "confidence": None,
+            "updated_at": _iso(x.modified_at), "url": x.url,
+            "details": {"external_id": x.external_id, "aliases": _json(x.aliases, [])}}
+
+    edges = []
+    adjacency = defaultdict(set)
+    for row in correlations:
+        left = f"ioc:{row.ioc_id}" if row.ioc_id else (f"event:{row.event_id}" if row.event_id else None)
+        right = f"attack:{row.attack_object_id}" if row.attack_object_id else None
+        # Some correlation records connect only two of IOC/event/ATT&CK references.
+        if row.ioc_id and row.event_id:
+            left, right = f"ioc:{row.ioc_id}", f"event:{row.event_id}"
+        elif row.event_id and row.attack_object_id:
+            left, right = f"event:{row.event_id}", f"attack:{row.attack_object_id}"
+        elif row.ioc_id and row.attack_object_id:
+            left, right = f"ioc:{row.ioc_id}", f"attack:{row.attack_object_id}"
+        if left in nodes and right in nodes:
+            edge = {"id": row.id, "source": left, "target": right,
+                "type": row.correlation_type, "confidence": max(0, min(100, int(row.confidence or 0))),
+                "evidence": _json(row.evidence, row.evidence or "")}
+            edges.append(edge)
+            adjacency[left].add(right)
+            adjacency[right].add(left)
+
+    # Search mode retains matched nodes and their immediate evidence-backed neighbours.
+    if pattern:
+        matched = {key for key, node in nodes.items() if pattern[1:-1].lower() in
+            (node["name"] + " " + str(node.get("subtype") or "")).lower()}
+        keep = set(matched)
+        for key in matched:
+            keep.update(adjacency[key])
+        nodes = {key: value for key, value in nodes.items() if key in keep}
+        edges = [edge for edge in edges if edge["source"] in keep and edge["target"] in keep]
+
+    # Connected components are clusters of recorded correlations, not inferred campaigns.
+    remaining = set(nodes)
+    clusters = []
+    while remaining:
+        seed = remaining.pop()
+        component = {seed}
+        stack = [seed]
+        while stack:
+            current = stack.pop()
+            for other in adjacency[current]:
+                if other in remaining and other in nodes:
+                    remaining.remove(other)
+                    component.add(other)
+                    stack.append(other)
+        if len(component) < 2:
+            continue
+        members = [nodes[key] for key in component]
+        scores = [n["score"] for n in members if n["score"] is not None]
+        high_conf = [e for e in edges if e["source"] in component and e["target"] in component]
+        score = round(sum(scores) / len(scores), 1) if scores else None
+        coverage = round(len(scores) / len(members) * 100)
+        clusters.append({"id": "cluster-" + str(abs(hash(tuple(sorted(component))))),
+            "name": next((n["name"] for n in members if n["kind"] in {"campaign", "actor", "malware"}), members[0]["name"]),
+            "node_count": len(members), "edge_count": len(high_conf), "score": score,
+            "coverage": coverage, "max_edge_confidence": max((e["confidence"] for e in high_conf), default=0),
+            "kinds": dict((kind, sum(1 for n in members if n["kind"] == kind))
+                for kind in sorted({n["kind"] for n in members})),
+            "nodes": sorted(members, key=lambda n: (-(n["score"] or -1), n["kind"], n["name"]))[:40],
+            "edges": high_conf[:80]})
+    clusters.sort(key=lambda c: (c["score"] is not None, c["score"] or -1, c["node_count"]), reverse=True)
+    return nodes, edges, clusters
+
+
+@router.get("/overview")
+def fusion_overview(db: Session = Depends(get_db)):
+    nodes, edges, clusters = build_fusion(db, limit=500)
+    kinds = {}
+    for node in nodes.values():
+        kinds[node["kind"]] = kinds.get(node["kind"], 0) + 1
+    return {"generated_at": datetime.now(timezone.utc), "nodes": len(nodes), "relationships": len(edges),
+        "clusters": len(clusters), "by_kind": kinds, "high_confidence_relationships": sum(
+            1 for edge in edges if edge["confidence"] >= 80),
+        "method": "Connected components from persisted CyberPulse correlations; no new attribution is inferred.",
+        "coverage_note": "Only the most recent/top-ranked bounded source records and existing correlations are included."}
+
+
+@router.get("/clusters")
+def fusion_clusters(q: str | None = Query(None, max_length=200),
+                    limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    _, _, clusters = build_fusion(db, q=q, limit=500)
+    return {"items": clusters[:limit], "total": len(clusters),
+        "method": "Clusters contain connected records joined by persisted correlations only.",
+        "caveats": ["A cluster is not proof of a single incident, campaign or common operator.",
+            "Scores summarize available node scores; coverage reports scored-node share.",
+            "A missing edge means no matching stored correlation was available."]}
+
+
+@router.get("/assessments")
+def fusion_assessments(q: str | None = Query(None, max_length=200),
+                       limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    _, _, clusters = build_fusion(db, q=q, limit=500)
+    items = []
+    for cluster in clusters[:limit]:
+        items.append({"id": cluster["id"], "subject": cluster["name"], "risk_score": cluster["score"],
+            "coverage": cluster["coverage"], "priority": "critical" if cluster["score"] is not None and cluster["score"] >= 85
+                else "high" if cluster["score"] is not None and cluster["score"] >= 70
+                else "medium" if cluster["score"] is not None and cluster["score"] >= 40 else "unassessed",
+            "entities": cluster["node_count"], "relationships": cluster["edge_count"],
+            "evidence": cluster["nodes"][:8]})
+    return {"items": items, "total": len(items),
+        "method": "Risk score is the mean of available IOC reputation and vulnerability priority scores; it is not probability."}
+
+
+@router.get("/alerts")
+def fusion_alerts(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    nodes, edges, clusters = build_fusion(db, limit=500)
+    items = []
+    for node in nodes.values():
+        if node["kind"] == "vulnerability" and node["details"].get("kev"):
+            items.append({"id": node["id"], "kind": "CISA KEV", "title": node["name"],
+                "score": node["score"], "source": node["source"], "url": node["url"], "updated_at": node["updated_at"]})
+        elif node["kind"] == "ioc" and node["score"] is not None and node["score"] >= 90:
+            items.append({"id": node["id"], "kind": "High-reputation IOC", "title": node["name"],
+                "score": node["score"], "source": node["source"], "url": node["url"], "updated_at": node["updated_at"]})
+    items.sort(key=lambda x: (x["score"] or 0, x["updated_at"] or ""), reverse=True)
+    return {"items": items[:limit], "total": len(items),
+        "note": "This view surfaces existing high-priority observations; it does not replace configured alert delivery."}
