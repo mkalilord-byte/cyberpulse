@@ -199,7 +199,7 @@ def _monthly_activity(matched_events):
 
 def _organization_records(db, events):
     result=[]
-    catalog=list(ORGANIZATIONS)
+    catalog=[{**x,"entity_type":"organization","classification_status":"curated"} for x in ORGANIZATIONS]
     known_slugs={x["slug"] for x in catalog}
     # CISA KEV provides a structured vendorProject field in its public feed summary.
     # Add vendors not yet in the curated catalogue without guessing their sector or HQ.
@@ -209,7 +209,8 @@ def _organization_records(db, events):
         if not vendor or len(vendor)>100 or vendor.lower() in {"unknown","n/a","none"}: continue
         slug=re.sub(r"[^a-z0-9]+","-",vendor.lower()).strip("-")
         if slug and slug not in known_slugs:
-            catalog.append({"name":vendor,"slug":slug,"aliases":[vendor],"sector":"Unclassified","hq_country":None})
+            catalog.append({"name":vendor,"slug":slug,"aliases":[vendor],"sector":"Unclassified","hq_country":None,
+                "entity_type":"unclassified_vendor_or_product","classification_status":"review_required"})
             known_slugs.add(slug)
     for org in catalog:
         matched=[]
@@ -221,7 +222,9 @@ def _organization_records(db, events):
         role_counts=Counter(item["role"] for _,items in matched for item in items)
         high_confidence=sum(1 for _,items in matched if any(x["confidence_label"]=="high" for x in items))
         potentially_affected=sum(1 for _,items in matched if any(x["role"]=="potentially_affected_entity" for x in items))
-        result.append({**org,"event_count":len(matched),"vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
+        result.append({**org,"entity_type":org.get("entity_type","organization"),
+            "classification_status":org.get("classification_status","curated"),
+            "event_count":len(matched),"vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
             "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
             "cves":cves[:30],"last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
             "matched_aliases":sorted({item["alias"] for _,items in matched for item in items}),
