@@ -4,7 +4,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -158,10 +158,7 @@ def strategic_overview(db:Session=Depends(_db)):
 
 @router.get("/history")
 def strategic_history(limit:int=Query(24,ge=1,le=100),db:Session=Depends(_db)):
-    rows=db.execute(select(
-        func.max(func.coalesce(func.cast(func.json_extract if False else 0, type_=None),0))
-    )) if False else None
-    result=db.execute(__import__("sqlalchemy").text(
+    result=db.execute(text(
         "SELECT id, generated_at, payload FROM strategic_risk_snapshots ORDER BY generated_at DESC LIMIT :limit"
     ),{"limit":limit}).all()
     history=[]
