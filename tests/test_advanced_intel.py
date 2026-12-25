@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.advanced_intel import exploit_evidence, malware_name_matches
+from app.advanced_intel import exploit_evidence, explicit_technique_ids, malware_name_matches
 from app.intelligence import risk_priority
 
 
@@ -54,3 +54,9 @@ def test_public_exploit_reference_contributes_to_priority_with_explicit_coverage
     assert result["score"] == 100.0
     assert result["coverage"] == 10
     assert result["public_exploit_reference"] is True
+
+
+def test_attack_technique_extraction_requires_explicit_complete_identifier():
+    assert explicit_technique_ids("Observed T1059 and T1059.001 in report") == ["T1059", "T1059.001"]
+    assert explicit_technique_ids("T105 is truncated; XT1059 is embedded") == []
+    assert explicit_technique_ids("No technique identifier present") == []
