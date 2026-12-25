@@ -6,7 +6,7 @@ import json
 import os
 from fastapi import FastAPI, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select, func, or_
+from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import Session
 from .db import Base, engine, SessionLocal
 from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
@@ -128,8 +128,9 @@ def risk_assessment(event):
 
 
 @app.get("/api/health")
-def health():
-    return {"status": "ok", "service": "cyberpulse-api", "timestamp": datetime.now(timezone.utc)}
+def health(db: Session = Depends(get_db)):
+    db.execute(text("SELECT 1"))
+    return {"status": "ok", "service": "cyberpulse-api", "database": "connected", "timestamp": datetime.now(timezone.utc)}
 
 
 @app.get("/api/summary")
