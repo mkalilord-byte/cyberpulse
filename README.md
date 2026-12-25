@@ -256,7 +256,7 @@ docker-compose.yml
 
 
 ## Collector Runtime & Data Quality
-- The collector now initializes PostgreSQL with bounded connection attempts and exponential backoff (up to 60 seconds between retries). A database outage during startup is logged explicitly; the collector does not silently exit before the first source run.
+- The collector now initializes PostgreSQL with automatic retries and exponential backoff (the delay grows to a 60-second cap and retries continue until the database is reachable). A database outage during startup is logged explicitly; the collector does not silently exit before the first source run.
 - A persistent singleton row in `collector_runtime_status` records process start, heartbeat, current/last cycle timestamps, next scheduled cycle, cycle duration, consecutive unexpected failures and per-cycle success/failure/skip counts.
 - `GET /api/health/collector-runtime` exposes the collector heartbeat, database inventory, expected source status, last execution age, records added and source errors. A source is marked stale when its last completed execution is older than twice the configured collection interval.
 - The Collector & Data Quality dashboard refreshes diagnostics every 30 seconds and allows manual refresh. It distinguishes a collector that has never initialized from a stopped/stale process, and shows database record counts separately from feed execution status.
