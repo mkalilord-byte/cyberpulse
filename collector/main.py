@@ -899,7 +899,7 @@ def run_cycle():
     record_run("IOC reputation scoring",update_ioc_reputation,IOC)
     record_run("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation)
     record_run("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery)
-    record_run("Campaign Alerting and Early Warning",evaluate_detected_campaigns,CampaignLifecycleState)
+    record_run("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent)
 
 
 if __name__ == "__main__":
