@@ -88,7 +88,7 @@ def _matches(text, aliases):
 
 def _publisher_country(source_name):
     source=(source_name or "").lower()
-    known=[("cert-eu","European Union"),("cert.europa.eu","European Union"),("ncsc","United Kingdom"),
+    known=[("cert-eu","European Union"),("cert.europa.eu","European Union"),("ncsc-nl","Netherlands"),("uk ncsc","United Kingdom"),("ncsc uk","United Kingdom"),
         ("cert-bund","Germany"),("bsi","Germany"),("cert polska","Poland"),("cert.pl","Poland"),
         ("cert-fr","France"),("cert.it","Italy"),("csirt italia","Italy"),("csirt-italia","Italy"),
         ("cert.ro","Romania"),("cert.ro","Romania"),("cert.at","Austria"),("cert.be","Belgium"),
@@ -104,7 +104,19 @@ def _event_dict(e):
 
 def _organization_records(db, events):
     result=[]
-    for org in ORGANIZATIONS:
+    catalog=list(ORGANIZATIONS)
+    known_slugs={x["slug"] for x in catalog}
+    # CISA KEV provides a structured vendorProject field in its public feed summary.
+    # Add vendors not yet in the curated catalogue without guessing their sector or HQ.
+    for event in events:
+        if "CISA KEV" not in (event.source_name or ""): continue
+        vendor=(event.summary or "").split(" / ",1)[0].split(" — ",1)[0].strip()
+        if not vendor or len(vendor)>100 or vendor.lower() in {"unknown","n/a","none"}: continue
+        slug=re.sub(r"[^a-z0-9]+","-",vendor.lower()).strip("-")
+        if slug and slug not in known_slugs:
+            catalog.append({"name":vendor,"slug":slug,"aliases":[vendor],"sector":"Unclassified","hq_country":None})
+            known_slugs.add(slug)
+    for org in catalog:
         matched=[]
         for e in events:
             hay=" ".join((e.title or "",e.summary or "",e.source_name or ""))
