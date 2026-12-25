@@ -167,3 +167,19 @@
 .casebookBody>small{display:block;color:#71869d;font-size:9px;line-height:1.5;margin-top:12px}
 @media(max-width:750px){.casebookAdd{grid-template-columns:1fr 1fr}.casebookAdd select,.casebookAdd input:first-of-type{grid-column:1/-1}}
 @media(max-width:520px){.casebookCreate{grid-template-columns:1fr}.casebookEvidence article{grid-template-columns:1fr auto}.casebookEvidence article span{grid-column:1/-1}.casebookEvidence article a{grid-column:1}.casebookEvidence article button{grid-column:2;grid-row:2}.casebookAdd{grid-template-columns:1fr}.casebookAdd>*{grid-column:1!important}}
+
+/* Evidence-grounded AI analyst */
+.analystPanel{background:#0b1523;border:1px solid #1b2b40;border-radius:10px;padding:17px;margin:0 0 18px}
+.analystHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.analystHead h4{margin:0;font-size:14px}.analystHead p{margin:5px 0 0;color:#8296ac;font-size:10px}
+.analystHead>span,.analystMeta{font:9px 'DM Mono',monospace;color:#62d2ca;letter-spacing:.06em}
+.analystQuery{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:13px}
+.analystQuery input,.analystQuery button{background:#101d2d;border:1px solid #2a4057;color:#dce7f3;border-radius:6px;padding:10px 12px;font:11px Manrope,sans-serif}
+.analystQuery button{cursor:pointer;color:#65d5cf}.analystQuery button:disabled{opacity:.45;cursor:not-allowed}
+.analystResult{margin-top:14px;border-top:1px solid #203249;padding-top:13px}
+.analystResult pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#d4dfeb;background:#091421;border:1px solid #203249;border-radius:7px;padding:13px;font:11px/1.65 Manrope,sans-serif}
+.analystEvidence{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}
+.analystEvidence a,.analystEvidence span{font:9px 'DM Mono',monospace;color:#9eb3c9;border:1px solid #2a4057;border-radius:5px;padding:6px;text-decoration:none;overflow-wrap:anywhere}
+.analystResult ul{color:#d2ae76;font-size:10px;line-height:1.6;padding-left:18px}
+.analystError{color:#f0a2a2;font-size:11px}
+@media(max-width:520px){.analystQuery{grid-template-columns:1fr}.analystHead{align-items:flex-start;flex-direction:column}}
