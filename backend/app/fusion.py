@@ -5,7 +5,7 @@ import hashlib
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -477,6 +477,77 @@ def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
                         "A cluster with one shared observable alone is not promoted to a campaign hypothesis.",
                         "Confidence is an evidence-strength heuristic, not a probability.",
                         "Published ATT&CK campaigns are contextual references, not inferred attribution."]}
+
+
+@router.get("/alert-events")
+def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
+                        severity: str | None = Query(None, max_length=24),
+                        db: Session = Depends(get_db)):
+    """Read-only dashboard channel: persistent alert events and per-channel delivery state."""
+    where = "WHERE (:severity IS NULL OR e.severity = :severity)"
+    rows = db.execute(text("""
+        SELECT e.id,e.fingerprint,e.category,e.severity,e.title,e.message,e.hypothesis_id,
+               e.evidence,e.created_at,
+               COALESCE(json_agg(json_build_object(
+                   'channel',d.channel,'status',d.status,'attempts',d.attempts,
+                   'last_attempt_at',d.last_attempt_at,'delivered_at',d.delivered_at,
+                   'last_error',d.last_error
+               )) FILTER (WHERE d.id IS NOT NULL),'[]'::json) AS deliveries
+        FROM alert_events e
+        LEFT JOIN alert_channel_deliveries d ON d.event_id=e.id
+        """ + where + """
+        GROUP BY e.id ORDER BY e.created_at DESC LIMIT :limit
+    """), {"severity": severity, "limit": limit}).mappings().all()
+    items=[]
+    for row in rows:
+        item=dict(row)
+        for key in ("evidence","deliveries"):
+            value=item.get(key)
+            if isinstance(value,str):
+                try:item[key]=json.loads(value)
+                except ValueError:item[key]=[]
+        items.append(item)
+    return {"items":items,"total":len(items),
+        "note":"Dashboard history is persisted by the collector. Delivery status is tracked independently for each configured channel."}
+
+
+@router.get("/alert-summary")
+def fusion_alert_summary(db: Session = Depends(get_db)):
+    counts=db.execute(text("""
+        SELECT COUNT(*) AS total,
+          COUNT(*) FILTER (WHERE severity='critical') AS critical,
+          COUNT(*) FILTER (WHERE severity='high') AS high,
+          COUNT(*) FILTER (WHERE created_at >= NOW()-INTERVAL '24 hours') AS last_24h
+        FROM alert_events
+    """)).mappings().first()
+    deliveries=db.execute(text("""
+        SELECT channel,status,COUNT(*) AS count FROM alert_channel_deliveries
+        GROUP BY channel,status ORDER BY channel,status
+    """)).mappings().all()
+    return {"total":counts["total"],"critical":counts["critical"],"high":counts["high"],
+        "last_24h":counts["last_24h"],"deliveries":[dict(x) for x in deliveries]}
+
+
+@router.get("/campaign-lifecycle")
+def fusion_campaign_lifecycle(limit: int = Query(100, ge=1, le=500),
+                              db: Session = Depends(get_db)):
+    rows=db.execute(text("""
+        SELECT hypothesis_id,label,status,confidence_score,risk_score,signal_count,
+               entity_ids,first_seen_at,last_seen_at,missed_checks,history,updated_at
+        FROM campaign_lifecycle_states
+        ORDER BY updated_at DESC LIMIT :limit
+    """),{"limit":limit}).mappings().all()
+    items=[]
+    for row in rows:
+        item=dict(row)
+        for key in ("entity_ids","history"):
+            value=item.get(key)
+            if isinstance(value,str):
+                try:item[key]=json.loads(value)
+                except ValueError:item[key]=[]
+        items.append(item)
+    return {"items":items,"total":len(items),
+        "note":"Server-side lifecycle state is updated after successful collector detection runs. Missing observations do not establish campaign termination."}
 
 
 @router.get("/alerts")
