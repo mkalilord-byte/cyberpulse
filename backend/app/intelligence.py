@@ -71,9 +71,17 @@ def intelligence_summary(db: Session = Depends(get_db)):
         AttackObject.deprecated.is_(False))) or 0
     vuln_events = db.scalars(select(Event).where(Event.category == "vulnerability")).all()
     cves = {cve for event in vuln_events for cve in event_cves(event)}
+    malware_samples = db.scalar(select(func.count(IOC.id)).where(
+        IOC.source_name.ilike("%MalwareBazaar%"))) or 0
+    exploit_references = db.scalar(select(func.count(Event.id)).where(
+        Event.source_name == "Exploit-DB", Event.category == "vulnerability")) or 0
+    kev_entries = db.scalar(select(func.count(Event.id)).where(
+        Event.source_name.ilike("%CISA KEV%"), Event.category == "vulnerability")) or 0
     return {"malware_families": malware, "campaigns": campaigns,
         "vulnerability_events": len(vuln_events), "unique_cves": len(cves),
         "ioc_count": db.scalar(select(func.count(IOC.id))) or 0,
+        "malware_samples": malware_samples, "exploit_references": exploit_references,
+        "kev_entries": kev_entries,
         "correlations": db.scalar(select(func.count(IntelligenceCorrelation.id))) or 0,
         "generated_at": datetime.now(timezone.utc)}
 
