@@ -5,6 +5,9 @@ incident causality, or campaign identity from shared infrastructure or ATT&CK kn
 """
 import json
 import re
+import time
+import copy
+from threading import RLock
 from collections import defaultdict, deque, Counter
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query
@@ -138,6 +141,19 @@ def _build_graph(db):
         "published_attack_relationships": len(relationships)}
 
 
+_GRAPH_LOCK = RLock()
+_GRAPH_CACHE = {"expires": 0.0, "value": None}
+
+def _cached_graph(db):
+    now = time.monotonic()
+    with _GRAPH_LOCK:
+        if now < _GRAPH_CACHE["expires"] and _GRAPH_CACHE["value"] is not None:
+            return copy.deepcopy(_GRAPH_CACHE["value"])
+        value = _build_graph(db)
+        _GRAPH_CACHE.update({"expires": now + 45.0, "value": value})
+        return copy.deepcopy(value)
+
+
 def _path_payload(node_path, edge_path, nodes):
     steps = []
     for index, node_id in enumerate(node_path):
@@ -155,7 +171,7 @@ def _path_payload(node_path, edge_path, nodes):
 
 @router.get("/overview")
 def analysis_overview(db: Session = Depends(_db)):
-    nodes, edges, _, coverage = _build_graph(db)
+    nodes, edges, _, coverage = _cached_graph(db)
     families = Counter(x["family"] for x in edges)
     return {"generated_at": datetime.now(timezone.utc), "nodes": len(nodes), "edges": len(edges),
         "by_kind": dict(Counter(x["kind"] for x in nodes.values())),
@@ -173,7 +189,7 @@ def analysis_paths(q: str = Query(..., min_length=2, max_length=200),
                    limit: int = Query(30, ge=1, le=100),
                    include_attack_knowledge: bool = Query(False),
                    db: Session = Depends(_db)):
-    nodes, edges, adjacency, coverage = _build_graph(db)
+    nodes, edges, adjacency, coverage = _cached_graph(db)
     term = q.strip().casefold()
     roots = [key for key, node in nodes.items()
         if term in (node["name"] + " " + str(node.get("subtype") or "") + " " +
@@ -239,11 +255,16 @@ def analysis_hypotheses(limit: int = Query(40, ge=1, le=100),
         seed = remaining.pop()
         component = {seed}
         queue = [seed]
+        component_edges = []
+        seen_edge_ids = set()
         while queue:
             current = queue.pop()
             for edge in adjacency.get(current, []):
                 if edge["family"] not in {"stored_correlation", "malware_label_overlap"}:
                     continue
+                if edge["id"] not in seen_edge_ids:
+                    seen_edge_ids.add(edge["id"])
+                    component_edges.append(edge)
                 other = edge["target"] if edge["source"] == current else edge["source"]
                 if other in remaining:
                     remaining.remove(other)
@@ -251,7 +272,6 @@ def analysis_hypotheses(limit: int = Query(40, ge=1, le=100),
                     queue.append(other)
         if len(component) < 3:
             continue
-        component_edges = [x for x in usable if x["source"] in component and x["target"] in component]
         families = sorted({x["family"] + ":" + x["type"] for x in component_edges})
         kinds = Counter(nodes[x]["kind"] for x in component)
         if len(families) < min_families or len(kinds) < 2:
