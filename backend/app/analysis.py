@@ -215,7 +215,7 @@ def analysis_paths(q: str = Query(..., min_length=2, max_length=200),
         return {"query": q, "roots": [], "items": [], "total": 0, "coverage": coverage,
             "note": "No entity matched the query in the bounded graph."}
 
-    allowed_families = {"stored_correlation", "malware_label_overlap"}
+    allowed_families = {"stored_correlation", "malware_label_overlap", "explicit_vulnerability_reference"}
     if include_attack_knowledge:
         allowed_families.add("published_attack_knowledge")
     results = []
