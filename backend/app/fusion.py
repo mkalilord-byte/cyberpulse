@@ -1,6 +1,7 @@
 """Threat Intelligence Fusion Center: bounded, evidence-led entity clustering."""
 import json
 import re
+import hashlib
 from collections import defaultdict
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Query
@@ -147,7 +148,7 @@ def build_fusion(db: Session, q: str | None = None, limit: int = 500):
         high_conf = [e for e in edges if e["source"] in component and e["target"] in component]
         score = round(sum(scores) / len(scores), 1) if scores else None
         coverage = round(len(scores) / len(members) * 100)
-        clusters.append({"id": "cluster-" + str(abs(hash(tuple(sorted(component))))),
+        clusters.append({"id": "cluster-" + hashlib.sha256("|".join(sorted(component)).encode()).hexdigest()[:16],
             "name": next((n["name"] for n in members if n["kind"] in {"campaign", "actor", "malware"}), members[0]["name"]),
             "node_count": len(members), "edge_count": len(high_conf), "score": score,
             "coverage": coverage, "max_edge_confidence": max((e["confidence"] for e in high_conf), default=0),
