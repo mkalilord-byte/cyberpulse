@@ -23,6 +23,7 @@ export default function CampaignAlertCenter(){
    <div><b>{pending}</b><span>PENDING / FAILED</span></div><div><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></div>
   </div>
   <div className="alertChannelLegend"><span>Dashboard · persistent</span><span>Telegram · immediate</span><span>Email · detailed</span><span>Webhook · integrations</span></div>
+  {summary?.deliveries?.length>0&&<div className="alertDeliveryList">{summary.deliveries.map((d:any,i:number)=><span key={d.channel+i}>{d.channel}: {d.status} · {d.count}</span>)}</div>}
   <div className="alertCenterGrid">
    <div className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{alerts.length} recent alerts</span></div>
     {alerts.length===0?<p className="intelEmpty">No campaign early-warning notifications recorded yet. Monitoring runs in the collector, independently of this page.</p>:<div className="alertEventList">{alerts.map(a=><article key={a.id}>
