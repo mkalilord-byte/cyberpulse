@@ -1021,7 +1021,7 @@ if __name__ == "__main__":
     initialize_database()
     process_started=datetime.now(timezone.utc)
     update_runtime("starting",process_started_at=process_started,heartbeat_at=process_started,
-        cycle_number=0,consecutive_failures=0,last_error=None)
+        consecutive_failures=0,last_error=None)
     logging.info("CyberPulse collector initialized; interval=%s seconds",interval)
     while True:
         started=time.monotonic()
