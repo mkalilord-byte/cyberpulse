@@ -252,7 +252,7 @@ def overview(db:Session=Depends(_db)):
         "organization_mentions":sum(x["event_count"] for x in orgs),"country_mentions":sum(x["mention_count"] for x in countries),
         "top_organizations":[{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(orgs,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:10]],
         "top_countries":[{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(countries,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:10]],
-        "methodology":"Deterministic company aliases and country-name mentions in public event title, summary and source. These are contextual mentions, not confirmed victims, attack origins or geopolitical attribution."}
+        "methodology":"Deterministic aliases and country-name mentions in the latest 5,000 public event records. Organization evidence includes field-level excerpts, heuristic mention roles and confidence labels; ambiguous aliases are context-gated. Country matches remain text mentions. Neither indicates confirmed victims, attack origins or geopolitical attribution."}
 
 @router.get("/organizations")
 def organizations(q:str|None=Query(None,max_length=120),country:str|None=None,sector:str|None=None,
@@ -265,7 +265,7 @@ def organizations(q:str|None=Query(None,max_length=120),country:str|None=None,se
 
 @router.get("/organizations/{slug}")
 def organization_profile(slug:str,db:Session=Depends(_db)):
-    rows=_organization_records(db,_events(db))
+    _,rows,_=_intel_snapshot(db)
     org=next((x for x in rows if x["slug"]==slug),None)
     if not org:return {"error":"Organization not found in current intelligence corpus","slug":slug}
     event_ids=org["event_ids"]
@@ -288,7 +288,7 @@ def countries(q:str|None=Query(None,max_length=120),limit:int=Query(100,ge=1,le=
 
 @router.get("/countries/{code}")
 def country_profile(code:str,db:Session=Depends(_db)):
-    rows=_country_records(_events(db))
+    _,_,rows=_intel_snapshot(db)
     row=next((x for x in rows if x["code"].lower()==code.lower() or x["name"].lower()==code.lower()),None)
     if not row:return {"error":"Country not found in current intelligence corpus","code":code}
     # Organizations mentioned in the same event corpus are presented as co-mentions only.
