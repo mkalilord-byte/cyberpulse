@@ -12,7 +12,7 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation
+from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation, CollectorRun
 
 router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -59,6 +59,157 @@ def risk_priority(event):
     return {"score": round(score / weight, 1) if weight else None,
             "coverage": round(weight * 100), "kev": is_kev,
             "method": "CVSS 40%, EPSS 35%, CISA KEV 25%; normalized over available inputs"}
+
+
+
+def stix_time(value):
+    if not value:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def stix_indicator_pattern(ioc):
+    value = (ioc.ioc_value or "").replace("\\", "\\\\").replace("'", "\\'")
+    kind = (ioc.ioc_type or "").lower()
+    if kind == "ipv4":
+        return "[ipv4-addr:value = '" + value + "']"
+    if kind == "ipv6":
+        return "[ipv6-addr:value = '" + value + "']"
+    if kind == "ip":
+        import ipaddress
+        try:
+            address = ipaddress.ip_address(ioc.ioc_value)
+            field = "ipv4-addr" if address.version == 4 else "ipv6-addr"
+            return "[" + field + ":value = '" + value + "']"
+        except ValueError:
+            return None
+    if kind == "domain":
+        return "[domain-name:value = '" + value + "']"
+    if kind == "url":
+        return "[url:value = '" + value + "']"
+    if kind in {"md5", "sha1", "sha256", "hash"}:
+        algorithm = {"md5": "MD5", "sha1": "SHA-1", "sha256": "SHA-256"}.get(kind)
+        if not algorithm:
+            algorithm = "SHA-256" if len(value) == 64 else "SHA-1" if len(value) == 40 else "MD5" if len(value) == 32 else None
+        return "[file:hashes.'" + algorithm + "' = '" + value + "']" if algorithm else None
+    return None
+
+
+@router.get("/data-quality")
+def intelligence_data_quality(db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
+    iocs = db.scalars(select(IOC)).all()
+    events = db.scalars(select(Event)).all()
+    correlations = db.scalars(select(IntelligenceCorrelation)).all()
+    runs = db.scalars(select(CollectorRun).order_by(CollectorRun.started_at.desc())).all()
+    stale_iocs = 0
+    missing_ioc_dates = 0
+    for item in iocs:
+        seen = item.last_seen or item.first_seen or item.updated_at
+        if not seen:
+            missing_ioc_dates += 1
+        else:
+            if seen.tzinfo is None:
+                seen = seen.replace(tzinfo=timezone.utc)
+            if (now - seen).total_seconds() > 90 * 86400:
+                stale_iocs += 1
+    orphaned = sum(1 for row in correlations
+        if (row.ioc_id and not db.get(IOC, row.ioc_id))
+        or (row.event_id and not db.get(Event, row.event_id))
+        or (row.attack_object_id and not db.get(AttackObject, row.attack_object_id)))
+    source_status = {}
+    for run in runs:
+        if run.source_name not in source_status:
+            source_status[run.source_name] = {"status": run.status,
+                "started_at": stix_time(run.started_at), "finished_at": stix_time(run.finished_at),
+                "error": (run.error or "")[:500]}
+    return {"generated_at": now, "counts": {"events": len(events), "iocs": len(iocs),
+        "attack_objects": db.scalar(select(func.count(AttackObject.id))) or 0,
+        "correlations": len(correlations)}, "checks": {
+        "events_missing_published_at": sum(1 for x in events if not x.published_at),
+        "events_missing_external_id": sum(1 for x in events if x.category == "vulnerability" and not x.external_id),
+        "events_missing_url": sum(1 for x in events if not x.url),
+        "iocs_missing_observation_date": missing_ioc_dates,
+        "iocs_older_than_90_days": stale_iocs,
+        "correlations_with_missing_references": orphaned},
+        "sources": source_status,
+        "notes": ["Missing timestamps and identifiers reflect source coverage, not necessarily invalid records.",
+            "IOC age is measured from last_seen, then first_seen, then updated_at.",
+            "Correlation checks detect missing referenced rows; they do not validate semantic correctness."]}
+
+
+@router.get("/stix/bundle")
+def export_stix_bundle(limit: int = Query(1000, ge=1, le=5000),
+                       db: Session = Depends(get_db)):
+    """Export a STIX 2.1 bundle containing supported IOC indicators and ATT&CK SDO/SROs."""
+    objects = []
+    included_ids = set()
+    for item in db.scalars(select(AttackObject).where(
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False)
+    ).order_by(AttackObject.object_type, AttackObject.name).limit(limit)).all():
+        data = {"type": item.object_type, "spec_version": "2.1", "id": item.stix_id,
+            "created": stix_time(item.modified_at) or stix_time(datetime.now(timezone.utc)),
+            "modified": stix_time(item.modified_at) or stix_time(datetime.now(timezone.utc)),
+            "name": item.name}
+        if item.description:
+            data["description"] = item.description[:50000]
+        if item.object_type in {"malware", "tool", "intrusion-set", "campaign"}:
+            aliases = safe_json(item.aliases)
+            if aliases:
+                data["aliases"] = aliases
+        if item.object_type == "attack-pattern":
+            refs = []
+            if item.external_id:
+                refs.append({"source_name": "mitre-attack", "external_id": item.external_id,
+                    "url": item.url or "https://attack.mitre.org/"})
+            if refs:
+                data["external_references"] = refs
+            phases = safe_json(item.kill_chain_phases)
+            if phases:
+                data["kill_chain_phases"] = [{"kill_chain_name": "mitre-attack",
+                    "phase_name": x} for x in phases]
+        if item.object_type in {"malware", "tool"}:
+            platforms = safe_json(item.platforms)
+            if platforms:
+                data["x_mitre_platforms"] = platforms
+        objects.append(data)
+        included_ids.add(item.stix_id)
+    for rel in db.scalars(select(AttackRelationship).where(
+        AttackRelationship.revoked.is_(False)).limit(limit * 3)).all():
+        if rel.source_ref not in included_ids or rel.target_ref not in included_ids:
+            continue
+        data = {"type": "relationship", "spec_version": "2.1", "id": rel.stix_id,
+            "relationship_type": rel.relationship_type, "source_ref": rel.source_ref,
+            "target_ref": rel.target_ref,
+            "created": stix_time(rel.modified_at) or stix_time(datetime.now(timezone.utc)),
+            "modified": stix_time(rel.modified_at) or stix_time(datetime.now(timezone.utc))}
+        if rel.description:
+            data["description"] = rel.description[:10000]
+        objects.append(data)
+    for item in db.scalars(select(IOC).order_by(IOC.updated_at.desc()).limit(limit)).all():
+        pattern = stix_indicator_pattern(item)
+        if not pattern:
+            continue
+        identifier = __import__("uuid").uuid5(__import__("uuid").NAMESPACE_URL,
+            "cyberpulse:ioc:" + str(item.ioc_type) + ":" + str(item.ioc_value))
+        created = stix_time(item.created_at) or stix_time(datetime.now(timezone.utc))
+        modified = stix_time(item.updated_at) or created
+        indicator = {"type": "indicator", "spec_version": "2.1",
+            "id": "indicator--" + str(identifier), "created": created, "modified": modified,
+            "name": (item.malware or item.threat_type or item.ioc_type or "CyberPulse indicator")[:240],
+            "pattern": pattern, "pattern_type": "stix", "valid_from": stix_time(item.first_seen) or created,
+            "labels": [str(item.threat_type or "malicious-activity")[:80]],
+            "confidence": max(0, min(100, int(item.confidence or 50)))}
+        if item.reference:
+            indicator["external_references"] = [{"source_name": item.source_name or "CyberPulse",
+                "url": item.reference}]
+        objects.append(indicator)
+    return {"type": "bundle", "id": "bundle--" + str(__import__("uuid").uuid4()),
+        "objects": objects, "x_cyberpulse_export": {"format": "STIX 2.1",
+        "scope": "ATT&CK objects, relationships and supported IOC indicators",
+        "note": "Events are not exported as STIX incident claims; IOC indicators are generated from supported observable types."}}
 
 
 @router.get("/summary")
@@ -237,7 +388,7 @@ def attack_chains(q: str | None = Query(None, max_length=160),
         technique_conditions = [
             AttackObject.description.ilike("%" + cve + "%") for cve in cves
         ]
-        technique_ids = set(re.findall(r"\\bT\\d{4}(?:\\.\\d{3})?\\b", event_text, re.IGNORECASE))
+        technique_ids = set(re.findall(r"\bT\d{4}(?:\.\d{3})?\b", event_text, re.IGNORECASE))
         technique_conditions.extend(AttackObject.external_id == tid for tid in technique_ids)
         if technique_conditions:
             candidates = db.scalars(select(AttackObject).where(
