@@ -20,6 +20,11 @@ export default function IntelligenceWorkbench(){
  const [chains,setChains]=useState<Chain[]>([]);
  const [timeline,setTimeline]=useState<Timeline[]>([]);
  const [summary,setSummary]=useState<Record<string,number>>({});
+ const [fusionOverview,setFusionOverview]=useState<any|null>(null);
+ const [fusionAssessments,setFusionAssessments]=useState<any[]>([]);
+ const [fusionClusters,setFusionClusters]=useState<any[]>([]);
+ const [fusionAlerts,setFusionAlerts]=useState<any[]>([]);
+ const [fusionError,setFusionError]=useState('');
  const [quality,setQuality]=useState<Quality|null>(null);
  const [analystQuery,setAnalystQuery]=useState('');
  const [analystResult,setAnalystResult]=useState<AnalystResult|null>(null);
@@ -40,6 +45,13 @@ export default function IntelligenceWorkbench(){
  const deleteCase=()=>{if(!activeCase)return;setCases(prev=>prev.filter(x=>x.id!==activeCase));setActiveCase('')};
  const runAnalyst=async()=>{const q=analystQuery.trim();if(q.length<3)return;setAnalystLoading(true);setAnalystError('');try{const response=await fetch(`${API}/analyst?query=${encodeURIComponent(q)}`);if(!response.ok)throw new Error('Analyst API error');setAnalystResult(await response.json())}catch{setAnalystError('Analyst API temporarily unavailable.')}finally{setAnalystLoading(false)}};
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
+ useEffect(()=>{let active=true;const p=encodeURIComponent(query.trim());
+  Promise.all([fetch(`/api/fusion/overview`),fetch(`/api/fusion/assessments?q=${p}&limit=50`),fetch(`/api/fusion/clusters?q=${p}&limit=30`),fetch(`/api/fusion/alerts?limit=30`)])
+   .then(async responses=>{if(responses.some(x=>!x.ok))throw new Error('Fusion API error');return Promise.all(responses.map(x=>x.json()))})
+   .then(([o,a,c,l])=>{if(active){setFusionOverview(o);setFusionAssessments(a.items||[]);setFusionClusters(c.items||[]);setFusionAlerts(l.items||[]);setFusionError('')}})
+   .catch(()=>{if(active)setFusionError('Fusion Center API temporarily unavailable.')});
+  return()=>{active=false};
+ },[query]);
  useEffect(()=>{let active=true;const timer=setTimeout(async()=>{
   setLoading(true);
   try{
@@ -56,6 +68,34 @@ export default function IntelligenceWorkbench(){
   <div className="toolbar"><div><h3>Intelligence Operations Center</h3><p>Malware profiles, campaign context, vulnerability prioritization, attack-chain evidence and unified timeline.</p></div><div className="intelActions"><a href={`${API}/stix/bundle?limit=5000`} target="_blank" rel="noreferrer">Export STIX 2.1 ↗</a><span className="correlationTotal">INTELLIGENCE CORE</span></div></div>
   <div className="intelStats">{[['MALWARE / TOOLS',summary.malware_families],['CAMPAIGNS',summary.campaigns],['VULNERABILITY EVENTS',summary.vulnerability_events],['UNIQUE CVEs',summary.unique_cves],['MALWARE SAMPLES',summary.malware_samples],['EXPLOIT REFERENCES',summary.exploit_references],['CISA KEV',summary.kev_entries],['IOCs',summary.ioc_count],['CORRELATIONS',summary.correlations]].map(([k,v])=><div key={String(k)}><b>{Number(v||0).toLocaleString()}</b><span>{k}</span></div>)}</div>
   <input className="intelSearch" aria-label="Search intelligence core" placeholder="Search malware, aliases, campaigns, CVEs, events or IOC…" value={query} onChange={e=>setQuery(e.target.value)}/>
+  <section className="fusionCenter">
+   <div className="toolbar"><div><h3>Threat Intelligence Fusion Center</h3><p>Cross-source threat clusters, transparent risk assessments and evidence provenance.</p></div><span className="correlationTotal">FUSION ENGINE</span></div>
+   {fusionError&&<p className="analystError">{fusionError}</p>}
+   <div className="fusionStats">{[['ENTITIES',fusionOverview?.nodes],['RECORDED LINKS',fusionOverview?.relationships],['THREAT CLUSTERS',fusionOverview?.clusters],['HIGH-CONFIDENCE LINKS',fusionOverview?.high_confidence_relationships]].map(([k,v])=><div key={String(k)}><b>{Number(v||0).toLocaleString()}</b><span>{k}</span></div>)}</div>
+   <div className="fusionGrid">
+    <div className="intelBlock"><div className="intelHeading"><h4>Priority assessments</h4><span>{fusionAssessments.length} clusters</span></div>
+     {fusionAssessments.length===0?<p className="intelEmpty">No connected evidence clusters match the current search. This does not mean no threat exists.</p>:fusionAssessments.map((a:any)=><article key={a.id}>
+      <div className="intelItemHead"><b>{a.subject}</b><span className={'fusionPriority fusion-'+a.priority}>{a.priority.toUpperCase()}</span></div>
+      <div className="intelPills"><span>Risk index {a.risk_score===null?'—':a.risk_score+'/100'}</span><span>Coverage {a.coverage}%</span><span>{a.entities} entities</span><span>{a.relationships} links</span></div>
+      <details><summary>Inspect supporting evidence ({a.evidence.length})</summary>{a.evidence.map((e:any)=><div className="fusionEvidence" key={e.id}><b>{e.kind}</b><span>{e.name}</span><small>{e.source} · {e.score===null?'not scored':e.score+'/100'}</small>{e.url&&<a href={e.url} target="_blank" rel="noreferrer">Source ↗</a>}</div>)}</details>
+     </article>)}
+     <p className="attackFoot">Risk index = mean of available IOC reputation and vulnerability priority scores. Coverage is the share of cluster entities with a score. Neither is a probability.</p>
+    </div>
+    <div className="intelBlock"><div className="intelHeading"><h4>Evidence clusters</h4><span>{fusionClusters.length} clusters</span></div>
+     {fusionClusters.length===0?<p className="intelEmpty">No multi-entity clusters are currently available.</p>:fusionClusters.slice(0,20).map((c:any)=><article key={c.id}>
+      <div className="intelItemHead"><b>{c.name}</b><span>{c.node_count} nodes · {c.edge_count} links</span></div>
+      <div className="intelPills">{Object.entries(c.kinds||{}).map(([k,v])=><span key={k}>{k}: {String(v)}</span>)}<span>Max link confidence {c.max_edge_confidence}%</span></div>
+      <details><summary>View relationships and provenance</summary>{c.edges.map((e:any)=><div className="fusionEvidence" key={e.id}><b>{e.type}</b><span>{e.source} ↔ {e.target}</span><small>Recorded confidence: {e.confidence}%</small><small>{typeof e.evidence==='string'?e.evidence:JSON.stringify(e.evidence)}</small></div>)}</details>
+     </article>)}
+     <p className="attackFoot">Clusters are connected components of persisted CyberPulse correlations. They are not proof of a single incident, campaign or common operator.</p>
+    </div>
+   </div>
+   <div className="intelBlock"><div className="intelHeading"><h4>Priority observations</h4><span>{fusionAlerts.length} observations</span></div>
+    {fusionAlerts.length===0?<p className="intelEmpty">No CISA KEV or high-reputation IOC observations in the current bounded dataset.</p>:<div className="fusionAlertList">{fusionAlerts.map((a:any)=><article key={a.id}><div><b>{a.kind}</b><span>{a.score===null?'—':a.score+'/100'}</span></div><p>{a.title}</p><small>{a.source} · {date(a.updated_at)}</small>{a.url&&<a href={a.url} target="_blank" rel="noreferrer">Open source ↗</a>}</article>)}</div>}
+    <p className="attackFoot">This is a read-only prioritization view, not a notification channel or incident declaration.</p>
+   </div>
+   {fusionOverview&&<p className="attackFoot">{fusionOverview.method} {fusionOverview.coverage_note}</p>}
+  </section>
   <div className="casebook">
    <div className="casebookHead"><div><h4>Investigation Casebook</h4><p>Local-only case notes and evidence register · stored in this browser</p></div><button onClick={exportCasebook} disabled={!cases.length}>Export JSON</button></div>
    <div className="casebookCreate"><input aria-label="New case title" placeholder="New investigation title…" value={newCaseTitle} onChange={e=>setNewCaseTitle(e.target.value)} onKeyDown={e=>e.key==='Enter'&&createCase()}/><button onClick={createCase} disabled={!newCaseTitle.trim()}>Create case</button></div>
