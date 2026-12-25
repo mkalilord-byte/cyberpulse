@@ -51,7 +51,7 @@ def test_public_exploit_reference_contributes_to_priority_with_explicit_coverage
     event = SimpleNamespace(source_name="Exploit-DB", cvss_score=None, epss_score=None)
     result = risk_priority(event)
 
-    assert result["score"] == 100.0
+    assert result["score"] == 75.0
     assert result["coverage"] == 10
     assert result["public_exploit_reference"] is True
 
@@ -69,3 +69,15 @@ def test_campaign_assessment_distinguishes_telemetry_from_framework_context():
     assert campaign_assessment_status([event_link], [framework_relationship]) == "telemetry_linked"
     assert campaign_assessment_status([], [framework_relationship]) == "framework_context_only"
     assert campaign_assessment_status([], []) == "unassessed"
+
+
+def test_priority_weights_normalize_all_available_signals_to_full_coverage():
+    event = SimpleNamespace(
+        source_name="CISA KEV + Exploit-DB",
+        cvss_score=9.0,
+        epss_score=0.9,
+    )
+    result = risk_priority(event)
+
+    assert result["coverage"] == 100
+    assert result["score"] == 90.0
