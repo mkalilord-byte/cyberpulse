@@ -253,3 +253,14 @@ docker-compose.yml
 - CYBERPULSE_API_URL defaults to the internal Compose service http://api:8000. The collector waits for API service startup and retries failed evaluations in the next collection cycle. API endpoints remain read-only; state changes are written only by the collector.
 - The browser-local Campaign Lifecycle view remains an analyst-local convenience. The server-side lifecycle and alert history are authoritative for autonomous early warning; they are not synchronized into the local casebook.
 - The collector records dashboard alert history only when ALERTS_ENABLED=true. No notification is sent by default. Keep tokens, SMTP credentials, webhook URLs and secrets in the untracked .env; never commit them.
+
+
+## Collector Runtime & Data Quality
+- The collector now initializes PostgreSQL with bounded connection attempts and exponential backoff (up to 60 seconds between retries). A database outage during startup is logged explicitly; the collector does not silently exit before the first source run.
+- A persistent singleton row in `collector_runtime_status` records process start, heartbeat, current/last cycle timestamps, next scheduled cycle, cycle duration, consecutive unexpected failures and per-cycle success/failure/skip counts.
+- `GET /api/health/collector-runtime` exposes the collector heartbeat, database inventory, expected source status, last execution age, records added and source errors. A source is marked stale when its last completed execution is older than twice the configured collection interval.
+- The Collector & Data Quality dashboard refreshes diagnostics every 30 seconds and allows manual refresh. It distinguishes a collector that has never initialized from a stopped/stale process, and shows database record counts separately from feed execution status.
+- Docker Compose healthchecks the collector against the persisted heartbeat every 30 seconds. A missing/stale heartbeat marks the container unhealthy; Docker's restart policy remains responsible for process restarts and does not erase the PostgreSQL volume.
+- Expected optional sources may report `skipped` when credentials or an optional endpoint are not configured. This is not a collector failure. Source-level failures are isolated and do not prevent later sources from running.
+- A successful collector cycle can still be degraded when one or more sources fail. The runtime status is not a claim that every external source is available or that the collected intelligence is complete.
+- The API and collector must use the same PostgreSQL database. If the runtime row is absent while the API can query the database, verify the collector's `DATABASE_URL`, container logs and Compose service health. Never use `docker compose down -v` for routine troubleshooting because it removes the persistent database volume.
