@@ -415,3 +415,63 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .advancedLead>p{color:#91a4ba;font-size:10px;line-height:1.5}.advancedCorrMethod{margin-top:20px;padding:13px;border:1px solid #263d54;border-radius:8px;background:#0b1522;color:#91a4ba;font-size:10px;line-height:1.6}.advancedCorrMethod b{color:#dce7f3}.advancedCorrMethod ul{padding-left:18px}
 @media(max-width:850px){.advancedCorrSearch{grid-template-columns:repeat(2,minmax(0,1fr))}.advancedCorrSearch label:first-child{grid-column:1/-1}.advancedCorrToggle{grid-column:1/-1}.advancedCorrStats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.advancedCorrelation{padding:13px}.advancedCorrSearch{grid-template-columns:1fr}.advancedCorrSearch label:first-child{grid-column:auto}.advancedCorrToggle{grid-column:auto}.advancedPathHead{align-items:flex-start;flex-direction:column}.advancedLeadEntities{grid-template-columns:1fr}}
+
+
+/* Strategic Cyber Risk Intelligence */
+.strategicRisk{display:grid;gap:14px;margin:12px 0 30px}
+.strategicActions{display:flex;flex-wrap:wrap;gap:7px}
+.strategicActions button,.strategicTabs button{background:#14263a;color:#cde2f3;border:1px solid #36516c;border-radius:6px;padding:8px 11px;cursor:pointer;font-size:10px}
+.strategicHero{display:grid;grid-template-columns:minmax(210px,.8fr) minmax(0,2fr);gap:14px;padding:20px;background:linear-gradient(115deg,#10263b,#101b2c);border:1px solid #34516b;border-radius:10px}
+.strategicHero>div:first-child{display:flex;flex-direction:column;align-items:flex-start;justify-content:center}
+.strategicHero small,.strategicMethod b,.strategicFoot>b{color:#7f9ab5;font:9px 'DM Mono',monospace;letter-spacing:.08em}
+.strategicHero strong{font-size:48px;line-height:1.1;color:#e5f4ff;margin:8px 0}
+.strategicHero strong i{font-size:14px;color:#7f9ab5;font-style:normal}
+.strategicHero p{font-size:10px;color:#91a7bc;margin:8px 0 0}
+.riskLevel{font:9px 'DM Mono',monospace;border:1px solid #41627e;border-radius:4px;padding:5px 8px;color:#a8c9df}
+.risk-critical{color:#ffaaaa;border-color:#98565d}.risk-high{color:#f3c477;border-color:#806638}.risk-moderate{color:#e5d58c;border-color:#827b43}.risk-low{color:#8ce0c0;border-color:#39785e}
+.strategicGlobalStats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;align-content:center}
+.strategicGlobalStats>div{background:#0b1929;border:1px solid #29415a;border-radius:7px;padding:12px;min-width:0}
+.strategicGlobalStats b{display:block;color:#e0edf8;font-size:22px}
+.strategicGlobalStats span{display:block;color:#8196ac;font:8px 'DM Mono',monospace;margin-top:5px;line-height:1.4}
+.strategicMethod{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#0c1928;border:1px solid #263d55;border-radius:8px}
+.strategicMethod span{font:9px 'DM Mono',monospace;color:#a9c5d9;border:1px solid #2e4a64;border-radius:4px;padding:5px 7px}
+.strategicMethod small{width:100%;color:#71879d;font-size:9px}
+.strategicGrid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px}
+.strategicPanel{background:#0b1523;border:1px solid #29405a;border-radius:9px;padding:14px;min-width:0}
+.strategicTrend{height:170px;display:flex;align-items:stretch;gap:7px;overflow-x:auto;padding:12px 2px 0}
+.strategicTrend>div{min-width:28px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
+.trendStack{height:125px;width:100%;display:flex;flex-direction:column;justify-content:flex-end;position:relative;background:#102338;border-radius:3px;overflow:hidden}
+.trendStack i{display:block;width:100%;background:#347a9b;min-height:1px}
+.trendStack b{position:absolute;bottom:0;left:0;width:100%;background:#db9a5c;opacity:.9;min-height:1px}
+.strategicTrend small,.strategicTrend span{font:8px 'DM Mono',monospace;color:#8398ad}
+.strategicHistory{display:grid;gap:5px;max-height:170px;overflow:auto}
+.strategicHistory>div{display:grid;grid-template-columns:minmax(0,1fr) 48px 65px;align-items:center;gap:7px;padding:6px 8px;background:#0e1d2e;border-radius:5px}
+.strategicHistory span,.strategicHistory small{color:#8ea4b9;font:8px 'DM Mono',monospace}
+.strategicHistory b{color:#e4f2fc;font-size:14px;text-align:right}
+.strategicTabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.strategicTabs button.active{background:#244661;border-color:#5b8eae;color:#fff}
+.strategicTabs input{margin-left:auto;min-width:160px;flex:1;max-width:260px;background:#0d1b2b;border:1px solid #30475f;border-radius:6px;color:#e4edf7;padding:8px 10px;font-size:10px}
+.strategicTable{display:grid;gap:6px}
+.strategicTable>article{display:grid;grid-template-columns:30px minmax(0,1fr) 110px 55px;gap:10px;align-items:center;background:#0e1b2b;border:1px solid #263b51;border-radius:7px;padding:10px;min-width:0}
+.strategicRank{font:10px 'DM Mono',monospace;color:#6d849b}
+.strategicIdentity{min-width:0}.strategicIdentity>b{display:block;color:#dceaf6;font-size:11px;overflow-wrap:anywhere}
+.strategicIdentity>small,.strategicScore small,.strategicCounts small{display:block;color:#8298ad;font-size:8px;margin-top:4px}
+.strategicBar{height:4px;background:#1a2c40;border-radius:5px;margin-top:8px;overflow:hidden}
+.strategicBar i{display:block;height:100%;background:#4b9eb1;border-radius:5px}
+.strategicScore{text-align:right}.strategicScore>b{font:17px 'DM Mono',monospace;color:#e4f2fc}
+.strategicCounts{text-align:right}.strategicCounts>b{color:#c6d9e9;font-size:14px}
+.strategicTable details{grid-column:2/-1;color:#9bb0c4;font-size:9px}
+.strategicTable details summary{cursor:pointer;color:#79b8d1}
+.strategicTable details>small{display:block;margin:6px 0;line-height:1.5}
+.strategicVulns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.strategicVulns article{background:#0e1b2b;border:1px solid #263b51;border-radius:6px;padding:10px;min-width:0}
+.strategicVulns article>b{color:#80c8e1;font:10px 'DM Mono',monospace}
+.strategicVulns article>span{float:right;color:#e4c47f;font:8px 'DM Mono',monospace}
+.strategicVulns p{color:#d2dfeb;font-size:10px;line-height:1.4}
+.strategicVulns small{display:block;color:#8197ac;font-size:8px;line-height:1.5}
+.strategicVulns a{display:inline-block;margin-top:6px;color:#79b8d1;font-size:9px}
+.strategicFoot{padding:12px;background:#0d1a29;border:1px solid #29405a;border-radius:7px}
+.strategicFoot p{color:#9db0c3;font-size:9px;line-height:1.6}
+.strategicFoot>small{color:#71879d;font-size:8px;line-height:1.5}
+@media(max-width:900px){.strategicHero{grid-template-columns:1fr}.strategicGlobalStats{grid-template-columns:repeat(3,minmax(0,1fr))}.strategicGrid{grid-template-columns:1fr}}
+@media(max-width:560px){.strategicGlobalStats{grid-template-columns:repeat(2,minmax(0,1fr))}.strategicTable>article{grid-template-columns:22px minmax(0,1fr) 75px}.strategicCounts{display:none}.strategicVulns{grid-template-columns:1fr}.strategicTabs input{max-width:none;min-width:100%}.strategicHero strong{font-size:40px}}
