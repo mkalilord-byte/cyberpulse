@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from app.advanced_intel import exploit_evidence, malware_name_matches
+from app.intelligence import risk_priority
 
 
 def make_event(source_name):
@@ -44,3 +45,12 @@ def test_malware_match_is_exact_case_insensitive_alias_match():
     assert malware_name_matches("QakBot", ["Qbot", "QakBot"])
     assert not malware_name_matches("LockBit loader", ["LockBit"])
     assert not malware_name_matches("", ["LockBit"])
+
+
+def test_public_exploit_reference_contributes_to_priority_with_explicit_coverage():
+    event = SimpleNamespace(source_name="Exploit-DB", cvss_score=None, epss_score=None)
+    result = risk_priority(event)
+
+    assert result["score"] == 100.0
+    assert result["coverage"] == 10
+    assert result["public_exploit_reference"] is True
