@@ -986,7 +986,7 @@ def run_cycle():
         duration=round(time.monotonic()-started_clock,2)
         failed=counts["failed"]
         update_runtime("degraded" if failed else "success",
-            cycle_finished_at=datetime.now(timezone.utc),cycle_number=CollectorRuntime.cycle_number+1,
+            cycle_finished_at=datetime.now(timezone.utc),_cycle_increment=1,
             consecutive_failures=0,last_error=(f"{failed} source task(s) failed" if failed else None),
             last_cycle_duration_seconds=duration,successful_sources=counts["success"],
             failed_sources=failed,skipped_sources=counts["skipped"])
