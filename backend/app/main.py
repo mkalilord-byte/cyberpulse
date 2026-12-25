@@ -144,7 +144,7 @@ def events(
     correlations = {}
     for cve in cves:
         pattern = f"%{cve}%"
-        correlations[cve.upper()] = db.scalar(select(func.count(Event.id)).where(or_(Event.title.ilike(pattern), Event.summary.ilike(pattern))) or 1)
+        correlations[cve.upper()] = db.scalar(select(func.count(Event.id)).where(or_(Event.title.ilike(pattern), Event.summary.ilike(pattern)))) or 1
     output = []
     for e in rows:
         output.append({
