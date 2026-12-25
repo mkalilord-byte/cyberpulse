@@ -3,7 +3,8 @@ from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import re
 import json
-from fastapi import FastAPI, Depends, Query
+import os
+from fastapi import FastAPI, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
@@ -35,7 +36,34 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="CyberPulse API", version="0.5.0", lifespan=lifespan)
 app.include_router(intelligence_router)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
+
+# Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
+cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
+if cors_origins:
+    app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
+        allow_methods=["GET"], allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_credentials=False, max_age=600)
+
+@app.middleware("http")
+async def security_headers_and_request_limits(request: Request, call_next):
+    content_length = request.headers.get("content-length")
+    if content_length:
+        try:
+            if int(content_length) > int(os.getenv("MAX_REQUEST_BODY_BYTES", "1048576")):
+                from fastapi.responses import JSONResponse
+                return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+        except ValueError:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=400, content={"detail": "Invalid Content-Length"})
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+    response.headers.pop("Server", None)
+    return response
 
 
 def get_db():
