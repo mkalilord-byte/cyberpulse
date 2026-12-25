@@ -71,7 +71,7 @@ def malware_name_matches(ioc_name, names):
 def explicit_technique_ids(text):
     """Return only explicit ATT&CK technique identifiers present in source text."""
     return sorted({value.upper() for value in re.findall(
-        r"(?<![A-Za-z0-9])T\\d{4}(?:\\.\\d{3})?(?![A-Za-z0-9])", text or "", re.I
+        r"(?<![A-Za-z0-9])T\d{4}(?:\.\d{3})?(?![A-Za-z0-9])", text or "", re.I
     )})
 
 
