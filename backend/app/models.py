@@ -54,6 +54,18 @@ class IOC(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class IntelligenceCorrelation(Base):
+    __tablename__ = "intelligence_correlations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    correlation_key: Mapped[str] = mapped_column(String(512), unique=True, index=True)
+    ioc_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    event_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    attack_object_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    correlation_type: Mapped[str] = mapped_column(String(48), index=True)
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
 
 Index("ix_iocs_type_source", IOC.ioc_type, IOC.source_name)
 Index("ix_events_category_published", Event.category, Event.published_at)
