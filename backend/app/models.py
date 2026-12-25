@@ -86,6 +86,7 @@ class AttackObject(Base):
     external_id: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(500), index=True)
     description: Mapped[str] = mapped_column(Text, default="")
+    aliases: Mapped[str] = mapped_column(Text, default="[]")
     url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     kill_chain_phases: Mapped[str] = mapped_column(Text, default="[]")
     platforms: Mapped[str] = mapped_column(Text, default="[]")
