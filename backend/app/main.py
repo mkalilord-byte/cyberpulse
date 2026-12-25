@@ -184,8 +184,11 @@ def source_runs(source_name: str, limit: int = Query(30, ge=1, le=200), db: Sess
 @app.get("/api/events")
 def events(
     category: str | None = None, source: str | None = None, severity: str | None = None,
-    q: str | None = Query(None, max_length=200), from_date: date | None = None,
-    to_date: date | None = None, limit: int = Query(50, ge=1, le=200),
+    q: str | None = Query(None, max_length=200),
+    company: str | None = Query(None, max_length=120),
+    country: str | None = Query(None, max_length=120),
+    from_date: date | None = None, to_date: date | None = None,
+    limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0), db: Session = Depends(get_db),
 ):
     stmt = select(Event)
@@ -198,6 +201,13 @@ def events(
     if q:
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(or_(Event.title.ilike(pattern), Event.summary.ilike(pattern), Event.external_id.ilike(pattern)))
+    # These are mention-based filters, not verified attribution or geolocation.
+    if company and company.strip():
+        pattern = f"%{company.strip()}%"
+        stmt = stmt.where(or_(Event.title.ilike(pattern), Event.summary.ilike(pattern), Event.source_name.ilike(pattern)))
+    if country and country.strip():
+        pattern = f"%{country.strip()}%"
+        stmt = stmt.where(or_(Event.title.ilike(pattern), Event.summary.ilike(pattern), Event.source_name.ilike(pattern)))
     local_tz = ZoneInfo("Europe/Rome")
     if from_date:
         stmt = stmt.where(Event.published_at >= datetime.combine(from_date, datetime.min.time(), local_tz).astimezone(timezone.utc))
