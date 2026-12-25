@@ -88,7 +88,10 @@ async def security_headers_and_request_limits(request: Request, call_next):
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
     response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
-    response.headers.pop("Server", None)
+    try:
+        del response.headers["server"]
+    except KeyError:
+        pass
     return response
 
 
