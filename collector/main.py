@@ -7,7 +7,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True); Session=sessionmaker(bind=engine)
+DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
 class Base(DeclarativeBase): pass
 class Event(Base):
     __tablename__="events"
