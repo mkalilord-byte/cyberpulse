@@ -520,6 +520,6 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 
 /* Phase 7 — unified proactive alert workspace */
 .alertFilters{display:grid;grid-template-columns:minmax(180px,1fr) minmax(130px,190px) minmax(150px,220px) auto;gap:8px;margin:12px 0}
-.alertFilters input,.alertFilters select,.alertFilters button{min-width:0;background:#101f31;color:#d9e7f4;border:1px solid #36516c;border-radius:6px;padding:9px 10px;font:11px inherit}
+.alertFilters input,.alertFilters select,.alertFilters button{min-width:0;background:#101f31;color:#d9e7f4;border:1px solid #36516c;border-radius:6px;padding:9px 10px;font-size:11px;font-family:inherit}
 .alertFilters button{cursor:pointer;background:#14263a}
 @media(max-width:760px){.alertFilters{grid-template-columns:1fr 1fr}.alertFilters input{grid-column:1/-1}}
