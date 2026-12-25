@@ -26,6 +26,7 @@ export default function IntelligenceWorkbench(){
  const [fusionAlerts,setFusionAlerts]=useState<any[]>([]);
  const [fusionInfrastructure,setFusionInfrastructure]=useState<any[]>([]);
  const [fusionTimeline,setFusionTimeline]=useState<any[]>([]);
+ const [detectedCampaigns,setDetectedCampaigns]=useState<any[]>([]);
  const [fusionError,setFusionError]=useState('');
  const [quality,setQuality]=useState<Quality|null>(null);
  const [analystQuery,setAnalystQuery]=useState('');
@@ -48,9 +49,9 @@ export default function IntelligenceWorkbench(){
  const runAnalyst=async()=>{const q=analystQuery.trim();if(q.length<3)return;setAnalystLoading(true);setAnalystError('');try{const response=await fetch(`${API}/analyst?query=${encodeURIComponent(q)}`);if(!response.ok)throw new Error('Analyst API error');setAnalystResult(await response.json())}catch{setAnalystError('Analyst API temporarily unavailable.')}finally{setAnalystLoading(false)}};
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let active=true;const p=encodeURIComponent(query.trim());
-  Promise.all([fetch(`/api/fusion/overview`),fetch(`/api/fusion/assessments?q=${p}&limit=50`),fetch(`/api/fusion/clusters?q=${p}&limit=30`),fetch(`/api/fusion/alerts?limit=30`),fetch(`/api/fusion/infrastructure?q=${p}&limit=50`),fetch(`/api/fusion/timeline?q=${p}&limit=200`)])
+  Promise.all([fetch(`/api/fusion/overview`),fetch(`/api/fusion/assessments?q=${p}&limit=50`),fetch(`/api/fusion/clusters?q=${p}&limit=30`),fetch(`/api/fusion/alerts?limit=30`),fetch(`/api/fusion/infrastructure?q=${p}&limit=50`),fetch(`/api/fusion/timeline?q=${p}&limit=200`),fetch(`/api/fusion/detected-campaigns?q=${p}&limit=50&window_days=30`)])
    .then(async responses=>{if(responses.some(x=>!x.ok))throw new Error('Fusion API error');return Promise.all(responses.map(x=>x.json()))})
-   .then(([o,a,c,l,i,t])=>{if(active){setFusionOverview(o);setFusionAssessments(a.items||[]);setFusionClusters(c.items||[]);setFusionAlerts(l.items||[]);setFusionInfrastructure(i.items||[]);setFusionTimeline(t.items||[]);setFusionError('')}})
+   .then(([o,a,c,l,i,t,d])=>{if(active){setFusionOverview(o);setFusionAssessments(a.items||[]);setFusionClusters(c.items||[]);setFusionAlerts(l.items||[]);setFusionInfrastructure(i.items||[]);setFusionTimeline(t.items||[]);setDetectedCampaigns(d.items||[]);setFusionError('')}})
    .catch(()=>{if(active)setFusionError('Fusion Center API temporarily unavailable.')});
   return()=>{active=false};
  },[query]);
@@ -91,6 +92,21 @@ export default function IntelligenceWorkbench(){
      </article>)}
      <p className="attackFoot">Clusters are connected components of persisted CyberPulse correlations. They are not proof of a single incident, campaign or common operator.</p>
     </div>
+   </div>
+   <div className="intelBlock detectedCampaigns"><div className="intelHeading"><h4>Detected campaign hypotheses</h4><span>{detectedCampaigns.length} hypotheses</span></div>
+    {detectedCampaigns.length===0?<p className="intelEmpty">No cluster currently meets the minimum of two independent evidence-signal families. This is not evidence that no campaign exists.</p>:<div className="detectedCampaignList">{detectedCampaigns.map((h:any)=><article key={h.id}>
+     <div className="intelItemHead"><b>{h.label}</b><span className={'fusionPriority fusion-'+h.confidence_level}>{h.confidence_level.toUpperCase()} · {h.confidence_score}/100</span></div>
+     <p>{h.summary}</p>
+     <div className="intelPills"><span>{h.signal_count} signal families</span><span>Risk index {h.risk_score===null?'—':h.risk_score+'/100'}</span><span>{h.entities.length} entities</span><span>{h.temporal_span_hours}h span</span></div>
+     <div className="detectedSignalList">{h.signals.map((s:any)=><span key={s.key}>{s.label} · {s.count}</span>)}</div>
+     <details><summary>Inspect evidence ({h.evidence.length}) and related entities ({h.entities.length})</summary>
+      {h.evidence.map((e:any,index:number)=><div className="fusionEvidence" key={e.signal+'-'+e.label+'-'+index}><b>{e.signal}</b><span>{e.label}</span><small>{e.detail} · {e.source}</small>{e.url&&<a href={e.url} target="_blank" rel="noreferrer">Source ↗</a>}</div>)}
+      <div className="detectedRelated"><b>Related entities</b>{h.entities.slice(0,20).map((e:any)=><div key={e.id}><span>{e.kind}</span> {e.name}{e.source?' · '+e.source:''}</div>)}</div>
+      {h.related_attack_campaigns.length>0&&<div className="detectedRelated"><b>Published ATT&CK campaign context (not attribution)</b>{h.related_attack_campaigns.map((c:any)=><div key={c.name}>{c.url?<a href={c.url} target="_blank" rel="noreferrer">{c.name} ↗</a>:c.name}</div>)}</div>}
+      {h.caveats.map((c:string)=><small className="detectedCaveat" key={c}>{c}</small>)}
+     </details>
+    </article>)}</div>}
+    <p className="attackFoot">Rule-based hypotheses, calculated on demand. Confidence measures evidence strength, not probability; risk index is a separate metric. No campaign is written to the ATT&CK catalogue and no actor attribution is made.</p>
    </div>
    <div className="intelBlock"><div className="intelHeading"><h4>Priority observations</h4><span>{fusionAlerts.length} observations</span></div>
     {fusionAlerts.length===0?<p className="intelEmpty">No CISA KEV or high-reputation IOC observations in the current bounded dataset.</p>:<div className="fusionAlertList">{fusionAlerts.map((a:any)=><article key={a.id}><div><b>{a.kind}</b><span>{a.score===null?'—':a.score+'/100'}</span></div><p>{a.title}</p><small>{a.source} · {date(a.updated_at)}</small>{a.url&&<a href={a.url} target="_blank" rel="noreferrer">Open source ↗</a>}</article>)}</div>}
