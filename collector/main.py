@@ -220,6 +220,14 @@ def dispatch_alert(fingerprint, category, title, detail, reference, severity="me
     """Persist every alert in the shared event ledger and use the common channel retry pipeline."""
     if os.getenv("ALERTS_ENABLED","false").lower()!="true":
         return False
+    # Preserve successful legacy deliveries during the transition to the shared ledger.
+    legacy_category="priority vulnerability" if category in {
+        "known exploited vulnerability","public exploit reference","priority vulnerability"
+    } else category
+    legacy_key=hashlib.sha256((legacy_category+":"+fingerprint).encode()).hexdigest()
+    with Session() as session:
+        if session.query(AlertDelivery).filter_by(fingerprint=legacy_key).first():
+            return False
     evidence=[{
         "label":category,
         "detail":detail[:4000],
