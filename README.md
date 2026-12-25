@@ -199,3 +199,12 @@ docker-compose.yml
 - Results are computed on demand from a bounded set of source records and correlations; no new persistent schema or database migration is required. Search retains matching entities and their immediate recorded neighbours.
 - The dashboard includes priority assessments, connected evidence clusters and high-priority observations. The latter is a read-only triage view and does not replace configured email/Telegram alert delivery.
 - Missing links reflect current source coverage and stored correlations, not proof that no relationship exists. Review original sources before operational decisions.
+
+
+### Fusion Center: temporal and infrastructure analysis
+- `GET /api/fusion/infrastructure` identifies shared-infrastructure candidates only when the same recorded IP, domain or URL IOC is independently linked through stored correlations to multiple ATT&CK entities. It returns the observable, linked entities, source references and reputation context.
+- A shared observable is a lead, not proof of common ownership or an operator. CDNs, shared hosting, sinkholes and multi-tenant infrastructure can produce reuse across unrelated activity.
+- `GET /api/fusion/timeline` provides chronological source/observation timestamps for entities within connected evidence clusters. Each cluster also includes an ordered timeline, inter-observation gaps and a count of members without timestamps.
+- Temporal ordering uses event publication/collection, IOC first/last-seen and ATT&CK modification timestamps as available. It does not establish attack execution order, causal sequence or a single incident.
+- Shared-infrastructure candidate edges are explicitly labelled and carry their IOC provenance. They are distinct from source-published STIX relationships and confidence-scored correlations.
+- Pair expansion for shared infrastructure is bounded; the current Fusion Center uses a bounded source set and correlation set to keep request-time analysis predictable.
