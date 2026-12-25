@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from .db import Base, engine, SessionLocal
-from .models import Event, CollectorRun, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
+from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
 from .intelligence import router as intelligence_router
 from .fusion import router as fusion_router
 from .org_intel import router as org_intel_router
@@ -159,6 +159,99 @@ def collector_health(db: Session = Depends(get_db)):
                 "last_error": run.error,
             }
     return {"sources": list(grouped.values()), "runs_considered": len(latest)}
+
+@app.get("/api/health/collector-runtime")
+def collector_runtime_health(db: Session = Depends(get_db)):
+    """Runtime heartbeat, cycle summary, source freshness and database inventory."""
+    now = datetime.now(timezone.utc)
+    interval = max(300, int(os.getenv("COLLECTOR_INTERVAL_SECONDS", "900")))
+    runtime = db.get(CollectorRuntime, 1)
+    latest = db.scalars(select(CollectorRun).order_by(CollectorRun.started_at.desc()).limit(1000)).all()
+    latest_by_source = {}
+    for run in latest:
+        latest_by_source.setdefault(run.source_name, run)
+
+    expected = [
+        "CISA Known Exploited Vulnerabilities", "Exploit-DB",
+        "NVD and FIRST EPSS enrichment", "Priority vulnerability alert evaluation",
+        "RSS threat news", "MITRE ATT&CK Enterprise", "TAXII 2.1",
+        "ThreatFox", "URLhaus", "MalwareBazaar", "IOC reputation scoring",
+        "Intelligence correlation rebuild", "IOC and campaign alert evaluation",
+        "Campaign Alerting and Early Warning", "Alert channel retry",
+    ]
+    source_rows = []
+    for name in expected:
+        run = latest_by_source.get(name)
+        if run is None:
+            status = "awaiting_first_run"
+            age_seconds = None
+        else:
+            age_seconds = max(0, int((now - (run.finished_at or run.started_at)).total_seconds()))
+            status = run.status
+            if age_seconds > interval * 2 and status not in {"running"}:
+                status = "stale"
+        source_rows.append({
+            "name": name, "status": status,
+            "last_started_at": run.started_at if run else None,
+            "last_finished_at": run.finished_at if run else None,
+            "age_seconds": age_seconds,
+            "items_before": run.items_before if run else None,
+            "items_after": run.items_after if run else None,
+            "items_added": max(0, (run.items_after - run.items_before)) if run else None,
+            "last_error": run.error if run else None,
+        })
+
+    if runtime is None:
+        runtime_payload = {
+            "status": "not_started", "heartbeat_at": None, "heartbeat_age_seconds": None,
+            "process_started_at": None, "cycle_started_at": None, "cycle_finished_at": None,
+            "next_cycle_at": None, "cycle_number": 0, "consecutive_failures": 0,
+            "last_error": None, "last_cycle_duration_seconds": None,
+            "successful_sources": 0, "failed_sources": 0, "skipped_sources": 0,
+        }
+    else:
+        heartbeat_age = max(0, int((now - runtime.heartbeat_at).total_seconds())) if runtime.heartbeat_at else None
+        runtime_status = runtime.status
+        if heartbeat_age is not None and heartbeat_age > max(120, interval * 2):
+            runtime_status = "heartbeat_stale"
+        runtime_payload = {
+            "status": runtime_status, "heartbeat_at": runtime.heartbeat_at,
+            "heartbeat_age_seconds": heartbeat_age, "process_started_at": runtime.process_started_at,
+            "cycle_started_at": runtime.cycle_started_at, "cycle_finished_at": runtime.cycle_finished_at,
+            "next_cycle_at": runtime.next_cycle_at, "cycle_number": runtime.cycle_number,
+            "consecutive_failures": runtime.consecutive_failures, "last_error": runtime.last_error,
+            "last_cycle_duration_seconds": runtime.last_cycle_duration_seconds,
+            "successful_sources": runtime.successful_sources, "failed_sources": runtime.failed_sources,
+            "skipped_sources": runtime.skipped_sources,
+        }
+
+    inventory = {
+        "events": db.scalar(select(func.count(Event.id))) or 0,
+        "iocs": db.scalar(select(func.count(IOC.id))) or 0,
+        "attack_objects": db.scalar(select(func.count(AttackObject.id))) or 0,
+        "collector_runs": db.scalar(select(func.count(CollectorRun.id))) or 0,
+    }
+    status_values = [x["status"] for x in source_rows]
+    return {
+        "runtime": runtime_payload,
+        "database": {"status": "connected", "inventory": inventory},
+        "sources": source_rows,
+        "source_summary": {
+            "total": len(source_rows),
+            "success": status_values.count("success"),
+            "failed": status_values.count("failed"),
+            "skipped": status_values.count("skipped"),
+            "stale": status_values.count("stale"),
+            "awaiting_first_run": status_values.count("awaiting_first_run"),
+        },
+        "collector_interval_seconds": interval,
+        "checked_at": now,
+        "diagnostics": [
+            "No runtime row: collector has not completed database initialization or is using a different database.",
+            "Heartbeat stale: collector process may be stopped, blocked or unable to persist telemetry.",
+            "No source runs: inspect collector startup logs and verify DATABASE_URL points to the same PostgreSQL database as the API.",
+        ],
+    }
 
 
 @app.get("/api/sources")
