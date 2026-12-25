@@ -130,6 +130,30 @@ def build_fusion(db: Session, q: str | None = None, limit: int = 500):
             adjacency[left].add(right)
             adjacency[right].add(left)
 
+    # Shared infrastructure candidates: the same recorded IP/domain/URL IOC is
+    # explicitly correlated with multiple ATT&CK software/actor/campaign objects.
+    ioc_to_attack = defaultdict(set)
+    for row in correlations:
+        if row.ioc_id and row.attack_object_id:
+            ioc_key, attack_key = f"ioc:{row.ioc_id}", f"attack:{row.attack_object_id}"
+            if ioc_key in nodes and attack_key in nodes and nodes[ioc_key]["subtype"] in {"ip", "ipv4", "ipv6", "domain", "url"}:
+                ioc_to_attack[ioc_key].add(attack_key)
+    for ioc_key, related in ioc_to_attack.items():
+        related = sorted(related)
+        if len(related) < 2:
+            continue
+        infrastructure = nodes[ioc_key]
+        # Bound pair expansion to prevent dense infrastructure records from exploding the graph.
+        for index, left in enumerate(related[:12]):
+            for right in related[index + 1:12]:
+                edges.append({"id": "shared:" + hashlib.sha256((ioc_key + "|" + left + "|" + right).encode()).hexdigest()[:16],
+                    "source": left, "target": right, "type": "shared-infrastructure-candidate",
+                    "confidence": None, "evidence": "Both entities are independently linked to the same IOC record.",
+                    "provenance": "Shared observable " + infrastructure["subtype"] + ": " + infrastructure["name"],
+                    "via": ioc_key})
+                adjacency[left].add(right)
+                adjacency[right].add(left)
+
     # Search mode retains matched nodes and their immediate evidence-backed neighbours.
     if pattern:
         matched = {key for key, node in nodes.items() if pattern[1:-1].lower() in
@@ -161,10 +185,24 @@ def build_fusion(db: Session, q: str | None = None, limit: int = 500):
         high_conf = [e for e in edges if e["source"] in component and e["target"] in component]
         score = round(sum(scores) / len(scores), 1) if scores else None
         coverage = round(len(scores) / len(members) * 100)
+        chronological = sorted((n for n in members if n.get("updated_at")),
+            key=lambda n: n["updated_at"])
+        timeline = []
+        previous = None
+        for observation in chronological[:100]:
+            stamp = datetime.fromisoformat(observation["updated_at"].replace("Z", "+00:00"))
+            gap = round((stamp - previous).total_seconds() / 3600, 1) if previous else None
+            timeline.append({"node_id": observation["id"], "kind": observation["kind"],
+                "name": observation["name"], "timestamp": observation["updated_at"],
+                "hours_since_previous": gap, "source": observation["source"], "url": observation["url"]})
+            previous = stamp
+        shared_links = [e for e in high_conf if e["type"] == "shared-infrastructure-candidate"]
         clusters.append({"id": "cluster-" + hashlib.sha256("|".join(sorted(component)).encode()).hexdigest()[:16],
             "name": next((n["name"] for n in members if n["kind"] in {"campaign", "actor", "malware"}), members[0]["name"]),
             "node_count": len(members), "edge_count": len(high_conf), "score": score,
             "coverage": coverage, "max_edge_confidence": max((e["confidence"] or 0 for e in high_conf), default=0),
+            "shared_infrastructure_links": len(shared_links), "timeline": timeline,
+            "unknown_timestamp_count": sum(1 for n in members if not n.get("updated_at")),
             "kinds": dict((kind, sum(1 for n in members if n["kind"] == kind))
                 for kind in sorted({n["kind"] for n in members})),
             "nodes": sorted(members, key=lambda n: (-(n["score"] or -1), n["kind"], n["name"]))[:40],
