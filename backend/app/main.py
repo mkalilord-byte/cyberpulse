@@ -206,46 +206,119 @@ def ioc_list(q: str | None = Query(None, max_length=300), ioc_type: str | None =
 
 @app.get("/api/intelligence/graph")
 def intelligence_graph(q: str | None = Query(None, max_length=300),
-                       limit: int = Query(250, ge=1, le=1000),
+                       limit: int = Query(500, ge=1, le=2000),
                        db: Session = Depends(get_db)):
-    """Return a compact evidence graph; edges preserve correlation method and provenance."""
-    stmt = select(IntelligenceCorrelation).where(IntelligenceCorrelation.ioc_id.isnot(None)).order_by(
-        IntelligenceCorrelation.confidence.desc(), IntelligenceCorrelation.created_at.desc()).limit(limit)
-    rows = db.scalars(stmt).all()
-    nodes = {}
-    edges = []
+    """Evidence graph with explicit IOC -> software -> actor -> campaign paths."""
+    stmt = select(IntelligenceCorrelation).order_by(
+        IntelligenceCorrelation.confidence.desc(), IntelligenceCorrelation.created_at.desc())
+    rows = db.scalars(stmt.limit(limit)).all()
+    nodes: dict[str, dict] = {}
+    edges: dict[str, dict] = {}
+    attack_cache: dict[int, AttackObject | None] = {}
+    ioc_cache: dict[int, IOC | None] = {}
+    event_cache: dict[int, Event | None] = {}
+
+    def add_attack(obj):
+        if not obj:
+            return None
+        key = f"attack:{obj.id}"
+        nodes[key] = {"id": key, "type": obj.object_type, "label": obj.name,
+            "external_id": obj.external_id, "url": obj.url, "stix_id": obj.stix_id,
+            "aliases": json.loads(obj.aliases or "[]") if obj.aliases else []}
+        return key
+
+    def add_ioc(obj):
+        if not obj:
+            return None
+        key = f"ioc:{obj.id}"
+        nodes[key] = {"id": key, "type": "ioc", "label": obj.ioc_value,
+            "ioc_type": obj.ioc_type, "malware": obj.malware,
+            "reputation_score": obj.reputation_score, "source": obj.source_name,
+            "reference": obj.reference}
+        return key
+
+    def add_edge(edge_id, source, target, relationship, confidence, evidence):
+        if not source or not target or source == target:
+            return
+        edges[str(edge_id)] = {"id": str(edge_id), "source": source, "target": target,
+            "relationship": relationship, "confidence": confidence, "evidence": evidence or {}}
+
     for row in rows:
-        ioc = db.get(IOC, row.ioc_id) if row.ioc_id else None
-        attack = db.get(AttackObject, row.attack_object_id) if row.attack_object_id else None
-        event = db.get(Event, row.event_id) if row.event_id else None
-        if not ioc:
-            continue
-        if q and not any(q.casefold() in str(v or "").casefold() for v in (
-            ioc.ioc_value, ioc.malware, attack.name if attack else "", attack.external_id if attack else "",
-            event.title if event else "")):
-            continue
-        ioc_key = f"ioc:{ioc.id}"
-        nodes[ioc_key] = {"id": ioc_key, "type": "ioc", "label": ioc.ioc_value,
-            "ioc_type": ioc.ioc_type, "reputation_score": ioc.reputation_score}
-        target_key = None
-        if attack:
-            target_key = f"attack:{attack.id}"
-            nodes[target_key] = {"id": target_key, "type": attack.object_type,
-                "label": attack.name, "external_id": attack.external_id, "url": attack.url}
-        elif event:
-            target_key = f"event:{event.id}"
-            nodes[target_key] = {"id": target_key, "type": "event", "label": event.title, "url": event.url}
-        if target_key:
-            try:
-                evidence = json.loads(row.evidence or "{}")
-            except (TypeError, ValueError):
-                evidence = {"raw": row.evidence}
-            edges.append({"id": row.id, "source": ioc_key, "target": target_key,
-                "relationship": row.correlation_type, "confidence": row.confidence,
-                "evidence": evidence})
-    return {"nodes": list(nodes.values()), "edges": edges, "total_nodes": len(nodes),
-            "total_edges": len(edges), "limit": limit,
-            "note": "Contextual ATT&CK associations are not attribution."}
+        try:
+            evidence = json.loads(row.evidence or "{}")
+        except (TypeError, ValueError):
+            evidence = {"raw": row.evidence}
+        ioc = None
+        attack = None
+        event = None
+        if row.ioc_id:
+            if row.ioc_id not in ioc_cache: ioc_cache[row.ioc_id] = db.get(IOC, row.ioc_id)
+            ioc = ioc_cache[row.ioc_id]
+        if row.attack_object_id:
+            if row.attack_object_id not in attack_cache: attack_cache[row.attack_object_id] = db.get(AttackObject, row.attack_object_id)
+            attack = attack_cache[row.attack_object_id]
+        if row.event_id:
+            if row.event_id not in event_cache: event_cache[row.event_id] = db.get(Event, row.event_id)
+            event = event_cache[row.event_id]
+        ioc_key = add_ioc(ioc)
+        attack_key = add_attack(attack)
+        event_key = None
+        if event:
+            event_key = f"event:{event.id}"
+            nodes[event_key] = {"id": event_key, "type": "event", "label": event.title,
+                "url": event.url, "source": event.source_name, "published_at": event.published_at}
+        if ioc_key and attack_key:
+            add_edge(row.id, ioc_key, attack_key, row.correlation_type, row.confidence, evidence)
+        elif ioc_key and event_key:
+            add_edge(row.id, ioc_key, event_key, row.correlation_type, row.confidence, evidence)
+        elif event_key and attack_key:
+            add_edge(row.id, event_key, attack_key, row.correlation_type, row.confidence, evidence)
+
+        # Expand provenance-bearing actor/campaign correlations into their real STIX path.
+        if ioc_key and row.correlation_type in {"ioc_actor_stix_chain", "ioc_campaign_stix_chain"}:
+            software_stix = evidence.get("software_stix_id")
+            software = db.scalar(select(AttackObject).where(AttackObject.stix_id == software_stix)) if software_stix else None
+            if software:
+                software_key = add_attack(software)
+                add_edge(f"{row.id}:software", ioc_key, software_key,
+                    "ioc_attack_software (exact name/alias)", 85,
+                    {"method": "exact_malware_family_name", "feed_malware": evidence.get("feed_malware"),
+                     "matched_software": evidence.get("matched_software"),
+                     "interpretation": "Exact malware-family name/alias match; not attribution."})
+                if row.correlation_type == "ioc_actor_stix_chain" and attack_key:
+                    rel = evidence.get("stix_relationship", {})
+                    add_edge(f"{row.id}:uses", software_key, attack_key,
+                        "ATT&CK uses", 75, {"method": evidence.get("method"),
+                        "relationship": rel, "interpretation": evidence.get("interpretation")})
+                if row.correlation_type == "ioc_campaign_stix_chain" and attack_key:
+                    actor_stix = evidence.get("actor_stix_id")
+                    actor = db.scalar(select(AttackObject).where(AttackObject.stix_id == actor_stix)) if actor_stix else None
+                    actor_key = add_attack(actor)
+                    rel = evidence.get("stix_relationship", {})
+                    add_edge(f"{row.id}:uses", software_key, actor_key,
+                        "ATT&CK uses", 75, {"method": evidence.get("method"),
+                        "relationship": rel, "interpretation": "Published ATT&CK software-to-actor relationship."})
+                    campaign_rel = evidence.get("campaign_actor_relationship", {})
+                    add_edge(f"{row.id}:campaign", actor_key, attack_key,
+                        "ATT&CK attributed-to", 70, {"method": "stix_attributed_to",
+                        "relationship": campaign_rel, "interpretation": evidence.get("interpretation")})
+
+    if q:
+        needle = q.casefold()
+        matching = {key for key, node in nodes.items()
+            if any(needle in str(node.get(field) or "").casefold()
+                for field in ("label", "external_id", "ioc_type", "malware", "source", "stix_id"))
+            or any(needle in str(alias).casefold() for alias in node.get("aliases", []))}
+        adjacent = set(matching)
+        for edge in edges.values():
+            if edge["source"] in matching or edge["target"] in matching:
+                adjacent.update((edge["source"], edge["target"]))
+        nodes = {key: value for key, value in nodes.items() if key in adjacent}
+        edges = {key: value for key, value in edges.items()
+            if value["source"] in nodes and value["target"] in nodes}
+    return {"nodes": list(nodes.values()), "edges": list(edges.values()),
+        "total_nodes": len(nodes), "total_edges": len(edges), "limit": limit,
+        "note": "ATT&CK links describe published framework context. They are not attribution."}
 
 
 @app.get("/api/correlations/summary")
