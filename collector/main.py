@@ -1,7 +1,7 @@
 import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress, re
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float
@@ -84,6 +84,15 @@ class IntelligenceCorrelation(Base):
     confidence:Mapped[int]=mapped_column(Integer,default=50)
     evidence:Mapped[str]=mapped_column(Text,default="")
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class AlertDelivery(Base):
+    __tablename__="alert_deliveries"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    fingerprint:Mapped[str]=mapped_column(String(64),unique=True,index=True)
+    category:Mapped[str]=mapped_column(String(48),index=True)
+    title:Mapped[str]=mapped_column(String(500))
+    delivered_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    channels:Mapped[str]=mapped_column(String(80),default="")
+
 class CollectorRun(Base):
     __tablename__="collector_runs"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -122,26 +131,60 @@ def store(session, **data):
         obj=Event(**data); session.add(obj); session.commit()
         logging.info("New event: %s",obj.title[:100]); notify(obj); return True
     finally: session.close()
-def notify(event):
-    if os.getenv("ALERTS_ENABLED","false").lower()!="true" or event.category!="vulnerability": return
-    if event.published_at and (datetime.now(timezone.utc)-event.published_at).total_seconds()>172800: return
-    is_kev="cisa kev" in (event.source_name or "").lower()
-    min_cvss=float(os.getenv("ALERT_MIN_CVSS","9.0")); min_epss=float(os.getenv("ALERT_MIN_EPSS","0.50"))
-    if not is_kev and not ((event.cvss_score is not None and float(event.cvss_score)>=min_cvss) or (event.epss_score is not None and float(event.epss_score)>=min_epss)): return
-    message=f"CyberPulse | {event.category.upper()}\n{event.title}\n{event.url}"
+def dispatch_alert(fingerprint, category, title, detail, reference):
+    if os.getenv("ALERTS_ENABLED","false").lower()!="true": return False
+    key=hashlib.sha256((category+":"+fingerprint).encode()).hexdigest()
+    with Session() as session:
+        if session.query(AlertDelivery).filter_by(fingerprint=key).first(): return False
+    message="CyberPulse | "+category.upper()+"\\n"+title+"\\n"+detail+"\\n"+(reference or "")
+    delivered=[]
     token=os.getenv("TELEGRAM_BOT_TOKEN"); chat=os.getenv("TELEGRAM_CHAT_ID")
     if token and chat:
-        try: requests.post(f"https://api.telegram.org/bot{token}/sendMessage",json={"chat_id":chat,"text":message},timeout=10).raise_for_status()
-        except Exception as e: logging.warning("Telegram notification failed: %s",e)
+        try:
+            response=requests.post("https://api.telegram.org/bot"+token+"/sendMessage",json={"chat_id":chat,"text":message},timeout=10)
+            response.raise_for_status(); delivered.append("telegram")
+        except Exception as exc: logging.warning("Telegram alert failed: %s",exc)
     host=os.getenv("SMTP_HOST"); recipient=os.getenv("ALERT_EMAIL_TO")
     if host and recipient:
         try:
-            msg=EmailMessage(); msg["Subject"]="CyberPulse threat alert"; msg["From"]=os.getenv("SMTP_FROM"); msg["To"]=recipient; msg.set_content(message)
+            msg=EmailMessage(); msg["Subject"]="CyberPulse "+category+" alert"; msg["From"]=os.getenv("SMTP_FROM"); msg["To"]=recipient; msg.set_content(message)
             with smtplib.SMTP(host,int(os.getenv("SMTP_PORT","587")),timeout=15) as smtp:
                 smtp.starttls(); user=os.getenv("SMTP_USER"); password=os.getenv("SMTP_PASSWORD")
                 if user: smtp.login(user,password)
                 smtp.send_message(msg)
-        except Exception as e: logging.warning("Email notification failed: %s",e)
+            delivered.append("email")
+        except Exception as exc: logging.warning("Email alert failed: %s",exc)
+    if delivered:
+        with Session() as session:
+            session.add(AlertDelivery(fingerprint=key,category=category,title=title[:500],channels=",".join(delivered))); session.commit()
+        return True
+    return False
+
+def notify(event):
+    if event.category!="vulnerability": return
+    if event.published_at:
+        published=event.published_at if event.published_at.tzinfo else event.published_at.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc)-published).total_seconds()>172800:return
+    is_kev="cisa kev" in (event.source_name or "").lower()
+    min_cvss=float(os.getenv("ALERT_MIN_CVSS","9.0")); min_epss=float(os.getenv("ALERT_MIN_EPSS","0.50"))
+    cvss=event.cvss_score; epss=event.epss_score
+    if not is_kev and not ((cvss is not None and float(cvss)>=min_cvss) or (epss is not None and float(epss)>=min_epss)):return
+    reasons=["CISA KEV"] if is_kev else []
+    if cvss is not None and float(cvss)>=min_cvss:reasons.append("CVSS %.1f" % float(cvss))
+    if epss is not None and float(epss)>=min_epss:reasons.append("EPSS %.1f%%" % (float(epss)*100))
+    dispatch_alert("event:"+str(event.id),"priority vulnerability",event.title,"Triggers: "+", ".join(reasons),event.url)
+
+def evaluate_intelligence_alerts():
+    now=datetime.now(timezone.utc)
+    reputation_min=float(os.getenv("ALERT_IOC_REPUTATION_MIN","90")); confidence_min=float(os.getenv("ALERT_IOC_CONFIDENCE_MIN","70"))
+    with Session() as session:
+        indicators=session.query(IOC).filter(IOC.updated_at>=now-timedelta(hours=24),IOC.reputation_score>=reputation_min,IOC.confidence_score>=confidence_min).order_by(IOC.reputation_score.desc()).limit(100).all()
+        campaigns=session.query(AttackObject).filter(AttackObject.object_type=="campaign",AttackObject.modified_at>=now-timedelta(hours=24),AttackObject.revoked.is_(False),AttackObject.deprecated.is_(False)).limit(50).all()
+        for item in indicators:
+            dispatch_alert("ioc:"+str(item.id),"high-confidence IOC",item.ioc_value,"Type: %s; reputation: %s; confidence: %s; sources: %s" % (item.ioc_type,item.reputation_score,item.confidence_score,item.source_name),item.reference)
+        if os.getenv("ALERT_CAMPAIGNS_ENABLED","false").lower()=="true":
+            for item in campaigns: dispatch_alert("campaign:"+item.stix_id,"new campaign intelligence",item.name,(item.description or "")[:1200],item.url)
+
 def record_run(source, fn, count_model=Event):
     started=datetime.now(timezone.utc)
     with Session() as session: before=session.query(func.count(count_model.id)).scalar() or 0
@@ -572,6 +615,7 @@ def run_cycle():
     record_run("MalwareBazaar",collect_malwarebazaar,IOC)
     record_run("IOC reputation scoring",update_ioc_reputation,IOC)
     record_run("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation)
+    record_run("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery)
 
 
 if __name__ == "__main__":
