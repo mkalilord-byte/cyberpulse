@@ -140,7 +140,7 @@ docker-compose.yml
 - `GET /api/intelligence/data-quality` reports data coverage, stale indicators, missing metadata, dangling correlation references and latest collector source status.
 - `GET /api/intelligence/stix/bundle` exports a STIX 2.1 bundle containing supported ATT&CK objects/relationships and observable IOC indicators (IP, domain, URL and recognized file hashes). Events are not exported as incident claims.
 - The Intelligence Operations Center exposes the data-quality panel and a STIX export link.
-- Existing email/Telegram notifications remain opt-in through `ALERTS_ENABLED=true`. Configure SMTP or Telegram credentials in `.env`; notifications are limited to newly ingested vulnerability events.
+- Email/Telegram notifications remain opt-in through `ALERTS_ENABLED=true`. The Alerting Engine covers priority vulnerabilities, high-confidence IOCs and optionally recent campaign intelligence; see the dedicated configuration section.
 - Configure `MALWAREBAZAAR_AUTH_KEY` and `EXPLOITDB_RSS_URL` in `.env`. MalwareBazaar requires an abuse.ch Auth-Key. Do not commit credentials.
 - Scoring, correlations and attack-chain context remain evidence-led heuristics. A feed match or ATT&CK relationship is not attribution and does not prove that a technique occurred in a specific incident.
 
@@ -153,7 +153,7 @@ docker-compose.yml
 ## Priority alert configuration
 - Notifications remain disabled unless `ALERTS_ENABLED=true`.
 - Configure `ALERT_MIN_CVSS` (default 9.0) and `ALERT_MIN_EPSS` (default 0.50, equivalent to 50%) to set vulnerability notification thresholds.
-- CISA KEV observations should be treated as a distinct priority signal. Alert deduplication and post-enrichment evaluation are part of the next collector hardening step.
+- CISA KEV observations bypass the CVSS/EPSS thresholds. The collector re-evaluates recent vulnerabilities after NVD/FIRST enrichment and persists successful notification fingerprints to avoid repeats.
 
 
 ## TAXII 2.1 ingestion
@@ -162,7 +162,7 @@ docker-compose.yml
 - Supports bearer token or HTTP Basic credentials, TAXII 2.1 media negotiation, collection object envelopes and `more/next` pagination. Page size defaults to 500 and the per-collection page cap defaults to 20.
 - STIX object and relationship IDs are used for idempotent upserts. ATT&CK/STIX objects are normalized into the existing intelligence tables; supported indicator patterns are normalized into IOC records. Unsupported observable pattern expressions are skipped rather than guessed.
 - HTTPS is required by default. `TAXII_ALLOW_HTTP=true` is intended only for a trusted isolated test network. Keep tokens/passwords in the untracked `.env`.
-- The collector does not publish to TAXII servers; ingestion is read-only.
+- The collector does not publish to TAXII servers; ingestion is read-only. `GET /api/intelligence/analyst?query=...` provides the evidence-grounded analyst brief.
 
 ## Alerting Engine
 - All notifications remain disabled unless `ALERTS_ENABLED=true` and at least one delivery channel is configured.
@@ -176,5 +176,5 @@ docker-compose.yml
 - `GET /api/intelligence/analyst?query=...` assembles relevant events, IOCs, ATT&CK objects and recorded correlations into an evidence bundle.
 - With `AI_ANALYST_ENABLED=true`, the backend can call an OpenAI-compatible `/chat/completions` endpoint. If disabled or unreachable, it returns an evidence-only summary and does not fabricate a model response.
 - Default model settings target Ollama on the Docker host at `http://host.docker.internal:11434/v1` with `qwen2.5-coder:7b`. This is optional; the feature remains in evidence-only mode until enabled.
-- The model prompt requires evidence IDs, separation of facts/inference/gaps, and prohibits unsupported attribution. The original source records remain separately visible in the UI.
+- The model prompt requires evidence IDs, separation of facts/inference/gaps, and prohibits unsupported attribution. The original source records remain separately visible in the UI. For Ollama running on the Kali host, ensure its listener accepts connections from Docker (not only 127.0.0.1); the Compose `host.docker.internal` mapping is already configured.
 - Before enabling a remote model, assess data handling and provider terms. Do not send sensitive or restricted intelligence to an external model without authorization.
