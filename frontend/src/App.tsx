@@ -1,9 +1,52 @@
 import {useEffect,useState} from 'react';
-type Event={id:number;source:string;category:string;title:string;summary:string;url:string;severity:string;confidence:string;published_at:string|null;exploitation_status:string};
+type Event={id:number;source:string;category:string;title:string;summary:string;url:string;severity:string;confidence:string;published_at:string|null;exploitation_status:string;cvss_score:number|null;cvss_severity:string|null;epss_score:number|null;epss_percentile:number|null;correlation_count:number};
 type Summary={total_events:number;published_today:number;kev_entries:number;connected_sources:number};
 const API='/api';
-export default function App(){const [events,setEvents]=useState<Event[]>([]);const [summary,setSummary]=useState<Summary>({total_events:0,published_today:0,kev_entries:0,connected_sources:0});const [category,setCategory]=useState('all');const [loading,setLoading]=useState(true);const [error,setError]=useState('');
-async function load(){try{const [s,e]=await Promise.all([fetch(`${API}/summary`),fetch(`${API}/events?limit=100${category!=='all'?'&category='+category:''}`)]);if(!s.ok||!e.ok)throw new Error('API unavailable');setSummary(await s.json());setEvents(await e.json());setError('');}catch{setError('Unable to reach CyberPulse API. Check that the services are running.')}finally{setLoading(false)}}
-useEffect(()=>{load();const t=setInterval(load,60000);return()=>clearInterval(t)},[category]);
-return <main><header><div className="brand"><div className="logo">C</div><div><h1>CyberPulse</h1><p>GLOBAL CYBER THREAT INTELLIGENCE</p></div></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header><section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section><section className="stats"><Stat label="TOTAL EVENTS" value={summary.total_events}/><Stat label="PUBLISHED TODAY" value={summary.published_today}/><Stat label="CISA KEV ENTRIES" value={summary.kev_entries}/><Stat label="CONNECTED SOURCES" value={summary.connected_sources}/></section><section className="toolbar"><div><h3>Threat intelligence feed</h3><p>Events and advisories collected from public sources</p></div><select value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option><option value="news">Cyber news</option><option value="vulnerability">Vulnerabilities</option></select></section>{error&&<div className="error">{error}</div>}{loading?<div className="empty">Loading intelligence…</div>:events.length===0?<div className="empty">No events collected yet. The collector will populate this feed after its first successful run.</div>:<section className="feed">{events.map(e=><article key={e.id}><div className="eventTop"><span className={'tag '+e.category}>{e.category}</span><span className="source">{e.source}</span><span className="date">{e.published_at?new Date(e.published_at).toLocaleString():'Date not supplied'}</span></div><h4><a href={e.url} target="_blank" rel="noreferrer">{e.title} ↗</a></h4><p>{strip(e.summary)}</p><div className="eventBottom"><span>Confidence: {e.confidence}</span><span>Severity: {e.severity==='unknown'?'Not assessed':e.severity}</span>{e.exploitation_status==='known_exploited'&&<span className="exploitation">Known exploited in the wild · CISA KEV</span>}</div></article>)}</section>}<footer><span>CYBERPULSE · PUBLIC THREAT INTELLIGENCE</span><span>Data from third-party sources · Verify before acting</span></footer></main>}
-function Stat({label,value}:{label:string;value:string|number}){return <div className="stat"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>}function strip(s:string){return s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim()}
+export default function App(){
+ const [events,setEvents]=useState<Event[]>([]);
+ const [summary,setSummary]=useState<Summary>({total_events:0,published_today:0,kev_entries:0,connected_sources:0});
+ const [category,setCategory]=useState('all'),[source,setSource]=useState(''),[severity,setSeverity]=useState(''),[q,setQ]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
+ const [loading,setLoading]=useState(true),[error,setError]=useState('');
+ async function load(){
+  try{
+   const params=new URLSearchParams({limit:'100'});
+   if(category!=='all')params.set('category',category);
+   if(source.trim())params.set('source',source.trim());
+   if(severity)params.set('severity',severity);
+   if(q.trim())params.set('q',q.trim());
+   if(fromDate)params.set('from_date',fromDate);
+   if(toDate)params.set('to_date',toDate);
+   const [s,e]=await Promise.all([fetch(`${API}/summary`),fetch(`${API}/events?${params.toString()}`)]);
+   if(!s.ok||!e.ok)throw new Error('API unavailable');
+   setSummary(await s.json());setEvents(await e.json());setError('');
+  }catch{setError('Unable to reach CyberPulse API. Check that the services are running.')}
+  finally{setLoading(false)}
+ }
+ useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);return()=>clearTimeout(timer)},[category,source,severity,q,fromDate,toDate]);
+ function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setFromDate('');setToDate('')}
+ return <main>
+  <header><div className="brand"><div className="logo">C</div><div><h1>CyberPulse</h1><p>GLOBAL CYBER THREAT INTELLIGENCE</p></div></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
+  <section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section>
+  <section className="stats"><Stat label="TOTAL EVENTS" value={summary.total_events}/><Stat label="PUBLISHED TODAY" value={summary.published_today}/><Stat label="CISA KEV ENTRIES" value={summary.kev_entries}/><Stat label="CONNECTED SOURCES" value={summary.connected_sources}/></section>
+  <section className="toolbar"><div><h3>Threat intelligence feed</h3><p>Search, filter and correlate public threat intelligence</p></div></section>
+  <section className="filters">
+   <input aria-label="Search intelligence" placeholder="Search CVE, vendor, product or keyword…" value={q} onChange={e=>setQ(e.target.value)}/>
+   <select aria-label="Category" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option><option value="news">Cyber news</option><option value="vulnerability">Vulnerabilities</option></select>
+   <input aria-label="Source" placeholder="Source…" value={source} onChange={e=>setSource(e.target.value)}/>
+   <select aria-label="CVSS severity" value={severity} onChange={e=>setSeverity(e.target.value)}><option value="">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+   <label>From <input type="date" value={fromDate} onChange={e=>setFromDate(e.target.value)}/></label>
+   <label>To <input type="date" value={toDate} onChange={e=>setToDate(e.target.value)}/></label>
+   <button onClick={resetFilters}>Reset</button>
+  </section>
+  <div className="resultMeta">{events.length} results shown · maximum 100 per query</div>
+  {error&&<div className="error">{error}</div>}
+  {loading?<div className="empty">Loading intelligence…</div>:events.length===0?<div className="empty">No events match the selected filters.</div>:<section className="feed">{events.map(e=><article key={e.id}>
+   <div className="eventTop"><span className={'tag '+e.category}>{e.category}</span><span className="source">{e.source}</span><span className="date">{e.published_at?new Date(e.published_at).toLocaleString():'Date not supplied'}</span></div>
+   <h4><a href={e.url} target="_blank" rel="noreferrer">{e.title} ↗</a></h4><p>{strip(e.summary)}</p>
+   <div className="eventBottom"><span>Confidence: {e.confidence}</span><span>CVSS: {e.cvss_score!==null?`${e.cvss_score.toFixed(1)} · ${(e.cvss_severity||'unrated').toUpperCase() }":"Not available"}</span><span>EPSS: {e.epss_score!==null?`${(e.epss_score*100).toFixed(2)}%`:'Not available'}</span><span>Severity: {e.severity==='unknown'?'Not assessed':e.severity}</span>{e.exploitation_status==='known_exploited'&&<span className="exploitation">Known exploited · CISA KEV</span>}{e.correlation_count>1&&<span className="correlation">CVE correlation · {e.correlation_count} records</span>}</div>
+  </article>)}</section>}
+  <footer><span>CYBERPULSE · PUBLIC THREAT INTELLIGENCE</span><span>Data from third-party sources · Verify before acting</span></footer>
+ </main>
+}
+function Stat({label,value}:{label:string;value:string|number}){return <div className="stat"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>}
+function strip(s:string){return s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim()}
