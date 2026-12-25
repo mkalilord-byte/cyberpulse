@@ -182,7 +182,7 @@ def fusion_overview(db: Session = Depends(get_db)):
     return {"generated_at": datetime.now(timezone.utc), "nodes": len(nodes), "relationships": len(edges),
         "clusters": len(clusters), "by_kind": kinds, "high_confidence_relationships": sum(
             1 for edge in edges if edge["confidence"] >= 80),
-        "method": "Connected components from persisted CyberPulse correlations; no new attribution is inferred.",
+        "method": "Connected components from persisted CyberPulse correlations and published STIX relationships; no new attribution is inferred.",
         "coverage_note": "Only the most recent/top-ranked bounded source records and existing correlations are included."}
 
 
@@ -191,7 +191,7 @@ def fusion_clusters(q: str | None = Query(None, max_length=200),
                     limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
     _, _, clusters = build_fusion(db, q=q, limit=500)
     return {"items": clusters[:limit], "total": len(clusters),
-        "method": "Clusters contain connected records joined by persisted correlations only.",
+        "method": "Clusters join records through persisted CyberPulse correlations and published ATT&CK/STIX relationships.",
         "caveats": ["A cluster is not proof of a single incident, campaign or common operator.",
             "Scores summarize available node scores; coverage reports scored-node share.",
             "A missing edge means no matching stored correlation was available."]}
