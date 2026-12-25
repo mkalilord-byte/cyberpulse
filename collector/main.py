@@ -193,7 +193,7 @@ def enrich_kev():
     cutoff=datetime.now(timezone.utc)-timedelta(days=1)
     with Session() as session:
         rows=session.query(Event).filter(Event.category=="vulnerability",Event.external_id.isnot(None)).filter((Event.enrichment_checked_at.is_(None))|(Event.enrichment_checked_at<cutoff)).all()
-        cves=[e.external_id for e in rows if e.external_id and e.external_id.startswith("CVE-")]
+        cves=sorted({e.external_id.upper() for e in rows if e.external_id and re.fullmatch(r"CVE-\\d{4}-\\d{4,}",e.external_id,re.IGNORECASE)})
     if not cves:return
     logging.info("Enriching %d KEV CVEs with NVD and EPSS",len(cves))
     nvd_url="https://services.nvd.nist.gov/rest/json/cves/2.0"; nvd_key=os.getenv("NVD_API_KEY")
