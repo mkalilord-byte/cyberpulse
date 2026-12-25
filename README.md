@@ -120,3 +120,14 @@ infra/         deployment notes and future reverse-proxy configuration
 docker-compose.yml
 .env.example
 ```
+
+
+## Intelligence Operations Core
+- Dedicated read-only aggregation APIs are exposed under `/api/intelligence`: `/summary`, `/malware`, `/campaigns`, `/vulnerabilities`, `/attack-chains` and `/timeline`.
+- Malware profiles combine MITRE ATT&CK malware/tool objects, published aliases, matching IOC malware labels, existing correlations and documented actor relationships. IOC matching is contextual and does not establish sample identity or attribution.
+- Campaign profiles combine ATT&CK campaign objects, published STIX relationships, linked event correlations and actor context. A missing link means the current collected sources do not provide evidence; it does not prove no relationship exists.
+- Vulnerability intelligence aggregates existing event records and CVE identifiers with CVSS, EPSS and CISA KEV observations. Its priority index is a transparent heuristic using CVSS 40%, EPSS 35% and KEV 25%, normalized over available inputs; coverage is shown and missing data is not treated as zero.
+- Attack-chain reconstruction maps event CVEs to ATT&CK technique descriptions only when the same CVE is explicitly present. Techniques are displayed in ATT&CK tactic order; this is not observed incident chronology and does not claim that every step occurred.
+- Unified timeline combines event publication/collection dates and IOC first/last-seen observations. Timestamps are source/observation times and do not establish causal order.
+- The dashboard includes an Intelligence Operations Center for malware profiles, campaign context, vulnerability prioritization, evidence-backed technique paths and a unified timeline.
+- These endpoints are aggregations over the current database; they do not silently invent missing malware, campaign, exploit or incident relationships. For broader malware telemetry, configure and ingest additional vetted feeds in a future source-integration tranche.
