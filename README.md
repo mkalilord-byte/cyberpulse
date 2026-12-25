@@ -188,3 +188,14 @@ docker-compose.yml
 - Compose publishes web/API only on loopback by default. Keep them private behind a TLS reverse proxy if remote access is required; do not expose the API port directly.
 - This deployment remains a public read-only intelligence portal: no write/admin API or server-side user workspace is introduced. Authentication and RBAC should be added together with any future write-capable management features, not simulated with a browser-embedded shared secret.
 - Nginx limits are per source IP and are an additional abuse-control layer, not a substitute for an upstream WAF/DDoS service. If deployed behind another reverse proxy, configure trusted client-IP handling there before relying on IP-based limits.
+
+
+## Threat Intelligence Fusion Center
+- The Fusion Center builds bounded, read-only views across IOC, event/vulnerability and ATT&CK entities using persisted CyberPulse intelligence correlations.
+- `GET /api/fusion/overview` reports entity/link counts and coverage context; `GET /api/fusion/clusters` returns connected evidence clusters; `GET /api/fusion/assessments` ranks those clusters; `GET /api/fusion/alerts` surfaces existing CISA KEV and high-reputation IOC observations.
+- Cluster membership is based only on stored correlation records. The engine does not infer a shared operator, incident, campaign or causal relationship. ATT&CK context remains framework knowledge, not attribution.
+- The cluster risk index averages available IOC reputation and vulnerability priority scores. Coverage reports the share of cluster entities with a score. Link confidence is the existing correlation heuristic. None of these values is a probability or official severity rating.
+- Each cluster exposes contributing entities, source references, relationship type, recorded confidence and correlation evidence for analyst review. Cluster identifiers are deterministic for the same member set.
+- Results are computed on demand from a bounded set of source records and correlations; no new persistent schema or database migration is required. Search retains matching entities and their immediate recorded neighbours.
+- The dashboard includes priority assessments, connected evidence clusters and high-priority observations. The latter is a read-only triage view and does not replace configured email/Telegram alert delivery.
+- Missing links reflect current source coverage and stored correlations, not proof that no relationship exists. Review original sources before operational decisions.
