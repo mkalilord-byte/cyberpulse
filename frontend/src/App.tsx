@@ -22,7 +22,7 @@ export default function App(){
   }catch{setError('Unable to reach CyberPulse API. Check that the services are running.')}
   finally{setLoading(false)}
  }
- useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);return()=>clearTimeout(timer)},[category,source,severity,q,fromDate,toDate]);
+ useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,fromDate,toDate]);
  function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setFromDate('');setToDate('')}
  return <main>
   <header><div className="brand"><div className="logo">C</div><div><h1>CyberPulse</h1><p>GLOBAL CYBER THREAT INTELLIGENCE</p></div></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
