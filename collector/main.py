@@ -136,7 +136,7 @@ def dispatch_alert(fingerprint, category, title, detail, reference):
     key=hashlib.sha256((category+":"+fingerprint).encode()).hexdigest()
     with Session() as session:
         if session.query(AlertDelivery).filter_by(fingerprint=key).first(): return False
-    message="CyberPulse | "+category.upper()+"\\n"+title+"\\n"+detail+"\\n"+(reference or "")
+    message="CyberPulse | "+category.upper()+"\n"+title+"\n"+detail+"\n"+(reference or "")
     delivered=[]
     token=os.getenv("TELEGRAM_BOT_TOKEN"); chat=os.getenv("TELEGRAM_CHAT_ID")
     if token and chat:
