@@ -211,6 +211,76 @@ def export_stix_bundle(limit: int = Query(1000, ge=1, le=5000),
         "note": "Events are not exported as STIX incident claims; IOC indicators are generated from supported observable types."}}
 
 
+
+@router.get("/analyst")
+def intelligence_analyst(query: str = Query(..., min_length=3, max_length=200),
+                         db: Session = Depends(get_db)):
+    """Evidence-grounded analyst brief; optional OpenAI-compatible local/remote model."""
+    term=query.strip()
+    pattern="%"+term+"%"
+    events=db.scalars(select(Event).where(or_(Event.title.ilike(pattern),
+        Event.summary.ilike(pattern),Event.external_id.ilike(pattern))).order_by(
+        Event.published_at.desc().nullslast()).limit(15)).all()
+    indicators=db.scalars(select(IOC).where(or_(IOC.ioc_value.ilike(pattern),
+        IOC.malware.ilike(pattern),IOC.tags.ilike(pattern))).order_by(
+        IOC.reputation_score.desc().nullslast()).limit(20)).all()
+    attacks=db.scalars(select(AttackObject).where(or_(AttackObject.name.ilike(pattern),
+        AttackObject.external_id.ilike(pattern),AttackObject.aliases.ilike(pattern))).limit(15)).all()
+    correlations=db.scalars(select(IntelligenceCorrelation).where(
+        IntelligenceCorrelation.evidence.ilike(pattern)).order_by(
+        IntelligenceCorrelation.confidence.desc()).limit(20)).all()
+    evidence={
+        "events":[{"id":x.id,"title":x.title,"source":x.source_name,"url":x.url,
+            "published_at":stix_time(x.published_at),"cvss":x.cvss_score,"epss":x.epss_score,
+            "kev":"CISA KEV" in (x.source_name or "")} for x in events],
+        "iocs":[{"id":x.id,"value":x.ioc_value,"type":x.ioc_type,"malware":x.malware,
+            "source":x.source_name,"reputation":x.reputation_score,"confidence":x.confidence_score,
+            "last_seen":stix_time(x.last_seen),"reference":x.reference} for x in indicators],
+        "attack_objects":[{"id":x.id,"stix_id":x.stix_id,"type":x.object_type,
+            "name":x.name,"external_id":x.external_id,"url":x.url} for x in attacks],
+        "correlations":[{"id":x.id,"type":x.correlation_type,"confidence":x.confidence,
+            "evidence":safe_json(x.evidence,{})} for x in correlations]}
+    facts_count=sum(len(v) for v in evidence.values())
+    if not facts_count:
+        return {"query":term,"analysis":"Non ho trovato evidenze corrispondenti nei dati attualmente raccolti da CyberPulse.",
+            "method":"evidence-only","model":None,"evidence":evidence,
+            "caveats":["L'assenza di risultati non dimostra l'assenza della minaccia."]}
+    analysis_parts=[]
+    if events:analysis_parts.append(str(len(events))+" eventi corrispondenti; "+str(sum(1 for x in events if "CISA KEV" in (x.source_name or "")))+" record con fonte CISA KEV.")
+    if indicators:analysis_parts.append(str(len(indicators))+" IOC corrispondenti; "+str(sum(1 for x in indicators if (x.reputation_score or 0)>=80))+" con reputation score almeno 80.")
+    if attacks:analysis_parts.append(str(len(attacks))+" oggetti ATT&CK corrispondenti.")
+    if correlations:analysis_parts.append(str(len(correlations))+" correlazioni con evidenza testuale corrispondente.")
+    analysis="Sintesi basata sui dati: "+" ".join(analysis_parts)
+    model_used=None
+    enabled=os.getenv("AI_ANALYST_ENABLED","false").lower()=="true"
+    base=os.getenv("AI_ANALYST_BASE_URL","").strip().rstrip("/")
+    model=os.getenv("AI_ANALYST_MODEL","").strip()
+    if enabled and base and model:
+        import urllib.request
+        api_key=os.getenv("AI_ANALYST_API_KEY","").strip()
+        payload={"model":model,"temperature":0.1,"messages":[
+            {"role":"system","content":"Sei l'analista CTI di CyberPulse. Usa esclusivamente le evidenze JSON fornite. Distingui fatti, inferenze e lacune. Non attribuire attori, non dichiarare compromissioni o causalità senza prova. Cita gli ID delle evidenze CyberPulse nel testo. Se non supportato, dichiaralo. Rispondi in italiano con sezioni: Valutazione, Evidenze, Lacune, Prossimi controlli."},
+            {"role":"user","content":"Query investigativa: "+term+"\\nEvidenze raccolte:\\n"+json.dumps(evidence,ensure_ascii=False)[:24000]}]}
+        headers={"Content-Type":"application/json"}
+        if api_key:headers["Authorization"]="Bearer "+api_key
+        request=urllib.request.Request(base+"/chat/completions",data=json.dumps(payload).encode(),
+            headers=headers,method="POST")
+        try:
+            with urllib.request.urlopen(request,timeout=int(os.getenv("AI_ANALYST_TIMEOUT_SECONDS","45"))) as response:
+                result=json.loads(response.read().decode())
+            generated=result.get("choices",[{}])[0].get("message",{}).get("content")
+            if generated:
+                analysis=generated
+                model_used=model
+        except Exception as exc:
+            analysis += " Il modello AI non è raggiungibile; viene restituita la sintesi basata sulle evidenze. Dettaglio tecnico: "+str(exc)[:240]
+    return {"query":term,"analysis":analysis,"method":"openai-compatible" if model_used else "evidence-only",
+        "model":model_used,"evidence":evidence,
+        "caveats":["Le correlazioni e i punteggi sono indicatori euristici, non probabilità.",
+            "Le relazioni ATT&CK descrivono conoscenza del framework e non attribuiscono un incidente.",
+            "La copertura dipende dalle fonti configurate e dai dati effettivamente raccolti."]}
+
+
 @router.get("/summary")
 def intelligence_summary(db: Session = Depends(get_db)):
     malware = db.scalar(select(func.count(AttackObject.id)).where(
