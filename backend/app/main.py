@@ -212,7 +212,7 @@ def collector_runtime_health(db: Session = Depends(get_db)):
     else:
         heartbeat_age = max(0, int((now - runtime.heartbeat_at).total_seconds())) if runtime.heartbeat_at else None
         runtime_status = runtime.status
-        if heartbeat_age is not None and heartbeat_age > max(120, interval * 2):
+        if heartbeat_age is not None and heartbeat_age > 180:
             runtime_status = "heartbeat_stale"
         runtime_payload = {
             "status": runtime_status, "heartbeat_at": runtime.heartbeat_at,
