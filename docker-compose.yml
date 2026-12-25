@@ -16,10 +16,6 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
-    read_only: true
-    tmpfs:
-      - /var/run/postgresql:rw,noexec,nosuid,size=8m
-      - /tmp:rw,noexec,nosuid,size=16m
     restart: unless-stopped
 
   api:
@@ -109,9 +105,9 @@ services:
       - ALL
     read_only: true
     tmpfs:
-      - /var/cache/nginx:rw,noexec,nosuid,size=32m
-      - /var/run:rw,noexec,nosuid,size=8m
-      - /tmp:rw,noexec,nosuid,size=16m
+      - /var/cache/nginx:rw,noexec,nosuid,size=32m,mode=1777
+      - /var/run:rw,noexec,nosuid,size=8m,mode=1777
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
     restart: unless-stopped
 
 volumes:
