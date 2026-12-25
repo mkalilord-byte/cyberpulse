@@ -131,3 +131,15 @@ docker-compose.yml
 - Unified timeline combines event publication/collection dates and IOC first/last-seen observations. Timestamps are source/observation times and do not establish causal order.
 - The dashboard includes an Intelligence Operations Center for malware profiles, campaign context, vulnerability prioritization, evidence-backed technique paths and a unified timeline.
 - These endpoints are aggregations over the current database; they do not silently invent missing malware, campaign, exploit or incident relationships. For broader malware telemetry, configure and ingest additional vetted feeds in a future source-integration tranche.
+
+
+## Priority Intelligence Expansion
+- Malware sample intelligence can be collected from abuse.ch MalwareBazaar when `MALWAREBAZAAR_AUTH_KEY` is configured. Hashes are ingested as IOC records with family labels, tags, sample references and observation timestamps; sample binaries are never downloaded.
+- Exploit-DB RSS references are ingested as vulnerability intelligence only when a CVE is explicitly present in the entry. A public exploit reference is not treated as proof of exploitation in the wild.
+- The collector runs a sequential cycle on `COLLECTOR_INTERVAL_SECONDS` (default 900 seconds) and records source-level run status. Optional sources without credentials are skipped.
+- `GET /api/intelligence/data-quality` reports data coverage, stale indicators, missing metadata, dangling correlation references and latest collector source status.
+- `GET /api/intelligence/stix/bundle` exports a STIX 2.1 bundle containing supported ATT&CK objects/relationships and observable IOC indicators (IP, domain, URL and recognized file hashes). Events are not exported as incident claims.
+- The Intelligence Operations Center exposes the data-quality panel and a STIX export link.
+- Existing email/Telegram notifications remain opt-in through `ALERTS_ENABLED=true`. Configure SMTP or Telegram credentials in `.env`; notifications are limited to newly ingested vulnerability events.
+- Configure `MALWAREBAZAAR_AUTH_KEY` and `EXPLOITDB_RSS_URL` in `.env`. MalwareBazaar requires an abuse.ch Auth-Key. Do not commit credentials.
+- Scoring, correlations and attack-chain context remain evidence-led heuristics. A feed match or ATT&CK relationship is not attribution and does not prove that a technique occurred in a specific incident.
