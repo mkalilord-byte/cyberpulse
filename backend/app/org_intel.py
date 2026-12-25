@@ -61,8 +61,8 @@ ORGANIZATIONS = [
     {"name":"ING","slug":"ing","aliases":["ING Group","ING Bank"],"sector":"Financial services","hq_country":"Netherlands"},
 ]
 COUNTRIES = [
-    ("Italy","IT",["Italy","Italia","Italian"]),("United States","US",["United States","U.S.","USA","American"]),
-    ("United Kingdom","GB",["United Kingdom","UK","Britain","British"]),("Germany","DE",["Germany","German"]),
+    ("Italy","IT",["Italy","Italia","Italian"]),("United States","US",["United States","U.S.","USA"]),
+    ("United Kingdom","GB",["United Kingdom","UK","Britain"]),("Germany","DE",["Germany","German"]),
     ("France","FR",["France","French"]),("Spain","ES",["Spain","Spanish"]),("Netherlands","NL",["Netherlands","Dutch"]),
     ("Switzerland","CH",["Switzerland","Swiss"]),("Poland","PL",["Poland","Polish"]),("Ukraine","UA",["Ukraine","Ukrainian"]),
     ("Russia","RU",["Russia","Russian"]),("China","CN",["China","Chinese"]),("Japan","JP",["Japan","Japanese"]),
@@ -70,7 +70,7 @@ COUNTRIES = [
     ("Brazil","BR",["Brazil","Brazilian"]),("Israel","IL",["Israel","Israeli"]),("Iran","IR",["Iran","Iranian"]),
     ("Turkey","TR",["Turkey","Türkiye","Turkish"]),("Sweden","SE",["Sweden","Swedish"]),("Norway","NO",["Norway","Norwegian"]),
     ("Finland","FI",["Finland","Finnish"]),("Denmark","DK",["Denmark","Danish"]),("Belgium","BE",["Belgium","Belgian"]),
-    ("Romania","RO",["Romania","Romanian"]),("Czechia","CZ",["Czechia","Czech Republic"]),("South Korea","KR",["South Korea","Korea"]),
+    ("Romania","RO",["Romania","Romanian"]),("Czechia","CZ",["Czechia","Czech Republic"]),("South Korea","KR",["South Korea"]),
     ("Taiwan","TW",["Taiwan"]),("Singapore","SG",["Singapore"]),("Estonia","EE",["Estonia","Estonian"]),
 ]
 def _db():
@@ -85,7 +85,7 @@ def _pattern(value):
 def _events(db, limit=5000):
     return db.scalars(select(Event).order_by(Event.published_at.desc().nullslast(),Event.collected_at.desc()).limit(limit)).all()
 
-AMBIGUOUS_ORG_ALIASES = {"apple","orange","sap","hp","amd","intel","ibm","ing","dell","amazon"}
+AMBIGUOUS_ORG_ALIASES = {"apple","orange","sap","hp","amd","intel","ibm","ing","dell","amazon","leonardo"}
 SECURITY_CONTEXT = re.compile(
     r"\b(cve|vulnerab|security|cyber|breach|compromis|attack|malware|ransomware|exploit|patch|advisory|"
     r"firmware|software|affected|threat|incident|phishing|zero.day|update|ios|macos|windows|linux)\b", re.I
@@ -239,7 +239,7 @@ def organizations(q:str|None=Query(None,max_length=120),country:str|None=None,se
                   limit:int=Query(100,ge=1,le=200),db:Session=Depends(_db)):
     rows=_organization_records(db,_events(db))
     if q: rows=[x for x in rows if q.lower() in (x["name"]+" "+" ".join(x["aliases"])).lower()]
-    if country: rows=[x for x in rows if x["hq_country"].lower()==country.lower()]
+    if country: rows=[x for x in rows if (x["hq_country"] or "").lower()==country.lower()]
     if sector: rows=[x for x in rows if x["sector"].lower()==sector.lower()]
     return [{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(rows,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:limit]]
 
