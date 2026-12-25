@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from .db import Base, engine, SessionLocal
-from .models import Event, CollectorRun, AttackObject, AttackRelationship, IOC
+from .models import Event, CollectorRun, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -193,6 +193,39 @@ def ioc_list(q: str | None = Query(None, max_length=300), ioc_type: str | None =
              "tags": json.loads(x.tags or "[]"), "reporter": x.reporter, "updated_at": x.updated_at}
             for x in rows]
 
+@app.get("/api/correlations/summary")
+def correlation_summary(db: Session = Depends(get_db)):
+    total = db.scalar(select(func.count(IntelligenceCorrelation.id))) or 0
+    by_type = db.query(IntelligenceCorrelation.correlation_type, func.count(IntelligenceCorrelation.id)).group_by(IntelligenceCorrelation.correlation_type).all()
+    return {"total": total, "by_type": {k: v for k, v in by_type}}
+
+
+@app.get("/api/correlations")
+def correlations(q: str | None = Query(None, max_length=300),
+                 correlation_type: str | None = None,
+                 limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                 db: Session = Depends(get_db)):
+    stmt = select(IntelligenceCorrelation)
+    if correlation_type:
+        stmt = stmt.where(IntelligenceCorrelation.correlation_type == correlation_type)
+    rows = db.scalars(stmt.order_by(IntelligenceCorrelation.confidence.desc(),
+        IntelligenceCorrelation.created_at.desc()).limit(limit).offset(offset)).all()
+    output = []
+    for row in rows:
+        ioc = db.get(IOC, row.ioc_id) if row.ioc_id else None
+        event = db.get(Event, row.event_id) if row.event_id else None
+        attack = db.get(AttackObject, row.attack_object_id) if row.attack_object_id else None
+        item = {"id": row.id, "type": row.correlation_type, "confidence": row.confidence,
+                "evidence": row.evidence, "ioc": ioc.ioc_value if ioc else None,
+                "ioc_type": ioc.ioc_type if ioc else None, "malware": ioc.malware if ioc else None,
+                "event_title": event.title if event else None, "event_url": event.url if event else None,
+                "event_source": event.source_name if event else None,
+                "attack_name": attack.name if attack else None, "attack_id": attack.external_id if attack else None,
+                "attack_type": attack.object_type if attack else None, "attack_url": attack.url if attack else None}
+        if q and not any(q.lower() in str(item.get(k) or "").lower() for k in ("ioc","malware","event_title","attack_name","attack_id","evidence")):
+            continue
+        output.append(item)
+    return output
 
 
 def attack_object_payload(obj):
