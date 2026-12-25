@@ -125,6 +125,9 @@ def store(session, **data):
 def notify(event):
     if os.getenv("ALERTS_ENABLED","false").lower()!="true" or event.category!="vulnerability": return
     if event.published_at and (datetime.now(timezone.utc)-event.published_at).total_seconds()>172800: return
+    is_kev="cisa kev" in (event.source_name or "").lower()
+    min_cvss=float(os.getenv("ALERT_MIN_CVSS","9.0")); min_epss=float(os.getenv("ALERT_MIN_EPSS","0.50"))
+    if not is_kev and not ((event.cvss_score is not None and float(event.cvss_score)>=min_cvss) or (event.epss_score is not None and float(event.epss_score)>=min_epss)): return
     message=f"CyberPulse | {event.category.upper()}\n{event.title}\n{event.url}"
     token=os.getenv("TELEGRAM_BOT_TOKEN"); chat=os.getenv("TELEGRAM_CHAT_ID")
     if token and chat:
