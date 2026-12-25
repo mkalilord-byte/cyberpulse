@@ -64,6 +64,12 @@ class IOC(Base):
     reference:Mapped[str|None]=mapped_column(String(2048),nullable=True)
     tags:Mapped[str]=mapped_column(Text,default="[]")
     reporter:Mapped[str|None]=mapped_column(String(160),nullable=True)
+    reputation_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    confidence_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    freshness_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    source_count:Mapped[int]=mapped_column(Integer,default=1)
+    scoring_evidence:Mapped[str]=mapped_column(Text,default="{}")
+    scoring_updated_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class IntelligenceCorrelation(Base):
@@ -286,6 +292,37 @@ def collect_urlhaus():
         session.commit()
     logging.info("URLhaus IOC records processed: %d",count)
 
+
+def update_ioc_reputation():
+    """Transparent heuristic using feed confidence, source corroboration and recency."""
+    now=datetime.now(timezone.utc)
+    source_quality={"ThreatFox":88.0,"URLhaus":82.0}
+    with Session() as session:
+        rows=session.query(IOC).all()
+        for row in rows:
+            sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
+            source_count=max(1,len(sources))
+            feed_confidence=max(0.0,min(100.0,float(row.confidence) if row.confidence is not None else 50.0))
+            reliability=sum(source_quality.get(x,60.0) for x in sources)/source_count
+            seen=row.last_seen or row.first_seen or row.updated_at or now
+            if seen.tzinfo is None: seen=seen.replace(tzinfo=timezone.utc)
+            age_days=max(0.0,(now-seen).total_seconds()/86400.0)
+            freshness=100.0*pow(0.5,age_days/30.0)
+            corroboration=min(100.0,55.0+20.0*(source_count-1))
+            reputation=0.45*feed_confidence+0.25*reliability+0.20*freshness+0.10*corroboration
+            row.reputation_score=round(max(0.0,min(100.0,reputation)),1)
+            row.confidence_score=round(0.70*feed_confidence+0.30*reliability,1)
+            row.freshness_score=round(freshness,1)
+            row.source_count=source_count
+            row.scoring_evidence=json.dumps({"feed_confidence":round(feed_confidence,1),
+                "source_reliability":round(reliability,1),"freshness":round(freshness,1),
+                "corroboration":round(corroboration,1),"age_days":round(age_days,1),
+                "source_count":source_count,"formula":"45% feed confidence + 25% source reliability + 20% freshness + 10% corroboration"})
+            row.scoring_updated_at=now
+        session.commit()
+    logging.info("IOC reputation scoring updated for %d indicators",len(rows))
+
+
 def collect_rss():
     feeds=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
     for url in feeds:
@@ -299,7 +336,7 @@ def collect_rss():
 
 
 ATTACK_STIX_URL=os.getenv("MITRE_ATTACK_STIX_URL","https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json")
-ATTACK_TYPES={"attack-pattern","x-mitre-tactic","intrusion-set","malware","tool","course-of-action","x-mitre-matrix"}
+ATTACK_TYPES={"attack-pattern","x-mitre-tactic","intrusion-set","campaign","malware","tool","course-of-action","x-mitre-matrix"}
 
 def stix_datetime(value):
     if not value:return None
@@ -424,5 +461,6 @@ while True:
     record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
     record_run("ThreatFox",collect_threatfox,IOC)
     record_run("URLhaus",collect_urlhaus,IOC)
+    record_run("IOC reputation scoring",update_ioc_reputation,IOC)
     record_run("Intelligence correlation",correlate_intelligence,IntelligenceCorrelation)
     time.sleep(max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900"))))
