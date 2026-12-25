@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import CampaignAlertCenter from './CampaignAlertCenter';
 
 type Malware={stix_id:string;id:string|null;name:string;type:string;aliases:string[];description:string;url:string|null;ioc_count:number;iocs:{id:number;value:string;type:string;source:string;reputation_score:number|null;last_seen:string|null;reference:string|null}[];actors:{name:string;external_id:string|null;relationship:string;url:string|null}[];correlation_count:number};
 type Campaign={stix_id:string;id:string|null;name:string;description:string;url:string|null;modified_at:string|null;related_intelligence:{type:string;name:string;external_id:string|null;url:string|null;relationship:string}[];events:{id:number;title:string;url:string;source:string;published_at:string|null}[];event_count:number;correlation_count:number;actor_count:number};
@@ -111,6 +112,7 @@ export default function IntelligenceWorkbench(){
   <div className="toolbar"><div><h3>Intelligence Operations Center</h3><p>Malware profiles, campaign context, vulnerability prioritization, attack-chain evidence and unified timeline.</p></div><div className="intelActions"><a href={`${API}/stix/bundle?limit=5000`} target="_blank" rel="noreferrer">Export STIX 2.1 ↗</a><span className="correlationTotal">INTELLIGENCE CORE</span></div></div>
   <div className="intelStats">{[['MALWARE / TOOLS',summary.malware_families],['CAMPAIGNS',summary.campaigns],['VULNERABILITY EVENTS',summary.vulnerability_events],['UNIQUE CVEs',summary.unique_cves],['MALWARE SAMPLES',summary.malware_samples],['EXPLOIT REFERENCES',summary.exploit_references],['CISA KEV',summary.kev_entries],['IOCs',summary.ioc_count],['CORRELATIONS',summary.correlations]].map(([k,v])=><div key={String(k)}><b>{Number(v||0).toLocaleString()}</b><span>{k}</span></div>)}</div>
   <input className="intelSearch" aria-label="Search intelligence core" placeholder="Search malware, aliases, campaigns, CVEs, events or IOC…" value={query} onChange={e=>setQuery(e.target.value)}/>
+  <CampaignAlertCenter />
   <section className="fusionCenter">
    <div className="toolbar"><div><h3>Threat Intelligence Fusion Center</h3><p>Cross-source threat clusters, transparent risk assessments and evidence provenance.</p></div><span className="correlationTotal">FUSION ENGINE</span></div>
    {fusionError&&<p className="analystError">{fusionError}</p>}
