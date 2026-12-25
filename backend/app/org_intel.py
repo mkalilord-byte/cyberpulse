@@ -230,8 +230,8 @@ def overview(db:Session=Depends(_db)):
     orgs=_organization_records(db,events); countries=_country_records(events)
     return {"events_analyzed":len(events),"organizations_detected":len(orgs),"countries_detected":len(countries),
         "organization_mentions":sum(x["event_count"] for x in orgs),"country_mentions":sum(x["mention_count"] for x in countries),
-        "top_organizations":sorted(orgs,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:10],
-        "top_countries":sorted(countries,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:10],
+        "top_organizations":[{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(orgs,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:10]],
+        "top_countries":[{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(countries,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:10]],
         "methodology":"Deterministic company aliases and country-name mentions in public event title, summary and source. These are contextual mentions, not confirmed victims, attack origins or geopolitical attribution."}
 
 @router.get("/organizations")
@@ -241,7 +241,7 @@ def organizations(q:str|None=Query(None,max_length=120),country:str|None=None,se
     if q: rows=[x for x in rows if q.lower() in (x["name"]+" "+" ".join(x["aliases"])).lower()]
     if country: rows=[x for x in rows if x["hq_country"].lower()==country.lower()]
     if sector: rows=[x for x in rows if x["sector"].lower()==sector.lower()]
-    return sorted(rows,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:limit]
+    return [{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(rows,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:limit]]
 
 @router.get("/organizations/{slug}")
 def organization_profile(slug:str,db:Session=Depends(_db)):
@@ -264,7 +264,7 @@ def organization_profile(slug:str,db:Session=Depends(_db)):
 def countries(q:str|None=Query(None,max_length=120),limit:int=Query(100,ge=1,le=200),db:Session=Depends(_db)):
     rows=_country_records(_events(db))
     if q: rows=[x for x in rows if q.lower() in x["name"].lower() or q.lower()==x["code"].lower()]
-    return sorted(rows,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:limit]
+    return [{k:v for k,v in x.items() if k!="event_ids"} for x in sorted(rows,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:limit]]
 
 @router.get("/countries/{code}")
 def country_profile(code:str,db:Session=Depends(_db)):
