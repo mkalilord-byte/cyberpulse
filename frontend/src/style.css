@@ -82,3 +82,18 @@
 .evidenceSummary details{margin-top:8px;color:#8da3b9;font-size:10px}
 .evidenceSummary summary{cursor:pointer}
 .evidenceSummary pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;padding:9px;background:#08111c;border-radius:5px;color:#9eb6ca;font:9px/1.5 'DM Mono',monospace}
+
+.graphPanel{margin-top:48px;padding-top:8px}.graphPanel .toolbar{margin-top:0}
+.graphControls{display:grid;grid-template-columns:minmax(220px,2fr) minmax(160px,1fr) auto;gap:9px;margin-bottom:12px}
+.graphControls input,.graphControls select,.graphControls button{min-width:0;background:#101d2d;border:1px solid #263a50;color:#dce7f3;border-radius:7px;padding:10px 12px;font:12px Manrope,sans-serif}
+.graphControls button{cursor:pointer;color:#53d0ca}
+.graphLayout{display:grid;grid-template-columns:minmax(0,2fr) minmax(230px,1fr);gap:12px;align-items:start}
+.graphCanvas{min-width:0;overflow:auto;background:#091421;border:1px solid #1b2b40;border-radius:9px;padding:10px}
+.graphLegend{display:flex;flex-wrap:wrap;gap:12px;color:#91a5ba;font:9px 'DM Mono',monospace;padding:4px 5px 12px}
+.graphLegend span:before{content:' ';display:inline-block;width:7px;height:7px;border-radius:50%;background:#55d1cb;margin-right:5px}
+.graphCanvas svg{width:100%;min-width:620px;height:auto;display:block}
+.graphEdge{cursor:pointer}.graphEdge line{stroke:#49647c;stroke-width:1.6}.graphEdge text{fill:#8ba3b9;font:8px 'DM Mono',monospace;text-anchor:middle}
+.graphNode{cursor:pointer}.graphNode rect{fill:#14283a;stroke:#3d6478;stroke-width:1.4}.graphNode text{fill:#70d5ce;font:8px 'DM Mono',monospace;text-anchor:middle}.graphNode .graphNodeLabel{fill:#e2ebf5;font:9px Manrope,sans-serif}.graphNode-ioc rect{stroke:#42c7b9}.graphNode-intrusion-set rect{stroke:#d9a441}.graphNode-campaign rect{stroke:#a78bfa}.graphNode-event rect{stroke:#6ca9e8}.graphNode.isSelected rect{stroke:#fff;stroke-width:3}
+.graphInspector{background:#0d1726;border:1px solid #1b2b40;border-radius:9px;padding:14px;min-width:0}.graphInspector h4{margin:0 0 12px;font-size:12px}.graphInspector>b{display:block;color:#e8eef8;font-size:13px;overflow-wrap:anywhere}.graphInspector small{display:block;color:#55d1cb;font:9px 'DM Mono',monospace;margin-top:6px}.graphInspector p{font-size:11px;line-height:1.5;color:#9aabc0}.graphInspector a{display:block;color:#55d1cb;font:10px 'DM Mono',monospace;margin-top:9px;text-decoration:none}.graphInspector pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:230px;overflow:auto;padding:9px;background:#08111c;border-radius:5px;color:#9eb6ca;font:9px/1.5 'DM Mono',monospace}.graphHint{margin-top:12px}.graphNodeList{display:grid;gap:5px;margin-top:15px;max-height:240px;overflow:auto}.graphNodeList>b{font:9px 'DM Mono',monospace;color:#8296ac}.graphNodeList button{background:#101d2d;border:1px solid #263a50;color:#aebfd0;text-align:left;border-radius:5px;padding:6px 8px;font-size:10px;cursor:pointer;overflow-wrap:anywhere}
+@media(max-width:850px){.graphLayout{grid-template-columns:1fr}.graphControls{grid-template-columns:1fr 1fr}.graphControls input{grid-column:1/-1}}
+@media(max-width:520px){.graphControls{grid-template-columns:1fr}.graphControls input{grid-column:auto}}
