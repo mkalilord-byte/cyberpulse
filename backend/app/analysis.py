@@ -315,7 +315,7 @@ def analysis_hypotheses(limit: int = Query(40, ge=1, le=100),
 
 @router.get("/entity/{kind}/{entity_id}")
 def analysis_entity(kind: str, entity_id: int, db: Session = Depends(_db)):
-    nodes, edges, adjacency, coverage = _build_graph(db)
+    nodes, edges, adjacency, coverage = _cached_graph(db)
     key = f"{'attack' if kind in {'actor','campaign','malware','tool','technique','attack_object'} else kind}:{entity_id}"
     node = nodes.get(key)
     if not node:
