@@ -3,7 +3,7 @@ import json
 import re
 import hashlib
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
@@ -318,10 +318,24 @@ def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
     items = []
 
     for cluster in clusters:
-        members = [node for node in cluster.get("nodes", [])]
-        # Clusters expose at most 40 display nodes; use the complete bounded node set
-        # from the graph for signal calculations.
-        member_ids = {node["id"] for node in members}
+        # Reconstruct the full connected component; cluster cards intentionally expose
+        # only a bounded sample of nodes for display.
+        graph = defaultdict(set)
+        for edge in edges:
+            graph[edge["source"]].add(edge["target"])
+            graph[edge["target"]].add(edge["source"])
+        seeds = [node["id"] for node in cluster.get("nodes", [])]
+        if not seeds:
+            continue
+        member_ids = set()
+        stack = [seeds[0]]
+        while stack:
+            current = stack.pop()
+            if current in member_ids or current not in nodes:
+                continue
+            member_ids.add(current)
+            stack.extend(graph[current] - member_ids)
+        members = [nodes[key] for key in member_ids]
         if len(member_ids) < 3:
             continue
         member_edges = [edge for edge in edges
@@ -386,7 +400,7 @@ def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
                 dated.append((stamp, node))
             except (TypeError, ValueError):
                 continue
-        window_start = now - __import__("datetime").timedelta(days=window_days)
+        window_start = now - timedelta(days=window_days)
         recent = [(stamp, node) for stamp, node in dated if stamp >= window_start]
         if len(recent) >= 3:
             recent_stamps = sorted(stamp for stamp, _ in recent)
@@ -421,7 +435,7 @@ def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
         confidence_level = "high" if confidence >= 65 else "medium" if confidence >= 40 else "low"
         risk_values = [node["score"] for node in members if node.get("score") is not None]
         risk_score = round(sum(risk_values) / len(risk_values), 1) if risk_values else None
-        chronological = sorted((stamp, node) for stamp, node in dated)
+        chronological = sorted(dated, key=lambda item: item[0])
         first_seen = chronological[0][0].isoformat() if chronological else None
         last_seen = chronological[-1][0].isoformat() if chronological else None
         span = round((chronological[-1][0] - chronological[0][0]).total_seconds() / 3600, 1) if len(chronological) > 1 else 0
