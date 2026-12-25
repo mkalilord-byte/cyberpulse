@@ -956,6 +956,24 @@ def collect_taxii():
     logging.info("TAXII 2.1 imported %d STIX objects and %d relationships from %d collections",total_objects,total_relationships,len(collections))
     return True
 
+def capture_strategic_risk_snapshot():
+    """Persist one executive risk snapshot after the intelligence refresh cycle."""
+    base=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
+    response=requests.get(base+"/api/strategic-risk/overview",timeout=90)
+    response.raise_for_status()
+    payload=response.json()
+    generated=payload.get("generated_at") or datetime.now(timezone.utc).isoformat()
+    with engine.begin() as conn:
+        conn.execute(text("""INSERT INTO strategic_risk_snapshots (generated_at,payload)
+            VALUES (:generated_at,CAST(:payload AS JSONB))"""),
+            {"generated_at":generated,"payload":json.dumps(payload,separators=(",",":"),default=str)})
+        conn.execute(text("""DELETE FROM strategic_risk_snapshots WHERE id NOT IN
+            (SELECT id FROM strategic_risk_snapshots ORDER BY generated_at DESC LIMIT 1000)"""))
+    logging.info("Strategic risk snapshot persisted: global score=%s, organizations=%d, countries=%d",
+        payload.get("global",{}).get("score"),len(payload.get("organizations",[])),len(payload.get("countries",[])))
+    return True
+
+
 def run_cycle():
     """Run collectors in dependency order and persist a cycle-level health summary."""
     started_at=datetime.now(timezone.utc)
@@ -977,6 +995,7 @@ def run_cycle():
         ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery),
         ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent),
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
+        ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event),
     ]
     outcomes=[]
     try:
