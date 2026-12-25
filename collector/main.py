@@ -603,6 +603,83 @@ def correlate_intelligence():
 
 
 
+def collect_taxii():
+    discovery=os.getenv("TAXII_DISCOVERY_URL","").strip()
+    if not discovery:return False
+    if not discovery.lower().startswith("https://") and os.getenv("TAXII_ALLOW_HTTP","false").lower()!="true":
+        raise RuntimeError("TAXII requires HTTPS; set TAXII_ALLOW_HTTP=true only for a trusted test network")
+    headers={"Accept":"application/taxii+json;version=2.1","User-Agent":"CyberPulse-TAXII-Client/1.0"}
+    token=os.getenv("TAXII_TOKEN","").strip()
+    username=os.getenv("TAXII_USERNAME","").strip(); password=os.getenv("TAXII_PASSWORD","")
+    auth=(username,password) if username else None
+    if token:headers["Authorization"]="Bearer "+token
+    timeout=int(os.getenv("TAXII_TIMEOUT_SECONDS","45"))
+    def get_json(url,params=None):
+        response=requests.get(url,headers=headers,auth=auth,params=params,timeout=timeout)
+        response.raise_for_status()
+        return response.json(),response
+    discovery_data,_=get_json(discovery)
+    roots=discovery_data.get("api_roots",[])
+    configured_root=os.getenv("TAXII_API_ROOT","").strip()
+    if configured_root:api_root=urljoin(discovery,configured_root.rstrip("/")+"/")
+    elif roots:api_root=urljoin(discovery,roots[0].rstrip("/")+"/")
+    else:raise RuntimeError("TAXII discovery did not advertise an API Root; set TAXII_API_ROOT")
+    collections_data,_=get_json(urljoin(api_root,"collections/"))
+    collections=collections_data.get("collections",[])
+    selected={x.strip() for x in os.getenv("TAXII_COLLECTION_IDS","").split(",") if x.strip()}
+    if selected:collections=[x for x in collections if x.get("id") in selected]
+    if not collections:raise RuntimeError("No readable TAXII collections matched TAXII_COLLECTION_IDS")
+    allowed={"attack-pattern","campaign","course-of-action","grouping","identity","indicator","infrastructure","intrusion-set","location","malware","marking-definition","note","observed-data","report","threat-actor","tool","vulnerability","relationship","sighting","x-mitre-tactic","x-mitre-matrix","x-mitre-data-component","x-mitre-data-source"}
+    total_objects=0; total_relationships=0; max_pages=max(1,min(100,int(os.getenv("TAXII_MAX_PAGES","20"))))
+    for collection in collections:
+        cid=collection.get("id")
+        if not cid:continue
+        if collection.get("can_read") is False:continue
+        base=urljoin(api_root,"collections/"+cid+"/objects/")
+        next_token=None; seen_tokens=set(); pages=0; imported=[]
+        while pages<max_pages:
+            params={"limit":min(500,int(os.getenv("TAXII_PAGE_LIMIT","500")))}
+            if next_token:params["next"]=next_token
+            envelope,_=get_json(base,params)
+            objects=envelope.get("objects",[])
+            imported.extend(x for x in objects if isinstance(x,dict) and x.get("type") in allowed)
+            pages+=1
+            if not envelope.get("more"):break
+            candidate=envelope.get("next")
+            if not candidate or candidate in seen_tokens:break
+            seen_tokens.add(candidate);next_token=candidate
+        if pages>=max_pages and envelope.get("more"):logging.warning("TAXII collection %s reached page cap %d",cid,max_pages)
+        with Session() as session:
+            for obj in imported:
+                stix_id=obj.get("id"); kind=obj.get("type")
+                if not stix_id or not kind:continue
+                if kind=="relationship":
+                    if not obj.get("source_ref") or not obj.get("target_ref"):continue
+                    values={"stix_id":stix_id,"source_ref":obj["source_ref"],"target_ref":obj["target_ref"],"relationship_type":obj.get("relationship_type","related-to"),"description":(obj.get("description") or "")[:10000],"revoked":bool(obj.get("revoked",False)),"modified_at":stix_datetime(obj.get("modified"))}
+                    row=session.query(AttackRelationship).filter_by(stix_id=stix_id).first()
+                    if row:
+                        for key,value in values.items():setattr(row,key,value)
+                    else:session.add(AttackRelationship(**values))
+                    total_relationships+=1;continue
+                if kind in {"indicator","observed-data"}:
+                    pattern=obj.get("pattern","")
+                    values=re.findall(r"(?:ipv4-addr|ipv6-addr|domain-name|url):value\s*=\s*'([^']+)'",pattern,re.I)
+                    if not values:continue
+                    for value in values:
+                        upsert_ioc(session,value,"TAXII:"+str(cid),kind,obj.get("name") or "TAXII indicator",obj.get("name"),obj.get("confidence"),parse_ioc_datetime(obj.get("valid_from")),parse_ioc_datetime(obj.get("modified")),None,[],"TAXII")
+                    continue
+                external_id,ref_url=mitre_external_ref(obj)
+                phases=[x.get("phase_name") for x in obj.get("kill_chain_phases",[]) if x.get("phase_name")]
+                values={"stix_id":stix_id,"object_type":kind,"external_id":external_id,"name":(obj.get("name") or kind)[:500],"description":(obj.get("description") or "")[:50000],"aliases":json.dumps(obj.get("aliases",[]) or []),"url":ref_url,"kill_chain_phases":json.dumps(phases),"platforms":json.dumps(obj.get("x_mitre_platforms",[]) or []),"revoked":bool(obj.get("revoked",False)),"deprecated":bool(obj.get("x_mitre_deprecated",False)),"modified_at":stix_datetime(obj.get("modified")),"source_version":("taxii-"+str(cid))[:32]}
+                row=session.query(AttackObject).filter_by(stix_id=stix_id).first()
+                if row:
+                    for key,value in values.items():setattr(row,key,value)
+                else:session.add(AttackObject(**values))
+                total_objects+=1
+            session.commit()
+    logging.info("TAXII 2.1 imported %d STIX objects and %d relationships from %d collections",total_objects,total_relationships,len(collections))
+    return True
+
 def run_cycle():
     """Run collectors in dependency order; each source has isolated health telemetry."""
     record_run("CISA Known Exploited Vulnerabilities",collect_kev)
@@ -610,6 +687,7 @@ def run_cycle():
     record_run("NVD and FIRST EPSS enrichment",enrich_kev)
     record_run("RSS threat news",collect_rss)
     record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
+    record_run("TAXII 2.1",collect_taxii,AttackObject)
     record_run("ThreatFox",collect_threatfox,IOC)
     record_run("URLhaus",collect_urlhaus,IOC)
     record_run("MalwareBazaar",collect_malwarebazaar,IOC)
