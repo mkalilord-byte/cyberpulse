@@ -6,6 +6,8 @@ type Vulnerability={id:number;title:string;summary:string;url:string;source:stri
 type Chain={event_id:number;event:string;url:string;source:string;published_at:string|null;cves:string[];techniques:{id:string|null;name:string;url:string|null;tactics:string[];evidence:string;matched_cves:string[];confidence:string}[];linked_intelligence?:{type:string;name:string;external_id:string|null;url:string|null;relationship:string;confidence:number;evidence:string}[];iocs?:{id:number;value:string;type:string;malware:string|null;source:string;reputation_score:number|null;reference:string|null}[];sequence_semantics:string};
 type Timeline={kind:string;id:string;title:string;description:string;timestamp:string|null;source:string;url:string|null;cves:string[]};
 type Quality={generated_at:string;counts:Record<string,number>;checks:Record<string,number>;sources:Record<string,{status:string;started_at:string|null;finished_at:string|null;error:string}>;notes:string[]};
+type CaseEvidence={id:string;kind:string;label:string;reference:string;addedAt:string};
+type InvestigationCase={id:string;title:string;status:'open'|'closed';createdAt:string;updatedAt:string;notes:string;evidence:CaseEvidence[]};
 const API='/api/intelligence';
 const date=(v:string|null)=>v?new Date(v).toLocaleString():'Date not supplied';
 const clean=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim();
@@ -18,6 +20,19 @@ export default function IntelligenceWorkbench(){
  const [timeline,setTimeline]=useState<Timeline[]>([]);
  const [summary,setSummary]=useState<Record<string,number>>({});
  const [quality,setQuality]=useState<Quality|null>(null);
+ const [cases,setCases]=useState<InvestigationCase[]>(()=>{try{return JSON.parse(localStorage.getItem('cyberpulse.casebook.v1')||'[]')}catch{return[]}});
+ const [activeCase,setActiveCase]=useState('');
+ const [newCaseTitle,setNewCaseTitle]=useState('');
+ const [evidenceKind,setEvidenceKind]=useState('IOC / CVE / ATT&CK');
+ const [evidenceLabel,setEvidenceLabel]=useState('');
+ const [evidenceReference,setEvidenceReference]=useState('');
+ useEffect(()=>{try{localStorage.setItem('cyberpulse.casebook.v1',JSON.stringify(cases))}catch{setError('Browser storage is unavailable or full; export your casebook before leaving this page.')}},[cases]);
+ const selectedCase=cases.find(x=>x.id===activeCase)||null;
+ const createCase=()=>{const title=newCaseTitle.trim();if(!title)return;const now=new Date().toISOString();const item:InvestigationCase={id:crypto.randomUUID(),title,status:'open',createdAt:now,updatedAt:now,notes:'',evidence:[]};setCases(prev=>[item,...prev]);setActiveCase(item.id);setNewCaseTitle('')};
+ const updateCase=(patch:Partial<InvestigationCase>)=>{if(!activeCase)return;setCases(prev=>prev.map(x=>x.id===activeCase?{...x,...patch,updatedAt:new Date().toISOString()}:x))};
+ const addEvidence=()=>{if(!selectedCase||!evidenceLabel.trim())return;const item:CaseEvidence={id:crypto.randomUUID(),kind:evidenceKind,label:evidenceLabel.trim(),reference:evidenceReference.trim(),addedAt:new Date().toISOString()};updateCase({evidence:[...selectedCase.evidence,item]});setEvidenceLabel('');setEvidenceReference('')};
+ const exportCasebook=()=>{const blob=new Blob([JSON.stringify({format:'CyberPulse Casebook',version:1,exportedAt:new Date().toISOString(),cases},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='cyberpulse-casebook.json';a.click();URL.revokeObjectURL(url)};
+ const deleteCase=()=>{if(!activeCase)return;setCases(prev=>prev.filter(x=>x.id!==activeCase));setActiveCase('')};
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let active=true;const timer=setTimeout(async()=>{
   setLoading(true);
@@ -35,6 +50,18 @@ export default function IntelligenceWorkbench(){
   <div className="toolbar"><div><h3>Intelligence Operations Center</h3><p>Malware profiles, campaign context, vulnerability prioritization, attack-chain evidence and unified timeline.</p></div><div className="intelActions"><a href={`${API}/stix/bundle?limit=5000`} target="_blank" rel="noreferrer">Export STIX 2.1 ↗</a><span className="correlationTotal">INTELLIGENCE CORE</span></div></div>
   <div className="intelStats">{[['MALWARE / TOOLS',summary.malware_families],['CAMPAIGNS',summary.campaigns],['VULNERABILITY EVENTS',summary.vulnerability_events],['UNIQUE CVEs',summary.unique_cves],['MALWARE SAMPLES',summary.malware_samples],['EXPLOIT REFERENCES',summary.exploit_references],['CISA KEV',summary.kev_entries],['IOCs',summary.ioc_count],['CORRELATIONS',summary.correlations]].map(([k,v])=><div key={String(k)}><b>{Number(v||0).toLocaleString()}</b><span>{k}</span></div>)}</div>
   <input className="intelSearch" aria-label="Search intelligence core" placeholder="Search malware, aliases, campaigns, CVEs, events or IOC…" value={query} onChange={e=>setQuery(e.target.value)}/>
+  <div className="casebook">
+   <div className="casebookHead"><div><h4>Investigation Casebook</h4><p>Local-only case notes and evidence register · stored in this browser</p></div><button onClick={exportCasebook} disabled={!cases.length}>Export JSON</button></div>
+   <div className="casebookCreate"><input aria-label="New case title" placeholder="New investigation title…" value={newCaseTitle} onChange={e=>setNewCaseTitle(e.target.value)} onKeyDown={e=>e.key==='Enter'&&createCase()}/><button onClick={createCase} disabled={!newCaseTitle.trim()}>Create case</button></div>
+   {cases.length>0&&<div className="casebookSelect"><select aria-label="Select investigation" value={activeCase} onChange={e=>setActiveCase(e.target.value)}><option value="">Select an investigation…</option>{cases.map(x=><option key={x.id} value={x.id}>{x.title} · {x.status}</option>)}</select></div>}
+   {selectedCase&&<div className="casebookBody">
+    <div className="casebookCaseHead"><b>{selectedCase.title}</b><div><button onClick={()=>updateCase({status:selectedCase.status==='open'?'closed':'open'})}>{selectedCase.status==='open'?'Close case':'Reopen case'}</button><button className="casebookDanger" onClick={deleteCase}>Delete</button></div></div>
+    <label>Investigation notes<textarea value={selectedCase.notes} onChange={e=>updateCase({notes:e.target.value})} placeholder="Hypotheses, findings, decisions and next steps…"/></label>
+    <div className="casebookEvidence"><b>Evidence register ({selectedCase.evidence.length})</b>{selectedCase.evidence.map(x=><article key={x.id}><span>{x.kind}</span><b>{x.label}</b>{x.reference&&<a href={x.reference} target="_blank" rel="noreferrer">{x.reference}</a>}<button onClick={()=>updateCase({evidence:selectedCase.evidence.filter(y=>y.id!==x.id)})}>Remove</button></article>)}</div>
+    <div className="casebookAdd"><select value={evidenceKind} onChange={e=>setEvidenceKind(e.target.value)}><option>IOC / CVE / ATT&CK</option><option>Event / Article</option><option>Malware / Campaign</option><option>Other evidence</option></select><input placeholder="Evidence label or identifier" value={evidenceLabel} onChange={e=>setEvidenceLabel(e.target.value)}/><input placeholder="Reference URL (optional)" value={evidenceReference} onChange={e=>setEvidenceReference(e.target.value)}/><button onClick={addEvidence} disabled={!evidenceLabel.trim()}>Add evidence</button></div>
+    <small>Created {date(selectedCase.createdAt)} · Updated {date(selectedCase.updatedAt)}. Stored only in this browser; export regularly and avoid sensitive personal data.</small>
+   </div>}
+  </div>
   {error&&<div className="error">{error}</div>}
   {loading?<div className="empty">Loading intelligence workspace…</div>:<>
    {quality&&<div className="intelBlock intelWide"><div className="intelHeading"><h4>Data quality & source health</h4><span>{Object.keys(quality.sources).length} collector sources</span></div><div className="intelPills">{Object.entries(quality.checks).map(([k,v])=><span key={k}>{k.replaceAll("_"," ")}: <b>{Number(v).toLocaleString()}</b></span>)}</div><div className="intelPills">{Object.entries(quality.sources).map(([name,s])=><span key={name}>{name}: <b>{s.status}</b>{s.error?(" · "+s.error.slice(0,100)):""}</span>)}</div><p className="attackFoot">{quality.notes.join(" ")}</p></div>}
