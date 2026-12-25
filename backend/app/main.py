@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from .db import Base, engine, SessionLocal
-from .models import Event, CollectorRun, AttackObject, AttackRelationship
+from .models import Event, CollectorRun, AttackObject, AttackRelationship, IOC
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -160,6 +160,38 @@ def events(
             "risk": risk_assessment(e),
         })
     return output
+
+
+@app.get("/api/iocs/summary")
+def ioc_summary(db: Session = Depends(get_db)):
+    total = db.scalar(select(func.count(IOC.id))) or 0
+    by_type = db.query(IOC.ioc_type, func.count(IOC.id)).group_by(IOC.ioc_type).all()
+    by_source = db.query(IOC.source_name, func.count(IOC.id)).group_by(IOC.source_name).all()
+    latest = db.scalar(select(func.max(IOC.updated_at)))
+    return {"total": total, "by_type": {k: v for k, v in by_type},
+            "by_source": {k: v for k, v in by_source}, "last_updated": latest}
+
+
+@app.get("/api/iocs")
+def ioc_list(q: str | None = Query(None, max_length=300), ioc_type: str | None = None,
+             source: str | None = None, malware: str | None = None,
+             limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+             db: Session = Depends(get_db)):
+    stmt = select(IOC)
+    if ioc_type and ioc_type != "all": stmt = stmt.where(IOC.ioc_type == ioc_type)
+    if source: stmt = stmt.where(IOC.source_name == source)
+    if malware: stmt = stmt.where(IOC.malware.ilike(f"%{malware}%"))
+    if q:
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(or_(IOC.ioc_value.ilike(pattern), IOC.malware.ilike(pattern),
+                              IOC.threat_type.ilike(pattern), IOC.tags.ilike(pattern)))
+    rows = db.scalars(stmt.order_by(IOC.last_seen.desc().nullslast(), IOC.first_seen.desc().nullslast())
+                      .limit(limit).offset(offset)).all()
+    return [{"id": x.id, "ioc": x.ioc_value, "type": x.ioc_type, "source": x.source_name,
+             "threat_type": x.threat_type, "malware": x.malware, "confidence": x.confidence,
+             "first_seen": x.first_seen, "last_seen": x.last_seen, "reference": x.reference,
+             "tags": json.loads(x.tags or "[]"), "reporter": x.reporter, "updated_at": x.updated_at}
+            for x in rows]
 
 
 
