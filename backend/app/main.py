@@ -232,6 +232,25 @@ def collector_runtime_health(db: Session = Depends(get_db)):
         "attack_objects": db.scalar(select(func.count(AttackObject.id))) or 0,
         "collector_runs": db.scalar(select(func.count(CollectorRun.id))) or 0,
     }
+    vulnerability_total = db.scalar(select(func.count(Event.id)).where(Event.category == "vulnerability")) or 0
+    vulnerability_cvss = db.scalar(select(func.count(Event.id)).where(Event.category == "vulnerability", Event.cvss_score.is_not(None))) or 0
+    vulnerability_epss = db.scalar(select(func.count(Event.id)).where(Event.category == "vulnerability", Event.epss_score.is_not(None))) or 0
+    event_missing_published = db.scalar(select(func.count(Event.id)).where(Event.published_at.is_(None))) or 0
+    ioc_scored = db.scalar(select(func.count(IOC.id)).where(IOC.reputation_score.is_not(None))) or 0
+    ioc_fresh = db.scalar(select(func.count(IOC.id)).where(func.coalesce(IOC.last_seen, IOC.first_seen, IOC.updated_at) >= now - timedelta(days=30))) or 0
+    quality = {
+        "events_missing_published_at": event_missing_published,
+        "events_published_at_coverage": round(100 * (inventory["events"] - event_missing_published) / inventory["events"], 1) if inventory["events"] else None,
+        "vulnerabilities_total": vulnerability_total,
+        "vulnerabilities_with_cvss": vulnerability_cvss,
+        "vulnerabilities_cvss_coverage": round(100 * vulnerability_cvss / vulnerability_total, 1) if vulnerability_total else None,
+        "vulnerabilities_with_epss": vulnerability_epss,
+        "vulnerabilities_epss_coverage": round(100 * vulnerability_epss / vulnerability_total, 1) if vulnerability_total else None,
+        "iocs_scored": ioc_scored,
+        "iocs_scoring_coverage": round(100 * ioc_scored / inventory["iocs"], 1) if inventory["iocs"] else None,
+        "iocs_fresh_30d": ioc_fresh,
+        "iocs_freshness_coverage": round(100 * ioc_fresh / inventory["iocs"], 1) if inventory["iocs"] else None,
+    }
     status_values = [x["status"] for x in source_rows]
     return {
         "runtime": runtime_payload,
