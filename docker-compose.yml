@@ -20,6 +20,7 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: ${DATABASE_URL}
+      COLLECTOR_INTERVAL_SECONDS: ${COLLECTOR_INTERVAL_SECONDS:-900}
       AI_ANALYST_ENABLED: ${AI_ANALYST_ENABLED:-false}
       AI_ANALYST_BASE_URL: ${AI_ANALYST_BASE_URL:-http://host.docker.internal:11434/v1}
       AI_ANALYST_MODEL: ${AI_ANALYST_MODEL:-qwen2.5-coder:7b}
@@ -107,6 +108,12 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=64m
+    healthcheck:
+      test: ["CMD", "python", "healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
     restart: unless-stopped
 
   web:
