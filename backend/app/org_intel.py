@@ -85,8 +85,68 @@ def _pattern(value):
 def _events(db, limit=5000):
     return db.scalars(select(Event).order_by(Event.published_at.desc().nullslast(),Event.collected_at.desc()).limit(limit)).all()
 
+AMBIGUOUS_ORG_ALIASES = {"apple","orange","sap","hp","amd","intel","ibm","ing","dell","amazon"}
+SECURITY_CONTEXT = re.compile(
+    r"\b(cve|vulnerab|security|cyber|breach|compromis|attack|malware|ransomware|exploit|patch|advisory|"
+    r"firmware|software|affected|threat|incident|phishing|zero.day|update|ios|macos|windows|linux)\b", re.I
+)
+AFFECTED_CONTEXT = re.compile(
+    r"\b(victim|breached|compromised|targeted|attack(ed)? on|intrusion at|ransomware at|"
+    r"data breach at|customer data|affected organization)\b", re.I
+)
+VENDOR_CONTEXT = re.compile(
+    r"\b(vendor|product|affected products?|firmware|software|security update|patch|CVE-)\b", re.I
+)
+
 def _matches(text, aliases):
-    return [alias for alias in aliases if _pattern(alias).search(text)]
+    text = text or ""
+    has_security_context = bool(SECURITY_CONTEXT.search(text))
+    found = []
+    for alias in aliases:
+        if alias.lower() in AMBIGUOUS_ORG_ALIASES and not has_security_context:
+            continue
+        if _pattern(alias).search(text):
+            found.append(alias)
+    return found
+
+def _organization_evidence(event, aliases):
+    fields = [("title", event.title or ""), ("summary", event.summary or ""), ("source", event.source_name or "")]
+    evidence = []
+    cisa_vendor = None
+    if "CISA KEV" in (event.source_name or ""):
+        cisa_vendor = (event.summary or "").split(" / ", 1)[0].split(" — ", 1)[0].strip()
+    for field, value in fields:
+        for alias in aliases:
+            match = _pattern(alias).search(value)
+            if not match:
+                continue
+            if alias.lower() in AMBIGUOUS_ORG_ALIASES and not SECURITY_CONTEXT.search(value):
+                continue
+            start, end = match.span()
+            excerpt = value[max(0, start-90):min(len(value), end+110)].replace("\n", " ")
+            structured_vendor = bool(cisa_vendor and field == "summary" and alias.lower() == cisa_vendor.lower())
+            if field == "source":
+                role = "publisher_or_researcher"
+            elif structured_vendor:
+                role = "structured_vendor"
+            elif AFFECTED_CONTEXT.search(excerpt):
+                role = "potentially_affected_entity"
+            elif VENDOR_CONTEXT.search(excerpt):
+                role = "vendor_or_product_context"
+            else:
+                role = "contextual_mention"
+            confidence = 95 if structured_vendor else 80 if field == "title" and len(alias) > 5 else 65
+            if alias.lower() in AMBIGUOUS_ORG_ALIASES:
+                confidence = min(confidence, 55)
+            evidence.append({
+                "alias": alias, "field": field, "excerpt": excerpt[:260], "role": role,
+                "confidence": confidence,
+                "confidence_label": "high" if confidence >= 80 else "medium" if confidence >= 60 else "low",
+                "start": start, "end": end,
+            })
+            if len(evidence) >= 12:
+                return evidence
+    return evidence
 
 def _publisher_country(source_name):
     source=(source_name or "").lower()
@@ -121,16 +181,21 @@ def _organization_records(db, events):
     for org in catalog:
         matched=[]
         for e in events:
-            hay=" ".join((e.title or "",e.summary or "",e.source_name or ""))
-            aliases=_matches(hay,org["aliases"])
-            if aliases: matched.append((e,aliases))
+            evidence=_organization_evidence(e,org["aliases"])
+            if evidence: matched.append((e,evidence))
         if not matched: continue
         cves=sorted({e.external_id.upper() for e,_ in matched if e.external_id and re.fullmatch(r"CVE-\d{4}-\d{4,}",e.external_id,re.I)})
+        role_counts=Counter(item["role"] for _,items in matched for item in items)
+        high_confidence=sum(1 for _,items in matched if any(x["confidence_label"]=="high" for x in items))
+        potentially_affected=sum(1 for _,items in matched if any(x["role"]=="potentially_affected_entity" for x in items))
         result.append({**org,"event_count":len(matched),"vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
             "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
             "cves":cves[:30],"last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
-            "matched_aliases":sorted({a for _,als in matched for a in als}),
-            "events":[_event_dict(e) for e,_ in matched[:30]]})
+            "matched_aliases":sorted({item["alias"] for _,items in matched for item in items}),
+            "role_counts":dict(role_counts),"high_confidence_event_count":high_confidence,
+            "potentially_affected_event_count":potentially_affected,
+            "event_ids":[e.id for e,_ in matched],
+            "events":[{**_event_dict(e),"organization_evidence":items} for e,items in matched[:30]]})
     return result
 
 def _country_records(events):
@@ -138,9 +203,15 @@ def _country_records(events):
     for name,code,aliases in COUNTRIES:
         matched=[]
         for e in events:
-            hay=" ".join((e.title or "",e.summary or "",e.source_name or ""))
-            found=_matches(hay,aliases)
-            if found: matched.append((e,found))
+            evidence=[]
+            for field,value in [("title",e.title or ""),("summary",e.summary or ""),("source",e.source_name or "")]:
+                for alias in aliases:
+                    match=_pattern(alias).search(value)
+                    if match:
+                        start,end=match.span()
+                        excerpt=value[max(0,start-90):min(len(value),end+110)].replace("\n"," ")
+                        evidence.append({"term":alias,"field":field,"excerpt":excerpt[:260],"start":start,"end":end})
+            if evidence: matched.append((e,evidence))
         if not matched: continue
         publisher_counts=Counter(_publisher_country(e.source_name) for e,_ in matched if _publisher_country(e.source_name))
         result.append({"name":name,"code":code,"mention_count":len(matched),
@@ -148,8 +219,9 @@ def _country_records(events):
             "vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
             "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
             "last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
-            "matched_terms":sorted({a for _,als in matched for a in als}),
-            "events":[_event_dict(e) for e,_ in matched[:30]]})
+            "matched_terms":sorted({item["term"] for _,items in matched for item in items}),
+            "event_ids":[e.id for e,_ in matched],
+            "events":[{**_event_dict(e),"country_evidence":items} for e,items in matched[:30]]})
     return result
 
 @router.get("/overview")
@@ -176,12 +248,13 @@ def organization_profile(slug:str,db:Session=Depends(_db)):
     rows=_organization_records(db,_events(db))
     org=next((x for x in rows if x["slug"]==slug),None)
     if not org:return {"error":"Organization not found in current intelligence corpus","slug":slug}
-    event_ids=[x["id"] for x in org["events"]]
+    event_ids=org["event_ids"]
     correlations=db.scalars(select(IntelligenceCorrelation).where(IntelligenceCorrelation.event_id.in_(event_ids)).limit(500)).all() if event_ids else []
     ioc_ids=sorted({x.ioc_id for x in correlations if x.ioc_id})
     attack_ids=sorted({x.attack_object_id for x in correlations if x.attack_object_id})
     iocs=db.scalars(select(IOC).where(IOC.id.in_(ioc_ids)).limit(100)).all() if ioc_ids else []
     attack=db.scalars(select(AttackObject).where(AttackObject.id.in_(attack_ids)).limit(100)).all() if attack_ids else []
+    org.pop("event_ids",None)
     org["related_iocs"]=[{"value":x.ioc_value,"type":x.ioc_type,"source":x.source_name,"reputation_score":x.reputation_score,"reference":x.reference} for x in iocs]
     org["related_attack_objects"]=[{"name":x.name,"type":x.object_type,"external_id":x.external_id,"url":x.url} for x in attack]
     org["correlation_note"]="Only stored evidence-backed correlations linked to matched event records are shown; no organization compromise or actor attribution is asserted."
@@ -200,13 +273,14 @@ def country_profile(code:str,db:Session=Depends(_db)):
     if not row:return {"error":"Country not found in current intelligence corpus","code":code}
     # Organizations mentioned in the same event corpus are presented as co-mentions only.
     events=_events(db)
-    event_ids={e.id for e in events if any(x["id"]==e.id for x in row["events"])}
+    event_ids=set(row["event_ids"])
     orgs=[]
-    for org in ORGANIZATIONS:
-        count=0
-        for e in events:
-            if e.id in event_ids and _matches(" ".join((e.title or "",e.summary or "")),org["aliases"]): count+=1
-        if count:orgs.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],"co_mention_count":count})
+    for org in _organization_records(db,events):
+        co_mentions=len(event_ids.intersection(org["event_ids"]))
+        if co_mentions:
+            orgs.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],
+                "co_mention_count":co_mentions,"hq_country":org["hq_country"]})
+    row.pop("event_ids",None)
     row["organizations_co_mentioned"]=sorted(orgs,key=lambda x:x["co_mention_count"],reverse=True)[:20]
     row["interpretation"]="Country-name mention only. It does not identify the victim's location, attacker origin, hosting location or operational jurisdiction."
     return row
