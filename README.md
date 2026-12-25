@@ -143,3 +143,14 @@ docker-compose.yml
 - Existing email/Telegram notifications remain opt-in through `ALERTS_ENABLED=true`. Configure SMTP or Telegram credentials in `.env`; notifications are limited to newly ingested vulnerability events.
 - Configure `MALWAREBAZAAR_AUTH_KEY` and `EXPLOITDB_RSS_URL` in `.env`. MalwareBazaar requires an abuse.ch Auth-Key. Do not commit credentials.
 - Scoring, correlations and attack-chain context remain evidence-led heuristics. A feed match or ATT&CK relationship is not attribution and does not prove that a technique occurred in a specific incident.
+
+
+## Investigation Casebook
+- The Intelligence Operations Center includes a browser-local casebook for investigation titles, status, analyst notes and a structured evidence register.
+- Cases are stored in the current browser profile using local storage. They are not sent to the API, synchronized between devices, encrypted by CyberPulse or included in server backups.
+- Export the casebook as JSON regularly. Clearing browser site data or changing browser/profile can remove access to locally stored cases. Avoid entering sensitive personal data or credentials.
+
+## Priority alert configuration
+- Notifications remain disabled unless `ALERTS_ENABLED=true`.
+- Configure `ALERT_MIN_CVSS` (default 9.0) and `ALERT_MIN_EPSS` (default 0.50, equivalent to 50%) to set vulnerability notification thresholds.
+- CISA KEV observations should be treated as a distinct priority signal. Alert deduplication and post-enrichment evaluation are part of the next collector hardening step.
