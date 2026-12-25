@@ -393,7 +393,7 @@ def attack_technique_coverage(
         tactics = safe_json(obj.kill_chain_phases)
         for tactic in tactics:
             tactic_counts[tactic] += len(related_events)
-        related_events.sort(key=lambda item: item["published_at"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        related_events.sort(key=lambda item: item["published_at"].isoformat() if item["published_at"] else "", reverse=True)
         items.append({
             "id": obj.external_id, "name": obj.name, "url": obj.url,
             "description": (obj.description or "")[:1200],
