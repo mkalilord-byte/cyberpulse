@@ -32,7 +32,7 @@ Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or T
 - RSS stories are classified as `news` and are not proof that an incident is ongoing or confirmed.
 - CISA KEV entries are vulnerabilities known to be exploited in the wild; `dateAdded` is the catalog addition date, not necessarily first exploitation.
 - CVSS is the NVD severity score; EPSS is a probability estimate of exploitation activity in the next 30 days. They are different measures and neither replaces the CISA KEV exploitation flag.
-- Cross-feed article deduplication retains one canonical article and merges source names. CVE correlation counts matching records in the current event store; it is an indicator, not proof that reports describe the same incident.
+- Newly ingested cross-feed articles are deduplicated by canonical URL and source names are merged; historical duplicates are not automatically deleted. CVE correlation counts matching records in the current event store; it is an indicator, not proof that reports describe the same incident.
 - The MVP does not claim live global attack visibility. DDoS and ransomware claims require dedicated, separately validated sources.
 - Source URLs and publication timestamps are retained. Validate each source's terms before public redistribution.
 
