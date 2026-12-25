@@ -13,6 +13,15 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - API responses expose component scores, age, source count and scoring evidence; `/api/iocs/reputation/summary` provides aggregate metrics.
 - Scores are heuristic prioritization aids, not probabilities, verdicts or proof that an indicator is active. Missing feed confidence is treated as neutral (50), not zero.
 
+## Organization & Country Intelligence
+- A dedicated workspace builds organization and country profiles from the public event corpus.
+- Organization matching uses a curated, explicit company/brand alias catalogue and displays matched aliases, sector, headquarters reference, matched reporting, CVE references, and any stored IOC / ATT&CK correlations linked to those event records.
+- Country matching detects country-name mentions in article title, summary and source name. Country profiles show matched terms, reporting, vulnerability references and organizations co-mentioned in the same event records.
+- Publisher-country metadata is separately labeled when a source can be mapped to a known national CERT/CSIRT. It is not conflated with a country mentioned in an article.
+- API: `GET /api/org-intel/overview`, `GET /api/org-intel/organizations?q=&country=&sector=`, `GET /api/org-intel/organizations/{slug}`, `GET /api/org-intel/countries?q=`, and `GET /api/org-intel/countries/{code}`.
+- Important analytic limitation: a company-name match is not proof that the company was compromised, and a country mention is not proof of victim location, attacker origin, infrastructure location or state responsibility. Co-mentions are contextual only. The curated organization catalogue is intentionally not an exhaustive global company registry.
+- Sector and headquarters-country fields are reference metadata for the named organization, not a claim about the affected asset's location.
+
 ## Threat Actor & Campaign Intelligence
 - ATT&CK ingestion includes intrusion-set and campaign STIX objects in addition to software and techniques.
 - `/api/attack/actors` and `/api/attack/campaigns` expose groups/campaigns and their documented relationships to software, techniques and other framework objects.
