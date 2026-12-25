@@ -180,6 +180,21 @@ def malware_intelligence_v2(
         ).order_by(AttackObject.name).limit(1500)
     ).all()
     output = []
+    object_refs = [obj.stix_id for obj in objects]
+    related_objects = {
+        obj.stix_id: obj for obj in db.scalars(select(AttackObject)).all()
+    }
+    relationships_by_object = {}
+    if object_refs:
+        relationships = db.scalars(select(AttackRelationship).where(
+            AttackRelationship.revoked.is_(False),
+            or_(AttackRelationship.source_ref.in_(object_refs),
+                AttackRelationship.target_ref.in_(object_refs)),
+        )).all()
+        for rel in relationships:
+            for ref in (rel.source_ref, rel.target_ref):
+                if ref in object_refs:
+                    relationships_by_object.setdefault(ref, []).append(rel)
     iocs = db.scalars(
         select(IOC).where(IOC.malware.is_not(None), IOC.malware != "")
         .order_by(IOC.reputation_score.desc().nullslast(), IOC.last_seen.desc().nullslast())
@@ -191,15 +206,11 @@ def malware_intelligence_v2(
         if q and q.casefold() not in " ".join(names + [obj.description or "", obj.external_id or ""]).casefold():
             continue
         matched = [ioc for ioc in iocs if malware_name_matches(ioc.malware, names)]
-        rels = db.scalars(select(AttackRelationship).where(
-            AttackRelationship.revoked.is_(False),
-            or_(AttackRelationship.source_ref == obj.stix_id,
-                AttackRelationship.target_ref == obj.stix_id),
-        ).limit(300)).all()
+        rels = relationships_by_object.get(obj.stix_id, [])
         related = []
         for rel in rels:
             other_ref = rel.target_ref if rel.source_ref == obj.stix_id else rel.source_ref
-            other = db.scalar(select(AttackObject).where(AttackObject.stix_id == other_ref))
+            other = related_objects.get(other_ref)
             if other and other.object_type in {"intrusion-set", "campaign"}:
                 related.append({
                     "name": other.name,
