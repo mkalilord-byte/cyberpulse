@@ -907,6 +907,7 @@ def run_cycle():
     record_run("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation)
     record_run("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery)
     record_run("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent)
+    record_run("Alert channel retry",retry_pending_alert_deliveries,AlertEvent)
 
 
 if __name__ == "__main__":
