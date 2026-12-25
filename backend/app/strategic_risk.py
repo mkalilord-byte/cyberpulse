@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .db import SessionLocal
 from .models import Event, IOC, IntelligenceCorrelation, AttackObject
-from .org_intel import _intel_snapshot, COUNTRIES, AMBIGUOUS_ORG_ALIASES, SECURITY_CONTEXT
+from .org_intel import _intel_snapshot, COUNTRIES, AMBIGUOUS_ORG_ALIASES, SECURITY_CONTEXT, _organization_evidence
 
 router = APIRouter(prefix="/api/strategic-risk", tags=["Strategic Cyber Risk Intelligence"])
 CVE_RE = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
@@ -108,11 +108,14 @@ def build_strategic_snapshot(db: Session):
         matched=[e for e in events if _organization_body_match(e,aliases)]
         if not matched: continue
         org_event_ids[org["slug"]]=[e.id for e in matched]
+        evidence_rows=[item for e in matched for item in _organization_evidence(e,aliases) if item.get("field") in {"title","summary"}]
+        potentially_affected=sum(1 for e in matched if any(x.get("role")=="potentially_affected_entity" for x in _organization_evidence(e,aliases) if x.get("field") in {"title","summary"}))
+        high_confidence=sum(1 for e in matched if any(x.get("confidence",0)>=80 for x in _organization_evidence(e,aliases) if x.get("field") in {"title","summary"}))
         risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
         org_profiles.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],
             "hq_country":org.get("hq_country"),"event_count":len(matched),
-            "potentially_affected_event_count":org.get("potentially_affected_event_count",0),
-            "high_confidence_event_count":org.get("high_confidence_event_count",0),
+            "potentially_affected_event_count":potentially_affected,
+            "high_confidence_event_count":high_confidence,
             "vulnerability_count":sum(1 for e in matched if e.category=="vulnerability"),
             "last_seen":_iso(max((e.published_at or e.collected_at for e in matched if e.published_at or e.collected_at),default=None)),
             **risk})
