@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.advanced_intel import exploit_evidence, explicit_technique_ids, malware_name_matches
+from app.advanced_intel import campaign_assessment_status, exploit_evidence, explicit_technique_ids, malware_name_matches
 from app.intelligence import risk_priority
 
 
@@ -60,3 +60,12 @@ def test_attack_technique_extraction_requires_explicit_complete_identifier():
     assert explicit_technique_ids("Observed T1059 and T1059.001 in report") == ["T1059", "T1059.001"]
     assert explicit_technique_ids("T105 is truncated; XT1059 is embedded") == []
     assert explicit_technique_ids("No technique identifier present") == []
+
+
+def test_campaign_assessment_distinguishes_telemetry_from_framework_context():
+    event_link = SimpleNamespace(event_id=12, ioc_id=None)
+    framework_relationship = SimpleNamespace(relationship_type="uses")
+
+    assert campaign_assessment_status([event_link], [framework_relationship]) == "telemetry_linked"
+    assert campaign_assessment_status([], [framework_relationship]) == "framework_context_only"
+    assert campaign_assessment_status([], []) == "unassessed"
