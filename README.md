@@ -264,3 +264,16 @@ docker-compose.yml
 - Expected optional sources may report `skipped` when credentials or an optional endpoint are not configured. This is not a collector failure. Source-level failures are isolated and do not prevent later sources from running.
 - A successful collector cycle can still be degraded when one or more sources fail. The runtime status is not a claim that every external source is available or that the collected intelligence is complete.
 - The API and collector must use the same PostgreSQL database. If the runtime row is absent while the API can query the database, verify the collector's `DATABASE_URL`, container logs and Compose service health. Never use `docker compose down -v` for routine troubleshooting because it removes the persistent database volume.
+
+
+## Advanced Threat Correlation & Attribution Analysis
+- New read-only API router: `/api/analysis`.
+- `GET /api/analysis/overview` reports bounded graph coverage by entity type and evidence family.
+- `GET /api/analysis/paths?q=...` reconstructs bounded paths from a matching IOC, CVE, event, malware/tool, actor, campaign or ATT&CK technique to a selected destination kind. Maximum depth is 6 and results are capped at 100.
+- `GET /api/analysis/hypotheses` surfaces multi-signal investigation leads from connected components containing at least two distinct stored correlation types/evidence families. Published ATT&CK relationships are deliberately excluded from hypothesis component construction.
+- `GET /api/analysis/entity/{kind}/{id}` returns the neighboring entities and provenance for an individual graph node.
+- Evidence classes remain separate: (1) persisted CyberPulse correlations with their recorded heuristic confidence and source evidence; (2) published ATT&CK STIX relationships, with no incident confidence; (3) exact IOC malware-label overlaps, explicitly contextual and unscored.
+- Shared IP/domain/URL observables remain visible as intermediary IOC nodes in a path. CyberPulse does not create direct actor-to-actor links from shared infrastructure.
+- Graph construction is bounded to the top/recent 2,500 IOC records, 2,000 event records, 3,000 ATT&CK objects, 12,000 stored correlations and 8,000 published STIX relationships. The in-process graph snapshot is cached for 45 seconds.
+- Path search defaults to excluding published ATT&CK knowledge links; users can opt in when framework context is useful. Paths describe graph connectivity, not attack execution chronology.
+- Multi-signal leads are investigative candidates only. They are not confirmed incidents, campaigns, common operators or attribution. Correlation confidence is heuristic, not a probability.
