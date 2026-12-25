@@ -5,6 +5,7 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float
+from alert_rules import assess_vulnerability_alert
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -215,66 +216,95 @@ def store(session, **data):
         obj=Event(**data); session.add(obj); session.commit()
         logging.info("New event: %s",obj.title[:100]); notify(obj); return True
     finally: session.close()
-def dispatch_alert(fingerprint, category, title, detail, reference):
-    if os.getenv("ALERTS_ENABLED","false").lower()!="true": return False
-    key=hashlib.sha256((category+":"+fingerprint).encode()).hexdigest()
-    with Session() as session:
-        if session.query(AlertDelivery).filter_by(fingerprint=key).first(): return False
-    message="CyberPulse | "+category.upper()+"\n"+title+"\n"+detail+"\n"+(reference or "")
-    delivered=[]
-    token=os.getenv("TELEGRAM_BOT_TOKEN"); chat=os.getenv("TELEGRAM_CHAT_ID")
-    if token and chat:
-        try:
-            response=requests.post("https://api.telegram.org/bot"+token+"/sendMessage",json={"chat_id":chat,"text":message},timeout=10)
-            response.raise_for_status(); delivered.append("telegram")
-        except Exception as exc: logging.warning("Telegram alert failed: %s",exc)
-    host=os.getenv("SMTP_HOST"); recipient=os.getenv("ALERT_EMAIL_TO")
-    if host and recipient:
-        try:
-            msg=EmailMessage(); msg["Subject"]="CyberPulse "+category+" alert"; msg["From"]=os.getenv("SMTP_FROM"); msg["To"]=recipient; msg.set_content(message)
-            with smtplib.SMTP(host,int(os.getenv("SMTP_PORT","587")),timeout=15) as smtp:
-                smtp.starttls(); user=os.getenv("SMTP_USER"); password=os.getenv("SMTP_PASSWORD")
-                if user: smtp.login(user,password)
-                smtp.send_message(msg)
-            delivered.append("email")
-        except Exception as exc: logging.warning("Email alert failed: %s",exc)
-    if delivered:
-        with Session() as session:
-            session.add(AlertDelivery(fingerprint=key,category=category,title=title[:500],channels=",".join(delivered))); session.commit()
-        return True
-    return False
+def dispatch_alert(fingerprint, category, title, detail, reference, severity="medium"):
+    """Persist every alert in the shared event ledger and use the common channel retry pipeline."""
+    if os.getenv("ALERTS_ENABLED","false").lower()!="true":
+        return False
+    evidence=[{
+        "label":category,
+        "detail":detail[:4000],
+        "source":"CyberPulse collector",
+        "url":reference,
+        "identity":fingerprint,
+    }]
+    return _persist_campaign_alert(
+        category,severity,title,detail,None,evidence,fingerprint
+    )
+
 
 def notify(event):
-    if event.category!="vulnerability": return
-    if event.published_at:
-        published=event.published_at if event.published_at.tzinfo else event.published_at.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc)-published).total_seconds()>172800:return
-    is_kev="cisa kev" in (event.source_name or "").lower()
-    min_cvss=float(os.getenv("ALERT_MIN_CVSS","9.0")); min_epss=float(os.getenv("ALERT_MIN_EPSS","0.50"))
-    cvss=event.cvss_score; epss=event.epss_score
-    if not is_kev and not ((cvss is not None and float(cvss)>=min_cvss) or (epss is not None and float(epss)>=min_epss)):return
-    reasons=["CISA KEV"] if is_kev else []
-    if cvss is not None and float(cvss)>=min_cvss:reasons.append("CVSS %.1f" % float(cvss))
-    if epss is not None and float(epss)>=min_epss:reasons.append("EPSS %.1f%%" % (float(epss)*100))
-    dispatch_alert("event:"+str(event.id),"priority vulnerability",event.title,"Triggers: "+", ".join(reasons),event.url)
+    if event.category!="vulnerability":
+        return
+    observed=event.collected_at or event.published_at
+    if observed:
+        observed=observed if observed.tzinfo else observed.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc)-observed).total_seconds()>172800:
+            return
+    assessment=assess_vulnerability_alert(
+        event,
+        min_cvss=float(os.getenv("ALERT_MIN_CVSS","9.0")),
+        min_epss=float(os.getenv("ALERT_MIN_EPSS","0.50")),
+    )
+    if not assessment:
+        return
+    detail="Triggers: "+"; ".join(assessment["reasons"])
+    if assessment.get("cve"):
+        detail+="\\nCVE: "+str(assessment["cve"])
+    detail+="\\n"+assessment["methodology"]
+    dispatch_alert(
+        "event:"+str(event.id),
+        assessment["category"],
+        event.title,
+        detail,
+        event.url,
+        severity=assessment["severity"],
+    )
+
 
 def evaluate_vulnerability_alerts():
+    # collected_at is used instead of publication time: a newly ingested KEV or
+    # exploit reference can legitimately refer to an older publication date.
     cutoff=datetime.now(timezone.utc)-timedelta(hours=48)
     with Session() as session:
-        rows=session.query(Event).filter(Event.category=="vulnerability",Event.published_at>=cutoff).order_by(Event.published_at.desc()).limit(1000).all()
-        for event in rows: notify(event)
-        logging.info("Priority vulnerability alert evaluation checked %d recent records",len(rows))
+        rows=session.query(Event).filter(
+            Event.category=="vulnerability",
+            Event.collected_at>=cutoff,
+        ).order_by(Event.collected_at.desc()).limit(1000).all()
+        for event in rows:
+            notify(event)
+        logging.info("Priority vulnerability alert evaluation checked %d recently collected records",len(rows))
+
 
 def evaluate_intelligence_alerts():
     now=datetime.now(timezone.utc)
-    reputation_min=float(os.getenv("ALERT_IOC_REPUTATION_MIN","90")); confidence_min=float(os.getenv("ALERT_IOC_CONFIDENCE_MIN","70"))
+    reputation_min=float(os.getenv("ALERT_IOC_REPUTATION_MIN","90"))
+    confidence_min=float(os.getenv("ALERT_IOC_CONFIDENCE_MIN","70"))
     with Session() as session:
-        indicators=session.query(IOC).filter(IOC.updated_at>=now-timedelta(hours=24),IOC.reputation_score>=reputation_min,IOC.confidence_score>=confidence_min).order_by(IOC.reputation_score.desc()).limit(100).all()
-        campaigns=session.query(AttackObject).filter(AttackObject.object_type=="campaign",AttackObject.modified_at>=now-timedelta(hours=24),AttackObject.revoked.is_(False),AttackObject.deprecated.is_(False)).limit(50).all()
+        indicators=session.query(IOC).filter(
+            IOC.updated_at>=now-timedelta(hours=24),
+            IOC.reputation_score>=reputation_min,
+            IOC.confidence_score>=confidence_min,
+        ).order_by(IOC.reputation_score.desc()).limit(100).all()
+        campaigns=session.query(AttackObject).filter(
+            AttackObject.object_type=="campaign",
+            AttackObject.modified_at>=now-timedelta(hours=24),
+            AttackObject.revoked.is_(False),
+            AttackObject.deprecated.is_(False),
+        ).limit(50).all()
         for item in indicators:
-            dispatch_alert("ioc:"+str(item.id),"high-confidence IOC",item.ioc_value,"Type: %s; reputation: %s; confidence: %s; sources: %s" % (item.ioc_type,item.reputation_score,item.confidence_score,item.source_name),item.reference)
+            detail="Type: %s; reputation: %s; confidence: %s; sources: %s" % (
+                item.ioc_type,item.reputation_score,item.confidence_score,item.source_name
+            )
+            dispatch_alert(
+                "ioc:"+str(item.id),"high-confidence IOC",item.ioc_value,
+                detail,item.reference,severity="high"
+            )
         if os.getenv("ALERT_CAMPAIGNS_ENABLED","false").lower()=="true":
-            for item in campaigns: dispatch_alert("campaign:"+item.stix_id,"new campaign intelligence",item.name,(item.description or "")[:1200],item.url)
+            for item in campaigns:
+                dispatch_alert(
+                    "campaign:"+item.stix_id,"new campaign intelligence",item.name,
+                    (item.description or "")[:1200],item.url,severity="medium"
+                )
 
 def _campaign_json(value, fallback):
     try:return json.loads(value or "")
@@ -294,11 +324,11 @@ def _campaign_match(item, records):
     return best
 
 def _persist_campaign_alert(category,severity,title,message,hypothesis_id,evidence,identity):
-    if os.getenv("ALERTS_ENABLED","false").lower()!="true":return
+    if os.getenv("ALERTS_ENABLED","false").lower()!="true":return False
     fingerprint=hashlib.sha256((category+":"+identity).encode()).hexdigest()
     with Session() as session:
         event=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
-        if event:return
+        if event:return False
         event=AlertEvent(fingerprint=fingerprint,category=category,severity=severity,title=title[:500],
             message=message[:12000],hypothesis_id=hypothesis_id,evidence=json.dumps(evidence[:40],ensure_ascii=False))
         session.add(event);session.flush()
@@ -312,6 +342,7 @@ def _persist_campaign_alert(category,severity,title,message,hypothesis_id,eviden
                 attempts=0,delivered_at=datetime.now(timezone.utc) if channel=="dashboard" else None))
         session.commit()
     retry_pending_alert_deliveries()
+    return True
 
 def retry_pending_alert_deliveries():
     if os.getenv("ALERTS_ENABLED","false").lower()!="true":return
@@ -1019,7 +1050,7 @@ def run_cycle():
         ("MalwareBazaar",collect_malwarebazaar,IOC),
         ("IOC reputation scoring",update_ioc_reputation,IOC),
         ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation),
-        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery),
+        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertEvent),
         ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent),
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
         ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event),
