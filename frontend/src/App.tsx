@@ -102,6 +102,7 @@ export default function App(){
    <div className="actorColumns"><div><h4>Threat actors / intrusion sets</h4>{actors.length===0?<div className="empty">No actor records found in the current ATT&CK dataset.</div>:<div className="actorList">{actors.map(x=><article key={x.stix_id}><div className="actorTop"><b>{x.name}</b><span>{x.id||'ATT&CK group'}</span></div><p>{strip(x.description).slice(0,320)}{x.description.length>320?'…':''}</p><small>{x.relationship_count} documented relationships</small>{x.related_intelligence.length>0&&<div className="actorTags">{x.related_intelligence.slice(0,8).map((r,i)=><span key={i}>{r.type.replaceAll('-',' ')}: {r.name}</span>)}</div>}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">MITRE group reference ↗</a>}</article>)}</div>}</div><div><h4>Campaigns</h4>{campaigns.length===0?<div className="empty">No campaign objects are currently available in the ingested ATT&CK dataset.</div>:<div className="actorList">{campaigns.map(x=><article key={x.stix_id}><div className="actorTop"><b>{x.name}</b><span>{x.id||'Campaign'}</span></div><p>{strip(x.description).slice(0,320)}{x.description.length>320?'…':''}</p><small>{x.relationship_count} documented relationships{x.modified_at?' · Updated '+new Date(x.modified_at).toLocaleDateString():''}</small>{x.related_intelligence.length>0&&<div className="actorTags">{x.related_intelligence.slice(0,8).map((r,i)=><span key={i}>{r.type.replaceAll('-',' ')}: {r.name}</span>)}</div>}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">MITRE campaign reference ↗</a>}</article>)}</div>}</div></div>
    <p className="attackFoot">ATT&CK relationships are published framework knowledge, not attribution of CyberPulse events or IOC ownership.</p>
   </section>
+  <GraphExplorer />
   <section className="correlationPanel">
    <div className="toolbar"><div><h3>Intelligence Correlations</h3><p>Evidence-backed links across IOC, events, ATT&CK software, threat actors and campaigns</p></div><span className="correlationTotal">{correlationSummary.total.toLocaleString()} LINKS</span></div>
    <div className="correlationStats">{Object.entries(correlationSummary.by_type).map(([k,v])=><div key={k}><b>{v.toLocaleString()}</b><span>{k.replaceAll('_',' ').toUpperCase()}</span></div>)}</div>
@@ -114,6 +115,44 @@ export default function App(){
   <footer><span>CYBERPULSE · PUBLIC THREAT INTELLIGENCE</span><span>Data from third-party sources · Verify before acting</span></footer>
  </main>
 }
+type GraphNode={id:string;type:string;label:string;external_id?:string|null;url?:string|null;ioc_type?:string;malware?:string|null;reputation_score?:number|null;source?:string;reference?:string|null;aliases?:string[];stix_id?:string;published_at?:string|null};
+type GraphEdge={id:string;source:string;target:string;relationship:string;confidence:number;evidence:Record<string,unknown>};
+type GraphData={nodes:GraphNode[];edges:GraphEdge[];total_nodes:number;total_edges:number;limit:number;note:string};
+function GraphExplorer(){
+ const [data,setData]=useState<GraphData>({nodes:[],edges:[],total_nodes:0,total_edges:0,limit:1200,note:''});
+ const [query,setQuery]=useState(''),[kind,setKind]=useState('all'),[selected,setSelected]=useState(''),[edgeSelected,setEdgeSelected]=useState('');
+ const [busy,setBusy]=useState(true),[failed,setFailed]=useState(false);
+ useEffect(()=>{let active=true;const timer=setTimeout(async()=>{try{const p=new URLSearchParams({limit:'1200'});if(query.trim())p.set('q',query.trim());const r=await fetch(`/api/intelligence/graph?${p.toString()}`);if(!r.ok)throw new Error('graph');const d=await r.json();if(active){setData(d);setFailed(false);setSelected('');setEdgeSelected('')}}catch{if(active)setFailed(true)}finally{if(active)setBusy(false)}},250);return()=>{active=false;clearTimeout(timer)}},[query]);
+ const visible=data.nodes.filter(n=>kind==='all'||n.type===kind);
+ const visibleIds=new Set(visible.map(n=>n.id));
+ const edges=data.edges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target));
+ const chosen=data.nodes.find(n=>n.id===selected);
+ const selectedEdge=data.edges.find(e=>e.id===edgeSelected);
+ const groups=['ioc','malware','tool','intrusion-set','campaign','event','attack-pattern'];
+ const positions:Record<string,{x:number;y:number}>={};
+ const xFor=(type:string)=>({ioc:90,malware:330,tool:330,'intrusion-set':570,campaign:810,event:330,'attack-pattern':570}[type]||570);
+ const yCounts:Record<string,number>={};
+ visible.forEach(n=>{const x=xFor(n.type);const idx=yCounts[n.type]||0;yCounts[n.type]=idx+1;positions[n.id]={x,y:62+idx*88}});
+ const maxY=Math.max(300,...Object.values(yCounts).map(v=>62+Math.max(0,v-1)*88+55));
+ return <section className="graphPanel">
+  <div className="toolbar"><div><h3>Interactive Intelligence Graph</h3><p>Explore evidence paths from an IOC to malware, threat actors, campaigns, events and ATT&CK techniques.</p></div><span className="correlationTotal">{data.total_nodes} NODES · {data.total_edges} EDGES</span></div>
+  <div className="graphControls"><input aria-label="Search graph" placeholder="Find IOC, malware, actor, campaign, CVE…" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Graph node type" value={kind} onChange={e=>{setKind(e.target.value);setSelected('');setEdgeSelected('')}}><option value="all">All node types</option>{groups.map(g=><option key={g} value={g}>{g.replaceAll('-',' ')}</option>)}</select><button onClick={()=>{setQuery('');setKind('all');setSelected('');setEdgeSelected('')}}>Reset graph</button></div>
+  {failed?<div className="error">Graph API unavailable. The rest of CyberPulse remains accessible.</div>:busy?<div className="empty">Loading intelligence graph…</div>:visible.length===0?<div className="empty">No graph relationships match this search. Try an IOC or malware family collected by the feeds.</div>:<div className="graphLayout">
+   <div className="graphCanvas"><div className="graphLegend"><span>IOC</span><span>Malware / tool</span><span>Threat actor</span><span>Campaign</span><span>Event / technique</span></div>
+    <svg viewBox={`0 0 920 ${maxY}`} role="img" aria-label="Evidence relationship graph">
+     {edges.map(e=>{const a=positions[e.source],b=positions[e.target];if(!a||!b)return null;return <g key={e.id} onClick={()=>{setEdgeSelected(e.id);setSelected('')}} className="graphEdge"><line x1={a.x+58} y1={a.y} x2={b.x-58} y2={b.y}/><text x={(a.x+b.x)/2} y={(a.y+b.y)/2-7}>{e.relationship.replaceAll('_',' ').slice(0,24)}</text></g>})}
+     {visible.map(n=>{const p=positions[n.id];return <g key={n.id} onClick={()=>{setSelected(n.id);setEdgeSelected('')}} className={`graphNode graphNode-${n.type} ${selected===n.id?'isSelected':''}`}><rect x={p.x-62} y={p.y-25} width="124" height="50" rx="8"/><text x={p.x} y={p.y-3}>{n.type.replaceAll('-',' ').toUpperCase().slice(0,18)}</text><text x={p.x} y={p.y+13} className="graphNodeLabel">{n.label.length>19?n.label.slice(0,18)+'…':n.label}</text></g>})}
+    </svg>
+   </div>
+   <aside className="graphInspector"><h4>{selectedEdge?'Selected relationship':chosen?'Selected node':'Explore the graph'}</h4>
+    {chosen?<><b>{chosen.label}</b><small>{chosen.type.replaceAll('-',' ').toUpperCase()} {chosen.external_id||chosen.ioc_type||''}</small>{chosen.malware&&<p>Malware family: {chosen.malware}</p>}{chosen.reputation_score!==null&&chosen.reputation_score!==undefined&&<p>Reputation: {chosen.reputation_score.toFixed(1)}/100</p>}{chosen.aliases&&chosen.aliases.length>0&&<p>Aliases: {chosen.aliases.join(', ')}</p>}{chosen.source&&<p>Source: {chosen.source}</p>}{chosen.url&&<a href={chosen.url} target="_blank" rel="noreferrer">Open source reference ↗</a>}{chosen.reference&&<a href={chosen.reference} target="_blank" rel="noreferrer">IOC reference ↗</a>}<p className="graphHint">Connected relationships: {edges.filter(e=>e.source===chosen.id||e.target===chosen.id).length}</p></>:selectedEdge?<><b>{selectedEdge.relationship}</b><p>Evidence confidence: {selectedEdge.confidence}%</p><pre>{JSON.stringify(selectedEdge.evidence,null,2)}</pre></>:<p>Select a node or connecting line to inspect its evidence and provenance.</p>}
+    <div className="graphNodeList"><b>Visible nodes ({visible.length})</b>{visible.slice(0,40).map(n=><button key={n.id} onClick={()=>{setSelected(n.id);setEdgeSelected('')}}>{n.type}: {n.label}</button>)}</div>
+   </aside>
+  </div>}
+  <p className="attackFoot">{data.note} Confidence values are heuristic evidence-strength indicators, not statistical probabilities. Display is capped at {data.limit} correlation records.</p>
+ </section>;
+}
+
 function Stat({label,value}:{label:string;value:string|number}){return <div className="stat"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>}
 
 function evidenceSummary(raw:string){
