@@ -1,0 +1,46 @@
+# CyberPulse
+
+Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional email/Telegram notifications.
+
+## Included in MVP
+- CISA Known Exploited Vulnerabilities (KEV) JSON ingestion.
+- RSS ingestion (BleepingComputer, The Hacker News, Krebs by default).
+- Deduplication by stable source key / URL.
+- Public event list, category filters and summary counters.
+- Optional SMTP and Telegram notifications (off by default).
+- Docker Compose deployment; services bind to localhost by default.
+
+## Quick start (Kali/Linux)
+
+The host ports are 18080 (dashboard) and 18000 (API), deliberately avoiding the common 8000/8080 ports used by other local projects.
+1. Install Docker Engine + Compose plugin, or use a Docker-compatible Compose implementation. Do not modify the host Python environment.
+2. Copy `.env.example` to `.env`.
+3. Set a long random `POSTGRES_PASSWORD` and update `DATABASE_URL` to use the same password.
+4. Start: `docker compose up --build -d`
+5. Open dashboard: http://127.0.0.1:18080
+6. API docs: http://127.0.0.1:18000/docs
+7. Check logs: `docker compose logs -f api collector`
+
+The collector runs immediately on startup, then repeats at `COLLECTOR_INTERVAL_SECONDS`. Initial defaults are 15 minutes.
+
+## Notifications
+Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or Telegram variables in `.env`. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
+
+## Data quality
+- RSS stories are classified as `news` and are not proof that an incident is ongoing or confirmed.
+- CISA KEV entries are vulnerabilities known to be exploited in the wild; `dateAdded` is the catalog addition date, not necessarily first exploitation.
+- The MVP does not claim live global attack visibility. DDoS and ransomware claims require dedicated, separately validated sources.
+- Source URLs and publication timestamps are retained. Validate each source's terms before public redistribution.
+
+## Security notes before public deployment
+This Compose file binds web/API ports to loopback. Do not expose it directly to the Internet. Before public release add TLS reverse proxy, admin authentication, rate limiting, secure headers, backup/restore testing, monitoring, dependency scanning and source-specific licensing review. Keep all secrets in an untracked `.env` or secret manager.
+
+## Repository layout
+```text
+backend/       FastAPI read-only API and database models
+collector/     CISA KEV + RSS collectors and notification adapters
+frontend/      React dashboard
+infra/         deployment notes and future reverse-proxy configuration
+docker-compose.yml
+.env.example
+```
