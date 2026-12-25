@@ -174,6 +174,13 @@ def notify(event):
     if epss is not None and float(epss)>=min_epss:reasons.append("EPSS %.1f%%" % (float(epss)*100))
     dispatch_alert("event:"+str(event.id),"priority vulnerability",event.title,"Triggers: "+", ".join(reasons),event.url)
 
+def evaluate_vulnerability_alerts():
+    cutoff=datetime.now(timezone.utc)-timedelta(hours=48)
+    with Session() as session:
+        rows=session.query(Event).filter(Event.category=="vulnerability",Event.published_at>=cutoff).order_by(Event.published_at.desc()).limit(1000).all()
+        for event in rows: notify(event)
+        logging.info("Priority vulnerability alert evaluation checked %d recent records",len(rows))
+
 def evaluate_intelligence_alerts():
     now=datetime.now(timezone.utc)
     reputation_min=float(os.getenv("ALERT_IOC_REPUTATION_MIN","90")); confidence_min=float(os.getenv("ALERT_IOC_CONFIDENCE_MIN","70"))
@@ -685,6 +692,7 @@ def run_cycle():
     record_run("CISA Known Exploited Vulnerabilities",collect_kev)
     record_run("Exploit-DB",collect_exploitdb)
     record_run("NVD and FIRST EPSS enrichment",enrich_kev)
+    record_run("Priority vulnerability alert evaluation",evaluate_vulnerability_alerts)
     record_run("RSS threat news",collect_rss)
     record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
     record_run("TAXII 2.1",collect_taxii,AttackObject)
