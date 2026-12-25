@@ -9,6 +9,7 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 from .db import Base, engine, SessionLocal
 from .models import Event, CollectorRun, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
+from .intelligence import router as intelligence_router
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -32,7 +33,8 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="CyberPulse API", version="0.4.0", lifespan=lifespan)
+app = FastAPI(title="CyberPulse API", version="0.5.0", lifespan=lifespan)
+app.include_router(intelligence_router)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
 
 
