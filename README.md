@@ -327,3 +327,5 @@ The dashboard exposes these capabilities under **Advanced Threat Intel**. All vi
 - `GET /api/advanced-intel/attack-coverage` — aggregate explicit ATT&CK technique references and stored event-to-technique correlations by tactic, with source evidence and limitations.
 
 ATT&CK coverage is a measure of technique mapping in collected public intelligence, not the defensive detection coverage of an organization. Unmapped events are not treated as proof that no technique applies.
+
+- `GET /api/advanced-intel/campaigns` — ATT&CK campaign profiles with separately reported framework relationships and stored event/IOC correlation evidence. Assessment states distinguish `telemetry_linked`, `framework_context_only` and `unassessed`; no actor attribution is inferred.
