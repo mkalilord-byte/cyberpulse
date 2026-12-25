@@ -1,7 +1,8 @@
 import {useEffect,useState} from 'react';
 type Runtime={status:string;heartbeat_at:string|null;heartbeat_age_seconds:number|null;process_started_at:string|null;cycle_started_at:string|null;cycle_finished_at:string|null;next_cycle_at:string|null;cycle_number:number;consecutive_failures:number;last_error:string|null;last_cycle_duration_seconds:number|null;successful_sources:number;failed_sources:number;skipped_sources:number};
 type Source={name:string;status:string;last_started_at:string|null;last_finished_at:string|null;age_seconds:number|null;items_before:number|null;items_after:number|null;items_added:number|null;last_error:string|null};
-type Health={runtime:Runtime;database:{status:string;inventory:Record<string,number>};sources:Source[];source_summary:Record<string,number>;collector_interval_seconds:number;checked_at:string;diagnostics:string[]};
+type Quality={events_missing_published_at:number;events_published_at_coverage:number|null;vulnerabilities_total:number;vulnerabilities_with_cvss:number;vulnerabilities_cvss_coverage:number|null;vulnerabilities_with_epss:number;vulnerabilities_epss_coverage:number|null;iocs_scored:number;iocs_scoring_coverage:number|null;iocs_fresh_30d:number;iocs_freshness_coverage:number|null};
+type Health={runtime:Runtime;database:{status:string;inventory:Record<string,number>};quality:Quality;sources:Source[];source_summary:Record<string,number>;collector_interval_seconds:number;checked_at:string;diagnostics:string[]};
 const date=(v:string|null)=>v?new Date(v).toLocaleString():'—';
 const age=(n:number|null)=>n===null?'Never':n<60?n+'s ago':n<3600?Math.floor(n/60)+'m ago':n<86400?Math.floor(n/3600)+'h ago':Math.floor(n/86400)+'d ago';
 const label=(v:string)=>v.replaceAll('_',' ').replaceAll('-',' ');
@@ -21,6 +22,15 @@ export default function CollectorHealth(){
     <div><small>NEXT SCHEDULED CYCLE</small><strong>{date(rt.next_cycle_at)}</strong><span>Interval: {Math.round(data.collector_interval_seconds/60)} minutes</span></div>
    </div>
    <div className="collectorHealthStats"><div><b>{ss.success||0}</b><span>SUCCESS</span></div><div><b>{ss.failed||0}</b><span>FAILED</span></div><div><b>{ss.skipped||0}</b><span>SKIPPED / OPTIONAL</span></div><div><b>{ss.stale||0}</b><span>STALE</span></div><div><b>{ss.awaiting_first_run||0}</b><span>NOT STARTED</span></div><div><b>{rt.consecutive_failures}</b><span>CONSECUTIVE CYCLE FAILURES</span></div></div>
+   <div className="collectorQuality"><div className="collectorQualityTitle"><h4>Intelligence data quality</h4><small>Coverage reflects available fields in the current database, not the quality of the source's underlying claims.</small></div>
+    <div className="collectorQualityGrid">
+     <div><span>Event timestamp coverage</span><b>{data.quality.events_published_at_coverage===null?'—':data.quality.events_published_at_coverage+'%'}</b><small>{data.quality.events_missing_published_at.toLocaleString()} events without publication date</small></div>
+     <div><span>Vulnerability CVSS coverage</span><b>{data.quality.vulnerabilities_cvss_coverage===null?'—':data.quality.vulnerabilities_cvss_coverage+'%'}</b><small>{data.quality.vulnerabilities_with_cvss.toLocaleString()} / {data.quality.vulnerabilities_total.toLocaleString()} vulnerabilities</small></div>
+     <div><span>Vulnerability EPSS coverage</span><b>{data.quality.vulnerabilities_epss_coverage===null?'—':data.quality.vulnerabilities_epss_coverage+'%'}</b><small>{data.quality.vulnerabilities_with_epss.toLocaleString()} / {data.quality.vulnerabilities_total.toLocaleString()} vulnerabilities</small></div>
+     <div><span>IOC reputation scoring</span><b>{data.quality.iocs_scoring_coverage===null?'—':data.quality.iocs_scoring_coverage+'%'}</b><small>{data.quality.iocs_scored.toLocaleString()} / {data.database.inventory.iocs.toLocaleString()} indicators scored</small></div>
+     <div><span>IOC freshness · 30 days</span><b>{data.quality.iocs_freshness_coverage===null?'—':data.quality.iocs_freshness_coverage+'%'}</b><small>{data.quality.iocs_fresh_30d.toLocaleString()} / {data.database.inventory.iocs.toLocaleString()} indicators recently observed</small></div>
+    </div>
+   </div>
    <div className="collectorInventory"><div><h4>Database inventory</h4><small>Records currently visible to the API</small></div>{Object.entries(data.database.inventory).map(([k,v])=><div key={k}><b>{v.toLocaleString()}</b><span>{label(k)}</span></div>)}</div>
    {(rt.last_error||rt.failed_sources>0)&&<div className="collectorRuntimeError"><b>Latest runtime warning</b><p>{rt.last_error||String(rt.failed_sources)+' source task(s) failed in the latest cycle.'}</p></div>}
    <div className="collectorSourceTableWrap"><div className="collectorSourceTableTitle"><h4>Source execution status</h4><small>Stale means no completed run within twice the configured collection interval.</small></div>
