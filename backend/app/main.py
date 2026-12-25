@@ -13,6 +13,7 @@ from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackR
 from .intelligence import router as intelligence_router
 from .fusion import router as fusion_router
 from .org_intel import router as org_intel_router
+from .analysis import router as analysis_router
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -64,6 +65,7 @@ app = FastAPI(title="CyberPulse API", version="0.5.0", lifespan=lifespan)
 app.include_router(intelligence_router)
 app.include_router(fusion_router)
 app.include_router(org_intel_router)
+app.include_router(analysis_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
