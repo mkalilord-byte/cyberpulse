@@ -14,6 +14,7 @@ from .intelligence import router as intelligence_router
 from .fusion import router as fusion_router
 from .org_intel import router as org_intel_router
 from .analysis import router as analysis_router
+from .strategic_risk import router as strategic_risk_router
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -58,6 +59,11 @@ async def lifespan(app: FastAPI):
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_created_at ON alert_events(created_at DESC)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_deliveries_event_channel ON alert_channel_deliveries(event_id,channel)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_campaign_lifecycle_updated_at ON campaign_lifecycle_states(updated_at DESC)")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS strategic_risk_snapshots (
+            id BIGSERIAL PRIMARY KEY, generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            payload JSONB NOT NULL
+        )""")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_strategic_risk_snapshots_generated_at ON strategic_risk_snapshots(generated_at DESC)")
     yield
 
 
@@ -66,6 +72,7 @@ app.include_router(intelligence_router)
 app.include_router(fusion_router)
 app.include_router(org_intel_router)
 app.include_router(analysis_router)
+app.include_router(strategic_risk_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
