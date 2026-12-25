@@ -78,14 +78,14 @@ export default function IntelligenceWorkbench(){
     <div className="intelBlock"><div className="intelHeading"><h4>Priority assessments</h4><span>{fusionAssessments.length} clusters</span></div>
      {fusionAssessments.length===0?<p className="intelEmpty">No connected evidence clusters match the current search. This does not mean no threat exists.</p>:fusionAssessments.map((a:any)=><article key={a.id}>
       <div className="intelItemHead"><b>{a.subject}</b><span className={'fusionPriority fusion-'+a.priority}>{a.priority.toUpperCase()}</span></div>
-      <div className="intelPills"><span>Risk index {a.risk_score===null?'—':a.risk_score+'/100'}</span><span>Coverage {a.coverage}%</span><span>{a.entities} entities</span><span>{a.relationships} links</span></div>
+      <div className="intelPills"><span>Risk index {a.risk_score===null?'—':a.risk_score+'/100'}</span><span>Coverage {a.coverage}%</span><span>{a.entities} entities</span><span>{a.relationships} links</span><span>{a.shared_infrastructure_links} shared-infra links</span><span>Time span {a.temporal_span_hours}h</span></div>
       <details><summary>Inspect supporting evidence ({a.evidence.length})</summary>{a.evidence.map((e:any)=><div className="fusionEvidence" key={e.id}><b>{e.kind}</b><span>{e.name}</span><small>{e.source} · {e.score===null?'not scored':e.score+'/100'}</small>{e.url&&<a href={e.url} target="_blank" rel="noreferrer">Source ↗</a>}</div>)}</details>
      </article>)}
      <p className="attackFoot">Risk index = mean of available IOC reputation and vulnerability priority scores. Coverage is the share of cluster entities with a score. Neither is a probability.</p>
     </div>
     <div className="intelBlock"><div className="intelHeading"><h4>Evidence clusters</h4><span>{fusionClusters.length} clusters</span></div>
      {fusionClusters.length===0?<p className="intelEmpty">No multi-entity clusters are currently available.</p>:fusionClusters.slice(0,20).map((c:any)=><article key={c.id}>
-      <div className="intelItemHead"><b>{c.name}</b><span>{c.node_count} nodes · {c.edge_count} links</span></div>
+      <div className="intelItemHead"><b>{c.name}</b><span>{c.node_count} nodes · {c.edge_count} links · {c.shared_infrastructure_links} reuse links</span></div>
       <div className="intelPills">{Object.entries(c.kinds||{}).map(([k,v])=><span key={k}>{k}: {String(v)}</span>)}<span>Max link confidence {c.max_edge_confidence}%</span></div>
       <details><summary>View relationships and provenance</summary>{c.edges.map((e:any)=><div className="fusionEvidence" key={e.id}><b>{e.type}</b><span>{e.source} ↔ {e.target}</span><small>{e.confidence===null?'Published STIX relation · no confidence score':'Recorded correlation confidence: '+e.confidence+'%'}</small><small>{typeof e.evidence==='string'?e.evidence:JSON.stringify(e.evidence)}</small>{e.provenance&&<small>{e.provenance}</small>}</div>)}</details>
      </article>)}
