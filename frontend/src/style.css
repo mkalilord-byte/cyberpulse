@@ -314,3 +314,14 @@
 .workspace>footer{margin-top:40px}
 @media(max-width:850px){.appShell{grid-template-columns:190px minmax(0,1fr)}.sidebar{padding:18px 10px}.workspace{padding:0 22px}}
 @media(max-width:650px){.appShell{display:block}.sidebar{position:sticky;top:0;height:auto;padding:10px 12px;border-right:0;border-bottom:1px solid #1b2b40}.sidebarBrand{padding:0 4px 10px;border:0}.sidebarBrand .logo{width:32px;height:32px;font-size:19px}.sidebarBrand b{font-size:14px}.sidebarLabel,.sidebarBottom{display:none}.sideNav{display:flex;overflow-x:auto;gap:5px;padding-top:8px}.sideNav button{width:auto;white-space:nowrap;flex:0 0 auto;padding:8px 10px;font-size:10px}.sideNav button span{display:none}.workspace{padding:0 16px}.topbar{height:72px}.topbar .live{display:none}.workspace>.hero{padding:30px 0 22px}}
+
+
+/* Full-bleed application layout */
+html,body,#root{width:100%;min-height:100%;margin:0}
+.appShell{width:100%;max-width:none;min-height:100vh;margin:0}
+.workspace{width:100%;max-width:none;min-width:0;margin:0;padding-left:clamp(18px,2.5vw,42px);padding-right:clamp(18px,2.5vw,42px)}
+@media print{
+ @page{margin:0}
+ html,body,#root,.appShell{width:100%;max-width:none;margin:0}
+ .sidebar{position:static}
+}
