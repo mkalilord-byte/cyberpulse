@@ -51,6 +51,12 @@ class IOC(Base):
     reference: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     tags: Mapped[str] = mapped_column(Text, default="[]")
     reporter: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    reputation_score: Mapped[float | None] = mapped_column(Float, nullable=True, index=True)
+    confidence_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    freshness_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source_count: Mapped[int] = mapped_column(Integer, default=1)
+    scoring_evidence: Mapped[str] = mapped_column(Text, default="{}")
+    scoring_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
