@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, DateTime, Integer, Index
+from sqlalchemy import String, Text, DateTime, Integer, Float, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -17,5 +17,10 @@ class Event(Base):
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     external_id: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    cvss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    cvss_severity: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    epss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    epss_percentile: Mapped[float | None] = mapped_column(Float, nullable=True)
+    enrichment_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 Index("ix_events_category_published", Event.category, Event.published_at)
