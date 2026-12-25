@@ -24,7 +24,7 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - Actor links require an official STIX `uses` relationship between an intrusion set and the matched software object. Campaign links additionally require a STIX `attributed-to` relationship connecting the campaign and actor.
 - Every link records the matched feed value, software STIX ID, relationship ID/type/direction, relationship description, scoring confidence and interpretation.
 - These are contextual intelligence associations, not attribution of an IOC, malware sample or event to a threat actor/campaign.
-- `GET /api/intelligence/graph` returns nodes and provenance-bearing edges; optional `q` filters by indicator, malware family, actor, campaign or event.
+- `GET /api/intelligence/graph` returns IOC, software, actor, campaign, event and technique nodes with provenance-bearing edges. The API expands actor/campaign correlations into explicit IOC → software → actor → campaign paths using the stored exact-name match and official STIX relationship evidence. Optional `q` searches nodes and retains their adjacent path.
 
 ## Automatic intelligence correlation
 - Rebuilds explainable links after each collector cycle across IOC records, public events and MITRE ATT&CK Enterprise STIX objects.
