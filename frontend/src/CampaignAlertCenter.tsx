@@ -6,6 +6,7 @@ type Lifecycle={hypothesis_id:string;label:string;status:string;confidence_score
 export default function CampaignAlertCenter(){
  const [alerts,setAlerts]=useState<AlertItem[]>([]),[lifecycle,setLifecycle]=useState<Lifecycle[]>([]);
  const [summary,setSummary]=useState<any>(null),[error,setError]=useState('');
+ const [query,setQuery]=useState(''),[severityFilter,setSeverityFilter]=useState('all'),[categoryFilter,setCategoryFilter]=useState('all');
  const load=async()=>{try{
   const responses=await Promise.all([fetch('/api/fusion/alert-events?limit=100'),fetch('/api/fusion/alert-summary'),fetch('/api/fusion/campaign-lifecycle?limit=100')]);
   if(responses.some(x=>!x.ok))throw new Error('alert api');
@@ -14,19 +15,29 @@ export default function CampaignAlertCenter(){
  }catch{setError('Alert Center API non disponibile. Lo storico sarà visibile quando il collector avrà creato le tabelle e completato un ciclo.')}};
  useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[]);
  const pending=alerts.reduce((n,a)=>n+(a.deliveries||[]).filter(d=>d.status==='pending'||d.status==='failed').length,0);
+ const categories=Array.from(new Set(alerts.map(a=>a.category))).sort();
+ const visibleAlerts=alerts.filter(a=>(severityFilter==='all'||a.severity===severityFilter)
+  &&(categoryFilter==='all'||a.category===categoryFilter)
+  &&(!query.trim()||[a.title,a.message,a.category,a.hypothesis_id||'',JSON.stringify(a.evidence||[])].join(' ').toLowerCase().includes(query.trim().toLowerCase())));
  return <section className="campaignAlertCenter">
-  <div className="toolbar"><div><h3>Campaign Alerting & Early Warning</h3><p>Server-side campaign lifecycle, notification history and per-channel delivery telemetry.</p></div><button onClick={load}>Refresh alerts</button></div>
+  <div className="toolbar"><div><h3>Proactive Alert Center</h3><p>Unified vulnerability, IOC and campaign alerts with evidence provenance and per-channel delivery telemetry.</p></div><button onClick={load}>Refresh alerts</button></div>
   {error&&<p className="analystError">{error}</p>}
   <div className="alertCenterStats">
    <div><b>{summary?.total??0}</b><span>STORED ALERTS</span></div><div><b>{summary?.critical??0}</b><span>CRITICAL</span></div>
    <div><b>{summary?.high??0}</b><span>HIGH</span></div><div><b>{summary?.last_24h??0}</b><span>LAST 24 HOURS</span></div>
    <div><b>{pending}</b><span>PENDING / FAILED</span></div><div><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></div>
   </div>
+  <div className="alertFilters">
+   <input aria-label="Search alerts" placeholder="Search CVE, IOC, campaign or evidence…" value={query} onChange={e=>setQuery(e.target.value)}/>
+   <select aria-label="Filter alert severity" value={severityFilter} onChange={e=>setSeverityFilter(e.target.value)}><option value="all">All severities</option><option value="critical">Critical</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+   <select aria-label="Filter alert category" value={categoryFilter} onChange={e=>setCategoryFilter(e.target.value)}><option value="all">All categories</option>{categories.map(x=><option key={x} value={x}>{x.replaceAll('-',' ')}</option>)}</select>
+   <button onClick={()=>{setQuery('');setSeverityFilter('all');setCategoryFilter('all')}}>Clear filters</button>
+  </div>
   <div className="alertChannelLegend"><span>Dashboard · persistent</span><span>Telegram · immediate</span><span>Email · detailed</span><span>Webhook · integrations</span></div>
   {summary?.deliveries?.length>0&&<div className="alertDeliveryList">{summary.deliveries.map((d:any,i:number)=><span key={d.channel+i}>{d.channel}: {d.status} · {d.count}</span>)}</div>}
   <div className="alertCenterGrid">
-   <div className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{alerts.length} recent alerts</span></div>
-    {alerts.length===0?<p className="intelEmpty">No campaign early-warning notifications recorded yet. Monitoring runs in the collector, independently of this page.</p>:<div className="alertEventList">{alerts.map(a=><article key={a.id}>
+   <div className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{visibleAlerts.length} shown · {alerts.length} total</span></div>
+    {visibleAlerts.length===0?<p className="intelEmpty">No alerts match the current filters. Monitoring runs in the collector, independently of this page.</p>:<div className="alertEventList">{visibleAlerts.map(a=><article key={a.id}>
      <div className="alertEventHead"><span className={'alertSeverity alert-'+a.severity}>{a.severity.toUpperCase()}</span><small>{new Date(a.created_at).toLocaleString()}</small></div>
      <b>{a.title}</b><p>{a.message}</p>
      <div className="alertDeliveryList">{(a.deliveries||[]).map((d,i)=><span key={d.channel+i} className={'delivery-'+d.status}>{d.channel}: {d.status}{d.attempts?' · '+d.attempts+' attempts':''}</span>)}</div>
