@@ -1,0 +1,47 @@
+import {useEffect,useState} from 'react';
+
+type Delivery={channel:string;status:string;attempts:number;delivered_at:string|null;last_error:string|null};
+type AlertItem={id:number;category:string;severity:string;title:string;message:string;hypothesis_id:string|null;evidence:any[];created_at:string;deliveries:Delivery[]};
+type Lifecycle={hypothesis_id:string;label:string;status:string;confidence_score:number;risk_score:number|null;signal_count:number;first_seen_at:string;last_seen_at:string;missed_checks:number;history:any[]};
+export default function CampaignAlertCenter(){
+ const [alerts,setAlerts]=useState<AlertItem[]>([]),[lifecycle,setLifecycle]=useState<Lifecycle[]>([]);
+ const [summary,setSummary]=useState<any>(null),[error,setError]=useState('');
+ const load=async()=>{try{
+  const responses=await Promise.all([fetch('/api/fusion/alert-events?limit=100'),fetch('/api/fusion/alert-summary'),fetch('/api/fusion/campaign-lifecycle?limit=100')]);
+  if(responses.some(x=>!x.ok))throw new Error('alert api');
+  const [a,s,l]=await Promise.all(responses.map(x=>x.json()));
+  setAlerts(a.items||[]);setSummary(s);setLifecycle(l.items||[]);setError('');
+ }catch{setError('Alert Center API non disponibile. Lo storico sarà visibile quando il collector avrà creato le tabelle e completato un ciclo.')}};
+ useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[]);
+ const pending=alerts.reduce((n,a)=>n+(a.deliveries||[]).filter(d=>d.status==='pending'||d.status==='failed').length,0);
+ return <section className="campaignAlertCenter">
+  <div className="toolbar"><div><h3>Campaign Alerting & Early Warning</h3><p>Server-side campaign lifecycle, notification history and per-channel delivery telemetry.</p></div><button onClick={load}>Refresh alerts</button></div>
+  {error&&<p className="analystError">{error}</p>}
+  <div className="alertCenterStats">
+   <div><b>{summary?.total??0}</b><span>STORED ALERTS</span></div><div><b>{summary?.critical??0}</b><span>CRITICAL</span></div>
+   <div><b>{summary?.high??0}</b><span>HIGH</span></div><div><b>{summary?.last_24h??0}</b><span>LAST 24 HOURS</span></div>
+   <div><b>{pending}</b><span>PENDING / FAILED</span></div><div><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></div>
+  </div>
+  <div className="alertChannelLegend"><span>Dashboard · persistent</span><span>Telegram · immediate</span><span>Email · detailed</span><span>Webhook · integrations</span></div>
+  <div className="alertCenterGrid">
+   <div className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{alerts.length} recent alerts</span></div>
+    {alerts.length===0?<p className="intelEmpty">No campaign early-warning notifications recorded yet. Monitoring runs in the collector, independently of this page.</p>:<div className="alertEventList">{alerts.map(a=><article key={a.id}>
+     <div className="alertEventHead"><span className={'alertSeverity alert-'+a.severity}>{a.severity.toUpperCase()}</span><small>{new Date(a.created_at).toLocaleString()}</small></div>
+     <b>{a.title}</b><p>{a.message}</p>
+     <div className="alertDeliveryList">{(a.deliveries||[]).map((d,i)=><span key={d.channel+i} className={'delivery-'+d.status}>{d.channel}: {d.status}{d.attempts?' · '+d.attempts+' attempts':''}</span>)}</div>
+     {a.hypothesis_id&&<small className="alertHypothesis">{a.hypothesis_id}</small>}
+     {a.evidence?.length>0&&<details><summary>Evidence ({a.evidence.length})</summary>{a.evidence.slice(0,12).map((e:any,i:number)=><p key={i}><b>{e.label||e.signal}</b> · {e.detail}{e.url&&<> · <a href={e.url} target="_blank" rel="noreferrer">source ↗</a></>}</p>)}</details>}
+    </article>)}</div>}
+   </div>
+   <div className="intelBlock"><div className="intelHeading"><h4>Server-side campaign lifecycle</h4><span>{lifecycle.length} tracked</span></div>
+    {lifecycle.length===0?<p className="intelEmpty">Lifecycle records appear after the first successful campaign detection run.</p>:<div className="serverLifecycleList">{lifecycle.slice(0,60).map(x=><article key={x.hypothesis_id}>
+     <div className="intelItemHead"><b>{x.label}</b><span className={'lifecycleStatus lifecycle-'+x.status}>{x.status.replaceAll('-',' ').toUpperCase()}</span></div>
+     <div className="intelPills"><span>Confidence {x.confidence_score}/100</span><span>Risk {x.risk_score??'—'}</span><span>{x.signal_count} signal families</span><span>Missed checks {x.missed_checks}</span></div>
+     <small>First seen {new Date(x.first_seen_at).toLocaleString()} · Last seen {new Date(x.last_seen_at).toLocaleString()}</small>
+     {x.history?.length>0&&<details><summary>Lifecycle history ({x.history.length})</summary>{x.history.slice(-8).reverse().map((h:any,i:number)=><p key={i}>{h.status} · {new Date(h.at).toLocaleString()} · {h.reason}</p>)}</details>}
+    </article>)}</div>}
+   </div>
+  </div>
+  <p className="attackFoot">Campaign confidence and risk are separate heuristic measures, not probabilities or attribution. Dormant / not currently detected means absent from successful detection refreshes; it does not prove campaign termination. Delivery retries are independent per channel.</p>
+ </section>;
+}
