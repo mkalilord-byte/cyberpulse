@@ -5,7 +5,7 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float
-from alert_rules import assess_vulnerability_alert
+from alert_rules import assess_vulnerability_alert, format_alert_message
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -368,11 +368,12 @@ def retry_pending_alert_deliveries():
         try:
             if channel=="telegram":
                 response=requests.post("https://api.telegram.org/bot"+os.getenv("TELEGRAM_BOT_TOKEN","")+"/sendMessage",
-                    json={"chat_id":os.getenv("TELEGRAM_CHAT_ID"),"text":("CyberPulse | "+severity.upper()+"\n"+title+"\n"+message)[:3900]},timeout=15)
+                    json={"chat_id":os.getenv("TELEGRAM_CHAT_ID"),
+                          "text":format_alert_message(severity,title,message,evidence,3900)},timeout=15)
                 response.raise_for_status();ok=True
             elif channel=="email":
                 msg=EmailMessage();msg["Subject"]="[CyberPulse]["+severity.upper()+"] "+title[:180]
-                msg["From"]=os.getenv("SMTP_FROM");msg["To"]=os.getenv("ALERT_EMAIL_TO");msg.set_content(message)
+                msg["From"]=os.getenv("SMTP_FROM");msg["To"]=os.getenv("ALERT_EMAIL_TO");msg.set_content(format_alert_message(severity,title,message,evidence,12000))
                 host=os.getenv("SMTP_HOST");port=int(os.getenv("SMTP_PORT","587"))
                 if os.getenv("SMTP_USE_SSL","false").lower()=="true":
                     with smtplib.SMTP_SSL(host,port,timeout=20) as smtp:
