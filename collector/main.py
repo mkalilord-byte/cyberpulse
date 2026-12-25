@@ -468,12 +468,12 @@ def correlate_intelligence():
                         created+=1
         for event in events:
             text_value=" ".join((event.title or "",event.summary or "",event.external_id or ""))
-            cves=set(re.findall(r"\\bCVE-\\d{4}-\\d{4,}\\b",text_value,re.IGNORECASE))
+            cves=set(re.findall(r"\bCVE-\d{4}-\d{4,}\b",text_value,re.IGNORECASE))
             if not cves:continue
             event_text=" ".join((event.title or "",event.summary or "",event.url or "",event.external_id or ""))
             for obj in attack:
                 if obj.object_type not in {"malware","tool","attack-pattern","intrusion-set","campaign"}:continue
-                refs=set(re.findall(r"\\bCVE-\\d{4}-\\d{4,}\\b",obj.description or "",re.IGNORECASE))
+                refs=set(re.findall(r"\bCVE-\d{4}-\d{4,}\b",obj.description or "",re.IGNORECASE))
                 for cve in cves & refs:
                     session.add(IntelligenceCorrelation(correlation_key=f"event-attack-cve:{event.id}:{obj.id}:{cve.upper()}",
                         event_id=event.id,attack_object_id=obj.id,correlation_type="event_attack_cve",confidence=90,
