@@ -104,20 +104,22 @@ def notify(event):
                 if user: smtp.login(user,password)
                 smtp.send_message(msg)
         except Exception as e: logging.warning("Email notification failed: %s",e)
-def record_run(source, fn):
+def record_run(source, fn, count_model=Event):
     started=datetime.now(timezone.utc)
-    with Session() as session: before=session.query(func.count(Event.id)).scalar() or 0
+    with Session() as session: before=session.query(func.count(count_model.id)).scalar() or 0
     run=CollectorRun(source_name=source,status="running",started_at=started,items_before=before,items_after=before)
     with Session() as session: session.add(run); session.commit(); run_id=run.id
     try:
-        fn()
+        result=fn()
         with Session() as session:
             after=session.query(func.count(count_model.id)).scalar() or 0
-            row=session.get(CollectorRun,run_id); row.status="success"; row.finished_at=datetime.now(timezone.utc); row.items_after=after; session.commit()
+            row=session.get(CollectorRun,run_id); row.status="skipped" if result is False else "success"
+            row.finished_at=datetime.now(timezone.utc); row.items_after=after; session.commit()
     except Exception as exc:
         with Session() as session:
-            after=session.query(func.count(Event.id)).scalar() or 0
-            row=session.get(CollectorRun,run_id); row.status="failed"; row.finished_at=datetime.now(timezone.utc); row.items_after=after; row.error=str(exc)[:4000]; session.commit()
+            after=session.query(func.count(count_model.id)).scalar() or 0
+            row=session.get(CollectorRun,run_id); row.status="failed"; row.finished_at=datetime.now(timezone.utc)
+            row.items_after=after; row.error=str(exc)[:4000]; session.commit()
         logging.exception("Collector source %s failed",source)
 
 def collect_kev():
@@ -176,8 +178,64 @@ def collect_rss():
                 store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
         except Exception as e:logging.warning("RSS failed %s: %s",url,e)
 
+
+ATTACK_STIX_URL=os.getenv("MITRE_ATTACK_STIX_URL","https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json")
+ATTACK_TYPES={"attack-pattern","x-mitre-tactic","intrusion-set","malware","tool","course-of-action","x-mitre-matrix"}
+
+def stix_datetime(value):
+    if not value:return None
+    try:return datetime.fromisoformat(value.replace("Z","+00:00"))
+    except (TypeError,ValueError):return None
+
+def mitre_external_ref(obj):
+    for ref in obj.get("external_references",[]):
+        if ref.get("source_name")=="mitre-attack":return ref.get("external_id"),ref.get("url")
+    return None,None
+
+def collect_attack():
+    with Session() as session:
+        latest=session.query(CollectorRun).filter_by(source_name="MITRE ATT&CK Enterprise",status="success").order_by(CollectorRun.finished_at.desc()).first()
+        if latest and latest.finished_at and datetime.now(timezone.utc)-latest.finished_at < timedelta(hours=24):return False
+    response=requests.get(ATTACK_STIX_URL,timeout=180,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response.raise_for_status()
+    objects=response.json().get("objects",[])
+    accepted={}
+    for obj in objects:
+        if obj.get("type") not in ATTACK_TYPES:continue
+        if obj.get("type") in {"x-mitre-tactic","x-mitre-matrix"} and not obj.get("id","").startswith("x-mitre-"):continue
+        stix_id=obj.get("id")
+        if not stix_id:continue
+        external_id,url=mitre_external_ref(obj)
+        if obj.get("type")=="attack-pattern" and not external_id:continue
+        phases=[p.get("phase_name") for p in obj.get("kill_chain_phases",[]) if p.get("phase_name")]
+        values={"stix_id":stix_id,"object_type":obj.get("type"),"external_id":external_id,
+            "name":(obj.get("name") or obj.get("type") or "Unnamed")[:500],
+            "description":(obj.get("description") or "")[:50000],"url":url,
+            "kill_chain_phases":json.dumps(phases),"platforms":json.dumps(obj.get("x_mitre_platforms",[]) or []),
+            "revoked":bool(obj.get("revoked",False)),"deprecated":bool(obj.get("x_mitre_deprecated",False)),
+            "modified_at":stix_datetime(obj.get("modified")),"source_version":"enterprise-attack"}
+        accepted[stix_id]=values
+    relationships=[obj for obj in objects if obj.get("type")=="relationship" and obj.get("id")]
+    with Session() as session:
+        for stix_id,values in accepted.items():
+            row=session.query(AttackObject).filter_by(stix_id=stix_id).first()
+            if row:
+                for key,value in values.items():setattr(row,key,value)
+            else:session.add(AttackObject(**values))
+        for obj in relationships:
+            values={"stix_id":obj["id"],"source_ref":obj.get("source_ref",""),"target_ref":obj.get("target_ref",""),
+                "relationship_type":obj.get("relationship_type","related-to"),"description":(obj.get("description") or "")[:10000],
+                "revoked":bool(obj.get("revoked",False)),"modified_at":stix_datetime(obj.get("modified"))}
+            row=session.query(AttackRelationship).filter_by(stix_id=values["stix_id"]).first()
+            if row:
+                for key,value in values.items():setattr(row,key,value)
+            else:session.add(AttackRelationship(**values))
+        session.commit()
+    logging.info("MITRE ATT&CK Enterprise synced: %d objects, %d relationships",len(accepted),len(relationships))
+
 while True:
     record_run("CISA KEV",collect_kev)
     record_run("RSS feeds",collect_rss)
     record_run("NVD + FIRST EPSS enrichment",enrich_kev)
+    record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
     time.sleep(max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900"))))
