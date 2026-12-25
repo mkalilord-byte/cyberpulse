@@ -227,7 +227,7 @@ def _organization_records(db, events):
             "matched_aliases":sorted({item["alias"] for _,items in matched for item in items}),
             "role_counts":dict(role_counts),"high_confidence_event_count":high_confidence,
             "potentially_affected_event_count":potentially_affected,
-            "event_ids":[e.id for e,_ in matched],
+            "event_ids":[e.id for e,_ in matched],"monthly_activity":_monthly_activity([e for e,_ in matched]),
             "events":[{**_event_dict(e),"organization_evidence":items} for e,items in matched[:30]]})
     return result
 
@@ -253,7 +253,7 @@ def _country_records(events):
             "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
             "last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
             "matched_terms":sorted({item["term"] for _,items in matched for item in items}),
-            "event_ids":[e.id for e,_ in matched],
+            "event_ids":[e.id for e,_ in matched],"monthly_activity":_monthly_activity([e for e,_ in matched]),
             "events":[{**_event_dict(e),"country_evidence":items} for e,items in matched[:30]]})
     return result
 
