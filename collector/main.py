@@ -187,6 +187,10 @@ def update_runtime(status=None, **values):
             session.add(row)
         row.heartbeat_at=now
         if status is not None:row.status=status
+        cycle_increment=values.pop("_cycle_increment",0)
+        failure_increment=values.pop("_failure_increment",0)
+        if cycle_increment:row.cycle_number=(row.cycle_number or 0)+cycle_increment
+        if failure_increment:row.consecutive_failures=(row.consecutive_failures or 0)+failure_increment
         for key,value in values.items():setattr(row,key,value)
         session.commit()
 
@@ -991,7 +995,7 @@ def run_cycle():
     except Exception as exc:
         duration=round(time.monotonic()-started_clock,2)
         update_runtime("failed",cycle_finished_at=datetime.now(timezone.utc),
-            consecutive_failures=CollectorRuntime.consecutive_failures+1,last_error=str(exc)[:4000],
+            _cycle_increment=1,_failure_increment=1,last_error=str(exc)[:4000],
             last_cycle_duration_seconds=duration)
         logging.exception("Unexpected collector cycle failure")
         raise
