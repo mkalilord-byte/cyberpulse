@@ -37,6 +37,25 @@ class CollectorRun(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class IOC(Base):
+    __tablename__ = "iocs"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ioc_value: Mapped[str] = mapped_column(String(2048), unique=True, index=True)
+    ioc_type: Mapped[str] = mapped_column(String(32), index=True)
+    source_name: Mapped[str] = mapped_column(String(80), index=True)
+    threat_type: Mapped[str] = mapped_column(String(120), default="unknown", index=True)
+    malware: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    first_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reference: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    tags: Mapped[str] = mapped_column(Text, default="[]")
+    reporter: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+Index("ix_iocs_type_source", IOC.ioc_type, IOC.source_name)
 Index("ix_events_category_published", Event.category, Event.published_at)
 Index("ix_collector_runs_source_started", CollectorRun.source_name, CollectorRun.started_at)
 
