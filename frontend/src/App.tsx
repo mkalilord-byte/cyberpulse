@@ -7,6 +7,8 @@ type AttackTechnique={external_id:string|null;name:string;description:string;tac
 type AttackSummary={objects:Record<string,number>;relationships:number;source:string};
 type IOCItem={id:number;ioc:string;type:string;source:string;threat_type:string;malware:string|null;confidence:number|null;first_seen:string|null;last_seen:string|null;reference:string|null;tags:string[];reporter:string|null};
 type IOCSummary={total:number;by_type:Record<string,number>;by_source:Record<string,number>;last_updated:string|null};
+type Correlation={id:number;type:string;confidence:number;evidence:string;ioc:string|null;ioc_type:string|null;malware:string|null;event_title:string|null;event_url:string|null;event_source:string|null;attack_name:string|null;attack_id:string|null;attack_type:string|null;attack_url:string|null};
+type CorrelationSummary={total:number;by_type:Record<string,number>};
 const API='/api';
 export default function App(){
  const [events,setEvents]=useState<Event[]>([]);
@@ -17,6 +19,8 @@ export default function App(){
  const [iocs,setIocs]=useState<IOCItem[]>([]);
  const [iocSummary,setIocSummary]=useState<IOCSummary>({total:0,by_type:{},by_source:{},last_updated:null});
  const [iocQuery,setIocQuery]=useState(''),[iocType,setIocType]=useState('all'),[iocSource,setIocSource]=useState(''),[iocMalware,setIocMalware]=useState('');
+ const [correlations,setCorrelations]=useState<Correlation[]>([]);
+ const [correlationSummary,setCorrelationSummary]=useState<CorrelationSummary>({total:0,by_type:{}});
  const [attackQuery,setAttackQuery]=useState('');
  const [category,setCategory]=useState('all'),[source,setSource]=useState(''),[severity,setSeverity]=useState(''),[q,setQ]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -34,9 +38,9 @@ export default function App(){
    if(iocType!=='all')iocParams.set('ioc_type',iocType);
    if(iocSource)iocParams.set('source',iocSource);
    if(iocMalware.trim())iocParams.set('malware',iocMalware.trim());
-   const [s,e,src,as,at,io,ios]=await Promise.all([fetch(`${API}/summary`),fetch(`${API}/events?${params.toString()}`),fetch(`${API}/sources`),fetch(`${API}/attack/summary`),fetch(`${API}/attack/techniques?limit=8&q=${encodeURIComponent(attackQuery)}`),fetch(`${API}/iocs?${iocParams.toString()}`),fetch(`${API}/iocs/summary`)]);
-   if(!s.ok||!e.ok||!src.ok||!as.ok||!at.ok||!io.ok||!ios.ok)throw new Error('API unavailable');
-   setSummary(await s.json());setEvents(await e.json());setSources(await src.json());setAttack(await as.json());setTechniques(await at.json());setIocs(await io.json());setIocSummary(await ios.json());setError('');
+   const [s,e,src,as,at,io,ios,co,cos]=await Promise.all([fetch(`${API}/summary`),fetch(`${API}/events?${params.toString()}`),fetch(`${API}/sources`),fetch(`${API}/attack/summary`),fetch(`${API}/attack/techniques?limit=8&q=${encodeURIComponent(attackQuery)}`),fetch(`${API}/iocs?${iocParams.toString()}`),fetch(`${API}/iocs/summary`),fetch(`${API}/correlations?limit=100`),fetch(`${API}/correlations/summary`)]);
+   if(!s.ok||!e.ok||!src.ok||!as.ok||!at.ok||!io.ok||!ios.ok||!co.ok||!cos.ok)throw new Error('API unavailable');
+   setSummary(await s.json());setEvents(await e.json());setSources(await src.json());setAttack(await as.json());setTechniques(await at.json());setIocs(await io.json());setIocSummary(await ios.json());setCorrelations(await co.json());setCorrelationSummary(await cos.json());setError('');
   }catch{setError('Unable to reach CyberPulse API. Check that the services are running.')}
   finally{setLoading(false)}
  }
@@ -83,6 +87,12 @@ export default function App(){
    <div className="iocFilters"><input aria-label="Search IOC" placeholder="Search IOC, malware or tag…" value={iocQuery} onChange={e=>setIocQuery(e.target.value)}/><select aria-label="IOC type" value={iocType} onChange={e=>setIocType(e.target.value)}><option value="all">All indicator types</option>{['ip','domain','url','md5','sha1','sha256','hash'].map(x=><option key={x} value={x}>{x.toUpperCase()}</option>)}</select><select aria-label="IOC source" value={iocSource} onChange={e=>setIocSource(e.target.value)}><option value="">All IOC sources</option><option value="ThreatFox">ThreatFox</option><option value="URLhaus">URLhaus</option></select><input aria-label="Malware family" placeholder="Malware family…" value={iocMalware} onChange={e=>setIocMalware(e.target.value)}/></div>
    {iocs.length===0?<div className="empty">No IOCs collected yet. Configure THREATFOX_AUTH_KEY and URLHAUS_AUTH_KEY in .env, then restart the collector.</div>:<div className="iocList">{iocs.map(i=><article key={i.id}><div className="iocTop"><span className="iocType">{i.type.toUpperCase()}</span><span>{i.source}</span><span className="iocConfidence">{i.confidence!==null?'Confidence '+i.confidence+'%':'Confidence n/a'}</span></div><code>{i.ioc}</code><p>{i.malware||'Malware family not specified'} · {i.threat_type}</p><div className="iocMeta"><span>First seen: {i.first_seen?new Date(i.first_seen).toLocaleString():'—'}</span><span>Last seen: {i.last_seen?new Date(i.last_seen).toLocaleString():'—'}</span>{i.tags.length>0&&<span>{i.tags.slice(0,5).join(' · ')}</span>}{i.reference&&<a href={i.reference} target="_blank" rel="noreferrer">Reference ↗</a>}</div></article>)}</div>}
    <p className="attackFoot">Sources: ThreatFox and URLhaus by abuse.ch. IOC records are observations from external feeds, not confirmation of current compromise. Last update: {iocSummary.last_updated?new Date(iocSummary.last_updated).toLocaleString():'not yet available'}.</p>
+  </section>
+  <section className="correlationPanel">
+   <div className="toolbar"><div><h3>Intelligence Correlations</h3><p>Automatic, explainable links across IOC, events and MITRE ATT&CK</p></div><span className="correlationTotal">{correlationSummary.total.toLocaleString()} LINKS</span></div>
+   <div className="correlationStats">{Object.entries(correlationSummary.by_type).map(([k,v])=><div key={k}><b>{v.toLocaleString()}</b><span>{k.replaceAll('_',' ').toUpperCase()}</span></div>)}</div>
+   {correlations.length===0?<div className="empty">Correlations will appear after IOC and ATT&CK data have been collected.</div>:<div className="correlationList">{correlations.map(x=><article key={x.id}><div className="correlationHead"><span>{x.type.replaceAll('_',' ').toUpperCase()}</span><b>{x.confidence}% CONFIDENCE</b></div><div className="correlationGraph"><div><small>IOC</small><code>{x.ioc||'—'}</code>{x.malware&&<small>{x.malware}</small>}</div><div className="correlationArrow">↔</div><div><small>{x.attack_type||'EVENT'}</small><strong>{x.attack_id?x.attack_id+' · ':''}{x.attack_name||x.event_title||'—'}</strong>{x.event_title&&x.attack_name&&<small>{x.event_title}</small>}</div></div><p>{x.evidence}</p><div className="correlationLinks">{x.event_url&&<a href={x.event_url} target="_blank" rel="noreferrer">Open event ↗</a>}{x.attack_url&&<a href={x.attack_url} target="_blank" rel="noreferrer">MITRE reference ↗</a>}</div></article>)}</div>}
+   <p className="attackFoot">Exact IOC-to-event matches and explicit CVE overlaps are high-confidence evidence. Malware-family-to-ATT&CK links use exact software names and documented STIX relationships; these are contextual associations, not proof of attribution.</p>
   </section>
   <section className="sourcePanel"><div className="toolbar"><div><h3>Data source health</h3><p>Latest collector execution status. A source appears after its first run.</p></div></div>
    {sources.length===0?<div className="empty">Collector telemetry will appear after the next collection cycle.</div>:<div className="sourceGrid">{sources.map(s=><article className="sourceCard" key={s.name}><div><b>{s.name}</b><span className={'status status-'+s.status}>{s.status}</span></div><small>Last run: {new Date(s.last_run).toLocaleString()}</small>{s.last_success&&<small>Last success: {new Date(s.last_success).toLocaleString()}</small>}{s.last_error&&<small className="sourceError">{s.last_error}</small>}</article>)}</div>}
