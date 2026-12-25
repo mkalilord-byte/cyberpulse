@@ -2,7 +2,19 @@
 
 Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional email/Telegram notifications.
 
-## Current capabilities\n- Collector execution telemetry for CISA KEV, RSS and NVD/FIRST enrichment, exposed through public source-health endpoints.\n- Initial CyberPulse Risk Score (0–100) with visible data coverage and contributing factors; it is a transparent heuristic, not an official severity standard.\n- Public dashboard source-health panel and risk indicators.\n\n## Included in MVP
+## Current capabilities
+- Collector execution telemetry for CISA KEV, RSS and NVD/FIRST enrichment, exposed through public source-health endpoints.
+- Initial CyberPulse Risk Score (0–100) with visible data coverage and contributing factors; it is a transparent heuristic, not an official severity standard.
+- Public dashboard source-health panel and risk indicators.
+
+## MITRE ATT&CK integration
+- Enterprise ATT&CK dataset ingested from the official MITRE ATT&CK STIX data repository.
+- STIX 2.1 objects stored with stable STIX IDs, ATT&CK external IDs, descriptions, platforms, tactics, revocation/deprecation state and modified timestamps.
+- Relationship objects retained for later group, software and technique correlation.
+- Daily synchronization, public read-only APIs and an ATT&CK explorer in the dashboard.
+- ATT&CK mappings are not automatically inferred from news text; no attribution is asserted without evidence.
+
+## Included in MVP
 - CISA Known Exploited Vulnerabilities (KEV) JSON ingestion.
 - RSS ingestion (BleepingComputer, The Hacker News, Krebs by default).
 - Deduplication by stable source key / URL.
@@ -36,7 +48,22 @@ Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or T
 - The MVP does not claim live global attack visibility. DDoS and ransomware claims require dedicated, separately validated sources.
 - Source URLs and publication timestamps are retained. Validate each source's terms before public redistribution.
 
-## Risk score methodology\nThe initial CyberPulse score uses only available factors and renormalizes weights over observed data: CVSS (25%), EPSS (35%), CISA KEV presence (25%) and documented ransomware evidence (15%). The API returns score, level, coverage and factors. Missing inputs are not treated as zero. The score is a CyberPulse heuristic and must not be interpreted as an official CVSS value or a substitute for organizational risk assessment.\n\n## Collector telemetry\nEach collection cycle records source, status, timestamps, event-store counts before/after, and a bounded error message. The public endpoints expose operational status only, not credentials or stack traces. RSS feeds are currently recorded as one logical source.\n\n## Security notes before public deployment
+## Risk score methodology
+The initial CyberPulse score uses only available factors and renormalizes weights over observed data: CVSS (25%), EPSS (35%), CISA KEV presence (25%) and documented ransomware evidence (15%). The API returns score, level, coverage and factors. Missing inputs are not treated as zero. The score is a CyberPulse heuristic and must not be interpreted as an official CVSS value or a substitute for organizational risk assessment.
+
+## Collector telemetry
+Each collection cycle records source, status, timestamps, event-store counts before/after, and a bounded error message. The public endpoints expose operational status only, not credentials or stack traces. RSS feeds are currently recorded as one logical source.
+
+## MITRE ATT&CK API
+- `GET /api/attack/summary`
+- `GET /api/attack/tactics`
+- `GET /api/attack/techniques?q=T1059&limit=100`
+- `GET /api/attack/techniques/{external_id}`
+- `GET /api/attack/groups`
+
+The collector downloads the Enterprise STIX 2.1 bundle from the [MITRE ATT&CK STIX data repository](https://github.com/mitre-attack/attack-stix-data) at most once per 24 hours after a successful synchronization. Override the bundle URL with `MITRE_ATTACK_STIX_URL` if needed.
+
+## Security notes before public deployment
 This Compose file binds web/API ports to loopback. Do not expose it directly to the Internet. Before public release add TLS reverse proxy, admin authentication, rate limiting, secure headers, backup/restore testing, monitoring, dependency scanning and source-specific licensing review. Keep all secrets in an untracked `.env` or secret manager.
 
 ## Repository layout
