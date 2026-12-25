@@ -37,7 +37,8 @@ def assess_vulnerability_alert(event, min_cvss=9.0, min_epss=0.50):
         reasons.append(
             "Exploit-DB public exploit reference: this does not establish exploitation in the wild"
         )
-    if cvss is not None and cvss >= float(min_cvss):
+    cvss_trigger = cvss is not None and cvss >= float(min_cvss)
+    if cvss_trigger:
         reasons.append("CVSS %.1f meets configured threshold %.1f" % (cvss, float(min_cvss)))
     if epss is not None and epss >= float(min_epss):
         reasons.append("EPSS %.1f%% meets configured threshold %.1f%%" % (epss * 100, float(min_epss) * 100))
@@ -50,7 +51,7 @@ def assess_vulnerability_alert(event, min_cvss=9.0, min_epss=0.50):
         else "public exploit reference" if is_exploit_reference
         else "priority vulnerability"
     )
-    severity = "critical" if is_kev or (cvss is not None and cvss >= 9.0) else "high"
+    severity = "critical" if is_kev or (cvss_trigger and cvss is not None and cvss >= 9.0) else "high"
     return {
         "category": category,
         "severity": severity,
