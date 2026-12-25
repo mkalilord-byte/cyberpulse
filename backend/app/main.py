@@ -32,6 +32,30 @@ async def lifespan(app: FastAPI):
         conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_evidence TEXT DEFAULT '{}' ")
         conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_updated_at TIMESTAMP WITH TIME ZONE")
         conn.exec_driver_sql("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS campaign_lifecycle_states (
+            hypothesis_id VARCHAR(160) PRIMARY KEY, label VARCHAR(500) NOT NULL,
+            status VARCHAR(40) NOT NULL, confidence_score INTEGER NOT NULL DEFAULT 0,
+            risk_score DOUBLE PRECISION NULL, signal_count INTEGER NOT NULL DEFAULT 0,
+            entity_ids TEXT NOT NULL DEFAULT '[]', first_seen_at TIMESTAMPTZ NOT NULL,
+            last_seen_at TIMESTAMPTZ NOT NULL, missed_checks INTEGER NOT NULL DEFAULT 0,
+            history TEXT NOT NULL DEFAULT '[]', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_events (
+            id BIGSERIAL PRIMARY KEY, fingerprint VARCHAR(64) NOT NULL UNIQUE,
+            category VARCHAR(64) NOT NULL, severity VARCHAR(24) NOT NULL,
+            title VARCHAR(500) NOT NULL, message TEXT NOT NULL DEFAULT '',
+            hypothesis_id VARCHAR(160) NULL, evidence TEXT NOT NULL DEFAULT '[]',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_channel_deliveries (
+            id BIGSERIAL PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES alert_events(id) ON DELETE CASCADE,
+            channel VARCHAR(32) NOT NULL, status VARCHAR(24) NOT NULL DEFAULT 'pending',
+            attempts INTEGER NOT NULL DEFAULT 0, last_attempt_at TIMESTAMPTZ NULL,
+            delivered_at TIMESTAMPTZ NULL, last_error TEXT NULL
+        )""")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_created_at ON alert_events(created_at DESC)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_deliveries_event_channel ON alert_channel_deliveries(event_id,channel)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_campaign_lifecycle_updated_at ON campaign_lifecycle_states(updated_at DESC)")
     yield
 
 
