@@ -8,6 +8,7 @@ type Timeline={kind:string;id:string;title:string;description:string;timestamp:s
 type Quality={generated_at:string;counts:Record<string,number>;checks:Record<string,number>;sources:Record<string,{status:string;started_at:string|null;finished_at:string|null;error:string}>;notes:string[]};
 type CaseEvidence={id:string;kind:string;label:string;reference:string;addedAt:string};
 type InvestigationCase={id:string;title:string;status:'open'|'closed';createdAt:string;updatedAt:string;notes:string;evidence:CaseEvidence[]};
+type AnalystResult={query:string;analysis:string;method:string;model:string|null;evidence:{events:{id:number;title:string;source:string;url:string;cvss:number|null;epss:number|null;kev:boolean}[];iocs:{id:number;value:string;type:string;reputation:number|null;confidence:number|null;source:string}[];attack_objects:{id:number;name:string;type:string;external_id:string|null;url:string|null}[];correlations:{id:number;type:string;confidence:number}[]};caveats:string[]};
 const API='/api/intelligence';
 const date=(v:string|null)=>v?new Date(v).toLocaleString():'Date not supplied';
 const clean=(s:string)=>s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').trim();
@@ -20,6 +21,10 @@ export default function IntelligenceWorkbench(){
  const [timeline,setTimeline]=useState<Timeline[]>([]);
  const [summary,setSummary]=useState<Record<string,number>>({});
  const [quality,setQuality]=useState<Quality|null>(null);
+ const [analystQuery,setAnalystQuery]=useState('');
+ const [analystResult,setAnalystResult]=useState<AnalystResult|null>(null);
+ const [analystLoading,setAnalystLoading]=useState(false);
+ const [analystError,setAnalystError]=useState('');
  const [cases,setCases]=useState<InvestigationCase[]>(()=>{try{return JSON.parse(localStorage.getItem('cyberpulse.casebook.v1')||'[]')}catch{return[]}});
  const [activeCase,setActiveCase]=useState('');
  const [newCaseTitle,setNewCaseTitle]=useState('');
@@ -33,6 +38,7 @@ export default function IntelligenceWorkbench(){
  const addEvidence=()=>{if(!selectedCase||!evidenceLabel.trim())return;const item:CaseEvidence={id:crypto.randomUUID(),kind:evidenceKind,label:evidenceLabel.trim(),reference:evidenceReference.trim(),addedAt:new Date().toISOString()};updateCase({evidence:[...selectedCase.evidence,item]});setEvidenceLabel('');setEvidenceReference('')};
  const exportCasebook=()=>{const blob=new Blob([JSON.stringify({format:'CyberPulse Casebook',version:1,exportedAt:new Date().toISOString(),cases},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='cyberpulse-casebook.json';a.click();URL.revokeObjectURL(url)};
  const deleteCase=()=>{if(!activeCase)return;setCases(prev=>prev.filter(x=>x.id!==activeCase));setActiveCase('')};
+ const runAnalyst=async()=>{const q=analystQuery.trim();if(q.length<3)return;setAnalystLoading(true);setAnalystError('');try{const response=await fetch(`${API}/analyst?query=${encodeURIComponent(q)}`);if(!response.ok)throw new Error('Analyst API error');setAnalystResult(await response.json())}catch{setAnalystError('Analyst API temporarily unavailable.')}finally{setAnalystLoading(false)}};
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  useEffect(()=>{let active=true;const timer=setTimeout(async()=>{
   setLoading(true);
@@ -61,6 +67,12 @@ export default function IntelligenceWorkbench(){
     <div className="casebookAdd"><select value={evidenceKind} onChange={e=>setEvidenceKind(e.target.value)}><option>IOC / CVE / ATT&CK</option><option>Event / Article</option><option>Malware / Campaign</option><option>Other evidence</option></select><input placeholder="Evidence label or identifier" value={evidenceLabel} onChange={e=>setEvidenceLabel(e.target.value)}/><input placeholder="Reference URL (optional)" value={evidenceReference} onChange={e=>setEvidenceReference(e.target.value)}/><button onClick={addEvidence} disabled={!evidenceLabel.trim()}>Add evidence</button></div>
     <small>Created {date(selectedCase.createdAt)} · Updated {date(selectedCase.updatedAt)}. Stored only in this browser; export regularly and avoid sensitive personal data.</small>
    </div>}
+  </div>
+  <div className="analystPanel">
+   <div className="analystHead"><div><h4>AI Analyst</h4><p>Evidence-grounded triage · findings linked to collected CyberPulse records</p></div><span>CTI ASSISTANT</span></div>
+   <div className="analystQuery"><input aria-label="Analyst investigation query" placeholder="Ask about a CVE, IOC, malware family, actor or campaign…" value={analystQuery} onChange={e=>setAnalystQuery(e.target.value)} onKeyDown={e=>e.key==='Enter'&&runAnalyst()}/><button onClick={runAnalyst} disabled={analystLoading||analystQuery.trim().length<3}>{analystLoading?'Analysing…':'Analyse'}</button></div>
+   {analystError&&<p className="analystError">{analystError}</p>}
+   {analystResult&&<div className="analystResult"><div className="analystMeta">{analystResult.method==='openai-compatible'?'MODEL: '+analystResult.model:'EVIDENCE-ONLY MODE'} · {analystResult.evidence.events.length} events · {analystResult.evidence.iocs.length} IOCs · {analystResult.evidence.attack_objects.length} ATT&CK objects · {analystResult.evidence.correlations.length} correlations</div><pre>{analystResult.analysis}</pre><div className="analystEvidence">{analystResult.evidence.events.map(x=><a key={'e'+x.id} href={x.url} target="_blank" rel="noreferrer">Event #{x.id}: {x.title}</a>)}{analystResult.evidence.iocs.map(x=><span key={'i'+x.id}>IOC #{x.id}: {x.value} · {x.type} · reputation {x.reputation??'—'}</span>)}{analystResult.evidence.attack_objects.map(x=><a key={'a'+x.id} href={x.url||undefined} target="_blank" rel="noreferrer">{x.type} {x.external_id||''}: {x.name}</a>)}{analystResult.evidence.correlations.map(x=><span key={'c'+x.id}>Correlation #{x.id}: {x.type} · {x.confidence}%</span>)}</div><ul>{analystResult.caveats.map((x,i)=><li key={i}>{x}</li>)}</ul></div>}
   </div>
   {error&&<div className="error">{error}</div>}
   {loading?<div className="empty">Loading intelligence workspace…</div>:<>
