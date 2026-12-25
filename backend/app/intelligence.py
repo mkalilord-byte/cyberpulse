@@ -15,7 +15,7 @@ from .db import SessionLocal
 from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation
 
 router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])
-CVE_RE = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
+CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
 TACTIC_ORDER = ["reconnaissance", "resource-development", "initial-access", "execution",
     "persistence", "privilege-escalation", "defense-evasion", "credential-access",
     "discovery", "lateral-movement", "collection", "command-and-control",
