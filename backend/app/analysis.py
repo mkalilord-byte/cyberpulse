@@ -230,13 +230,12 @@ def analysis_paths(q: str = Query(..., min_length=2, max_length=200),
             for edge in adjacency.get(current, []):
                 if edge["family"] not in allowed_families:
                     continue
-                if edge["family"] == "published_attack_knowledge" and edge["source"] != current:
-                    continue
                 other = edge["target"] if edge["source"] == current else edge["source"]
                 if other in node_path:
                     continue
                 next_nodes = node_path + [other]
-                next_edges = edge_path + [edge]
+                traversal = "source_to_target" if edge["source"] == current else "target_to_source"
+                next_edges = edge_path + [{**edge, "traversal": traversal}]
                 visited_paths += 1
                 kind = nodes[other]["kind"]
                 if other != root and (target_kind is None or kind == target_kind):
