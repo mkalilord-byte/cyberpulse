@@ -106,7 +106,7 @@ services:
       db:
         condition: service_healthy
       api:
-        condition: service_started
+        condition: service_healthy
     security_opt:
       - no-new-privileges:true
     cap_drop:
