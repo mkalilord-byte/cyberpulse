@@ -222,3 +222,19 @@
 .fusionCenter .fusionEvidence{grid-template-columns:110px minmax(0,1fr)}
 .fusionCenter .fusionEvidence small,.fusionCenter .fusionEvidence a{grid-column:2}
 @media(max-width:600px){.fusionCenter .fusionEvidence{grid-template-columns:1fr}.fusionCenter .fusionEvidence small,.fusionCenter .fusionEvidence a{grid-column:1}}
+
+
+/* Explainable Threat Campaign Detection Engine */
+.detectedCampaigns{margin:16px 0}
+.detectedCampaignList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.detectedCampaignList>article{background:#0d1929;border:1px solid #29405a;border-radius:9px;padding:13px;min-width:0}
+.detectedCampaignList>article>p{font-size:10px;color:#b8c8d8;line-height:1.55}
+.detectedSignalList{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.detectedSignalList span{border:1px solid #31566a;border-radius:5px;padding:5px 7px;color:#82d8d1;font:9px 'DM Mono',monospace}
+.detectedRelated{margin-top:12px;padding-top:9px;border-top:1px solid #203249;color:#dce7f3;font-size:10px}
+.detectedRelated>b{display:block;color:#65d5cf;margin-bottom:6px}
+.detectedRelated>div{padding:4px 0;overflow-wrap:anywhere}
+.detectedRelated>div>span{color:#8296ac;font:9px 'DM Mono',monospace}
+.detectedRelated a{color:#65d5cf;text-decoration:none}
+.detectedCaveat{display:block;color:#9aabc0;font-size:9px;line-height:1.5;margin-top:6px}
+@media(max-width:850px){.detectedCampaignList{grid-template-columns:1fr}}
