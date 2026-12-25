@@ -9,7 +9,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import Event, IOC, AttackObject, IntelligenceCorrelation
+from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation
 
 router = APIRouter(prefix="/api/fusion", tags=["threat-intelligence-fusion"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -99,6 +99,19 @@ def build_fusion(db: Session, q: str | None = None, limit: int = 500):
 
     edges = []
     adjacency = defaultdict(set)
+    # Preserve published STIX relationships as a distinct evidence class.
+    attack_by_stix = {obj.stix_id: f"attack:{obj.id}" for obj in attacks}
+    stix_relationships = db.scalars(select(AttackRelationship).where(
+        AttackRelationship.revoked.is_(False)).limit(5000)).all()
+    for rel in stix_relationships:
+        left, right = attack_by_stix.get(rel.source_ref), attack_by_stix.get(rel.target_ref)
+        if left in nodes and right in nodes:
+            edges.append({"id": "stix:" + str(rel.id), "source": left, "target": right,
+                "type": "ATT&CK " + rel.relationship_type, "confidence": None,
+                "evidence": rel.description or "Published STIX relationship",
+                "provenance": "STIX relationship " + rel.stix_id})
+            adjacency[left].add(right)
+            adjacency[right].add(left)
     for row in correlations:
         left = f"ioc:{row.ioc_id}" if row.ioc_id else (f"event:{row.event_id}" if row.event_id else None)
         right = f"attack:{row.attack_object_id}" if row.attack_object_id else None
@@ -151,7 +164,7 @@ def build_fusion(db: Session, q: str | None = None, limit: int = 500):
         clusters.append({"id": "cluster-" + hashlib.sha256("|".join(sorted(component)).encode()).hexdigest()[:16],
             "name": next((n["name"] for n in members if n["kind"] in {"campaign", "actor", "malware"}), members[0]["name"]),
             "node_count": len(members), "edge_count": len(high_conf), "score": score,
-            "coverage": coverage, "max_edge_confidence": max((e["confidence"] for e in high_conf), default=0),
+            "coverage": coverage, "max_edge_confidence": max((e["confidence"] or 0 for e in high_conf), default=0),
             "kinds": dict((kind, sum(1 for n in members if n["kind"] == kind))
                 for kind in sorted({n["kind"] for n in members})),
             "nodes": sorted(members, key=lambda n: (-(n["score"] or -1), n["kind"], n["name"]))[:40],
