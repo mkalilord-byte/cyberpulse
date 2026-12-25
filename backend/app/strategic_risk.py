@@ -91,7 +91,7 @@ def build_strategic_snapshot(db: Session):
     attack_objects = db.scalars(select(AttackObject).where(AttackObject.revoked.is_(False),AttackObject.deprecated.is_(False)).limit(3000)).all()
     ioc_by_id = {x.id:x for x in iocs}
     attack_by_id = {x.id:x for x in attack_objects}
-    iocs_by_event, campaigns_by_event = defaultdict(list), defaultdict(set)
+    iocs_by_event, campaigns_by_event = defaultdict(dict), defaultdict(set)
     for row in correlations:
         if row.event_id not in event_by_id:
             continue
@@ -161,7 +161,7 @@ def build_strategic_snapshot(db: Session):
         "monthly_trend":[monthly[k] for k in sorted(monthly)][-18:],
         "top_vulnerabilities":[{"cve":e.external_id,"title":e.title,"cvss":e.cvss_score,"epss":e.epss_score,
             "kev":"CISA KEV" in (e.source_name or ""),"source":e.source_name,"url":e.url,"published_at":_iso(e.published_at)}
-            for e in sorted(vulnerability_events,key=lambda x:((x.epss_score or 0),(x.cvss_score or 0)),reverse=True)[:20]],
+            for e in sorted(vulnerability_events,key=lambda x:("CISA KEV" in (x.source_name or ""), (x.epss_score or 0), (x.cvss_score or 0)),reverse=True)[:20]],
         "methodology":"Country and organization exposure is based on explicit text mentions in the bounded public-event corpus. It does not assert attack origin, victim status, compromise or geopolitical attribution. Sector values inherit the organizations' curated sector classification. Campaign exposure counts stored links to ATT&CK campaign/intrusion-set objects; it is not attribution.",
         "risk_method":global_risk["method"]}
 
