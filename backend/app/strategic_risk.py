@@ -46,7 +46,7 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None, requir
         if "cisa kev" in source_name:
             factors.append(100.0); factor_weights.append(0.15)
         if "exploit-db" in source_name:
-            factors.append(100.0); factor_weights.append(0.10)
+            factors.append(75.0); factor_weights.append(0.10)
         if factors:
             vuln_scores.append(sum(v*w for v,w in zip(factors,factor_weights))/sum(factor_weights))
     if vuln_scores:
@@ -77,7 +77,7 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None, requir
         "evidence":{"events":len(events),"vulnerability_events":sum(1 for e in events if e.category=="vulnerability"),
         "critical_events":critical,"linked_iocs":len(linked_iocs),"scored_iocs":len(scored_iocs),
         "campaign_links":campaign_count},
-        "method":"Weighted mean of available dimensions: vulnerability 45% (CVSS 50%, EPSS 25%, CISA KEV 15%, public Exploit-DB reference 10% within component); IOC reputation 25%; campaign-link density 20%; critical-event share 10%. Weights are renormalized over available dimensions. Heuristic index, not probability or confirmed compromise."}
+        "method":"Weighted mean of available dimensions: vulnerability 45% (CVSS 50%, EPSS 25%, CISA KEV 15%, public Exploit-DB reference 10% capped at 75/100 within component); IOC reputation 25%; campaign-link density 20%; critical-event share 10%. Weights are renormalized over available dimensions. Heuristic index, not probability or confirmed compromise."}
 
 
 def _event_match(text_value, aliases):
