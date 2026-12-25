@@ -4,6 +4,7 @@ Country associations are text mentions, not incident origin or victim-location a
 Organization associations are name/alias matches, not confirmation of compromise.
 """
 import re
+from functools import lru_cache
 from collections import Counter
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select, func
@@ -77,6 +78,7 @@ def _db():
     try: yield db
     finally: db.close()
 
+@lru_cache(maxsize=1024)
 def _pattern(value):
     return re.compile(r"(?<![A-Za-z0-9])"+re.escape(value)+r"(?![A-Za-z0-9])",re.I)
 
