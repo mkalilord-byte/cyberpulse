@@ -142,11 +142,53 @@ class CollectorRun(Base):
     items_after:Mapped[int]=mapped_column(Integer,default=0)
     error:Mapped[str|None]=mapped_column(Text,nullable=True)
 
-Base.metadata.create_all(engine)
-with engine.begin() as conn:
-    for col,typ in [("cvss_score","DOUBLE PRECISION"),("cvss_severity","VARCHAR(24)"),("epss_score","DOUBLE PRECISION"),("epss_percentile","DOUBLE PRECISION"),("enrichment_checked_at","TIMESTAMP WITH TIME ZONE")]:
-        conn.execute(text(f"ALTER TABLE events ADD COLUMN IF NOT EXISTS {col} {typ}"))
-    conn.execute(text("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'"))
+class CollectorRuntime(Base):
+    __tablename__="collector_runtime_status"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    process_started_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    heartbeat_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    cycle_started_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    cycle_finished_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    next_cycle_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    status:Mapped[str]=mapped_column(String(24),default="starting")
+    cycle_number:Mapped[int]=mapped_column(Integer,default=0)
+    consecutive_failures:Mapped[int]=mapped_column(Integer,default=0)
+    last_error:Mapped[str|None]=mapped_column(Text,nullable=True)
+    last_cycle_duration_seconds:Mapped[float|None]=mapped_column(Float,nullable=True)
+    successful_sources:Mapped[int]=mapped_column(Integer,default=0)
+    failed_sources:Mapped[int]=mapped_column(Integer,default=0)
+    skipped_sources:Mapped[int]=mapped_column(Integer,default=0)
+
+def initialize_database():
+    attempt=0
+    while True:
+        attempt+=1
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+            Base.metadata.create_all(engine)
+            with engine.begin() as conn:
+                for col,typ in [("cvss_score","DOUBLE PRECISION"),("cvss_severity","VARCHAR(24)"),("epss_score","DOUBLE PRECISION"),("epss_percentile","DOUBLE PRECISION"),("enrichment_checked_at","TIMESTAMP WITH TIME ZONE")]:
+                    conn.execute(text(f"ALTER TABLE events ADD COLUMN IF NOT EXISTS {col} {typ}"))
+                conn.execute(text("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'"))
+            logging.info("Collector database initialization completed.")
+            return
+        except Exception as exc:
+            delay=min(60,5*min(attempt,12))
+            logging.exception("Collector database initialization failed (attempt %d); retrying in %ds: %s",attempt,delay,str(exc)[:500])
+            time.sleep(delay)
+
+def update_runtime(status=None, **values):
+    now=datetime.now(timezone.utc)
+    with Session() as session:
+        row=session.get(CollectorRuntime,1)
+        if row is None:
+            row=CollectorRuntime(id=1,process_started_at=now,heartbeat_at=now,status=status or "starting")
+            session.add(row)
+        row.heartbeat_at=now
+        if status is not None:row.status=status
+        for key,value in values.items():setattr(row,key,value)
+        session.commit()
 
 def canonical_url(value):
     parts=urlsplit(value)
@@ -407,12 +449,14 @@ def record_run(source, fn, count_model=Event):
             after=session.query(func.count(count_model.id)).scalar() or 0
             row=session.get(CollectorRun,run_id); row.status="skipped" if result is False else "success"
             row.finished_at=datetime.now(timezone.utc); row.items_after=after; session.commit()
+        return "skipped" if result is False else "success"
     except Exception as exc:
         with Session() as session:
             after=session.query(func.count(count_model.id)).scalar() or 0
             row=session.get(CollectorRun,run_id); row.status="failed"; row.finished_at=datetime.now(timezone.utc)
             row.items_after=after; row.error=str(exc)[:4000]; session.commit()
         logging.exception("Collector source %s failed",source)
+        return "failed"
 
 def collect_exploitdb():
     """Collect public Exploit-DB RSS references and attach explicit CVE identifiers."""
@@ -909,32 +953,71 @@ def collect_taxii():
     return True
 
 def run_cycle():
-    """Run collectors in dependency order; each source has isolated health telemetry."""
-    record_run("CISA Known Exploited Vulnerabilities",collect_kev)
-    record_run("Exploit-DB",collect_exploitdb)
-    record_run("NVD and FIRST EPSS enrichment",enrich_kev)
-    record_run("Priority vulnerability alert evaluation",evaluate_vulnerability_alerts)
-    record_run("RSS threat news",collect_rss)
-    record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
-    record_run("TAXII 2.1",collect_taxii,AttackObject)
-    record_run("ThreatFox",collect_threatfox,IOC)
-    record_run("URLhaus",collect_urlhaus,IOC)
-    record_run("MalwareBazaar",collect_malwarebazaar,IOC)
-    record_run("IOC reputation scoring",update_ioc_reputation,IOC)
-    record_run("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation)
-    record_run("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery)
-    record_run("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent)
-    record_run("Alert channel retry",retry_pending_alert_deliveries,AlertEvent)
+    """Run collectors in dependency order and persist a cycle-level health summary."""
+    started_at=datetime.now(timezone.utc)
+    started_clock=time.monotonic()
+    update_runtime("running",cycle_started_at=started_at,last_error=None)
+    jobs=[
+        ("CISA Known Exploited Vulnerabilities",collect_kev,Event),
+        ("Exploit-DB",collect_exploitdb,Event),
+        ("NVD and FIRST EPSS enrichment",enrich_kev,Event),
+        ("Priority vulnerability alert evaluation",evaluate_vulnerability_alerts,Event),
+        ("RSS threat news",collect_rss,Event),
+        ("MITRE ATT&CK Enterprise",collect_attack,AttackObject),
+        ("TAXII 2.1",collect_taxii,AttackObject),
+        ("ThreatFox",collect_threatfox,IOC),
+        ("URLhaus",collect_urlhaus,IOC),
+        ("MalwareBazaar",collect_malwarebazaar,IOC),
+        ("IOC reputation scoring",update_ioc_reputation,IOC),
+        ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation),
+        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery),
+        ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent),
+        ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
+    ]
+    outcomes=[]
+    try:
+        for name,fn,model in jobs:
+            outcomes.append(record_run(name,fn,model))
+        counts={key:outcomes.count(key) for key in ("success","failed","skipped")}
+        duration=round(time.monotonic()-started_clock,2)
+        failed=counts["failed"]
+        update_runtime("degraded" if failed else "success",
+            cycle_finished_at=datetime.now(timezone.utc),cycle_number=CollectorRuntime.cycle_number+1,
+            consecutive_failures=0,last_error=(f"{failed} source task(s) failed" if failed else None),
+            last_cycle_duration_seconds=duration,successful_sources=counts["success"],
+            failed_sources=failed,skipped_sources=counts["skipped"])
+        logging.info("Collector cycle completed: success=%d failed=%d skipped=%d duration=%.2fs",
+            counts["success"],failed,counts["skipped"],duration)
+    except Exception as exc:
+        duration=round(time.monotonic()-started_clock,2)
+        update_runtime("failed",cycle_finished_at=datetime.now(timezone.utc),
+            consecutive_failures=CollectorRuntime.consecutive_failures+1,last_error=str(exc)[:4000],
+            last_cycle_duration_seconds=duration)
+        logging.exception("Unexpected collector cycle failure")
+        raise
 
+def sleep_with_heartbeat(seconds):
+    remaining=max(0,int(seconds))
+    while remaining>0:
+        chunk=min(30,remaining)
+        time.sleep(chunk)
+        remaining-=chunk
+        update_runtime()
 
 if __name__ == "__main__":
     interval=max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900")))
-    logging.info("CyberPulse collector started; interval=%s seconds",interval)
+    initialize_database()
+    process_started=datetime.now(timezone.utc)
+    update_runtime("starting",process_started_at=process_started,heartbeat_at=process_started,
+        cycle_number=0,consecutive_failures=0,last_error=None)
+    logging.info("CyberPulse collector initialized; interval=%s seconds",interval)
     while True:
         started=time.monotonic()
         try:
             run_cycle()
         except Exception:
-            logging.exception("Unexpected collector cycle failure")
+            logging.exception("Collector cycle aborted")
         elapsed=time.monotonic()-started
-        time.sleep(max(5,interval-elapsed))
+        next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
+        update_runtime(next_cycle_at=next_run)
+        sleep_with_heartbeat(max(5,interval-elapsed))
