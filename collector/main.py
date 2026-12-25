@@ -1,4 +1,4 @@
-import os, time, hashlib, logging, smtplib, requests, feedparser, json
+import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
@@ -50,6 +50,22 @@ class AttackRelationship(Base):
     description:Mapped[str]=mapped_column(Text,default="")
     revoked:Mapped[bool]=mapped_column(default=False)
     modified_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+class IOC(Base):
+    __tablename__="iocs"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    ioc_value:Mapped[str]=mapped_column(String(2048),unique=True,index=True)
+    ioc_type:Mapped[str]=mapped_column(String(32),index=True)
+    source_name:Mapped[str]=mapped_column(String(80),index=True)
+    threat_type:Mapped[str]=mapped_column(String(120),default="unknown")
+    malware:Mapped[str|None]=mapped_column(String(240),nullable=True)
+    confidence:Mapped[int|None]=mapped_column(Integer,nullable=True)
+    first_seen:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    last_seen:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    reference:Mapped[str|None]=mapped_column(String(2048),nullable=True)
+    tags:Mapped[str]=mapped_column(Text,default="[]")
+    reporter:Mapped[str|None]=mapped_column(String(160),nullable=True)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class CollectorRun(Base):
     __tablename__="collector_runs"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -167,6 +183,98 @@ def enrich_kev():
         with Session() as session:session.query(Event).filter(Event.source_name.like("%CISA KEV%"),Event.external_id.in_(cves)).update({Event.enrichment_checked_at:datetime.now(timezone.utc)},synchronize_session=False); session.commit()
     else:logging.warning("Incomplete enrichment; will retry next collector cycle.")
 
+def parse_ioc_datetime(value):
+    if not value:return None
+    try:
+        parsed=datetime.fromisoformat(str(value).replace("Z","+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
+    except (TypeError,ValueError):return None
+
+def classify_ioc(value, declared_type=None):
+    value=(value or "").strip()
+    if not value:return None
+    t=(declared_type or "").lower()
+    if "url" in t:return "url"
+    if "domain" in t:return "domain"
+    if "ip" in t:return "ip"
+    if "md5" in t:return "md5"
+    if "sha1" in t or "sha-1" in t:return "sha1"
+    if "sha256" in t or "sha-256" in t:return "sha256"
+    if "hash" in t:return "hash"
+    try:ipaddress.ip_address(value);return "ip"
+    except ValueError:pass
+    if value.lower().startswith(("http://","https://")):return "url"
+    low=value.lower()
+    if len(low) in (32,40,64) and all(ch in "0123456789abcdef" for ch in low):
+        return {32:"md5",40:"sha1",64:"sha256"}[len(low)]
+    return "domain"
+
+def upsert_ioc(session, value, source, declared_type=None, threat_type="unknown", malware=None,
+               confidence=None, first_seen=None, last_seen=None, reference=None, tags=None, reporter=None):
+    kind=classify_ioc(value,declared_type)
+    if not kind:return False
+    normalized=value.strip() if kind=="url" else value.strip().lower()
+    row=session.query(IOC).filter_by(ioc_value=normalized).first()
+    now=datetime.now(timezone.utc)
+    if row:
+        sources=set(row.source_name.split(" | "));sources.add(source);row.source_name=" | ".join(sorted(sources))[:80]
+        if confidence is not None:row.confidence=max(row.confidence or 0,int(confidence))
+        if malware and not row.malware:row.malware=str(malware)[:240]
+        if threat_type and row.threat_type=="unknown":row.threat_type=str(threat_type)[:120]
+        if first_seen and (row.first_seen is None or first_seen<row.first_seen):row.first_seen=first_seen
+        if last_seen and (row.last_seen is None or last_seen>row.last_seen):row.last_seen=last_seen
+        if reference and not row.reference:row.reference=str(reference)[:2048]
+        old=set(json.loads(row.tags or "[]"));old.update(tags or []);row.tags=json.dumps(sorted(old)[:100])
+        if reporter and not row.reporter:row.reporter=str(reporter)[:160]
+        row.updated_at=now
+    else:
+        session.add(IOC(ioc_value=normalized,ioc_type=kind,source_name=source,
+            threat_type=str(threat_type or "unknown")[:120],malware=str(malware)[:240] if malware else None,
+            confidence=int(confidence) if confidence is not None else None,first_seen=first_seen,last_seen=last_seen,
+            reference=str(reference)[:2048] if reference else None,tags=json.dumps(sorted(set(tags or []))[:100]),
+            reporter=str(reporter)[:160] if reporter else None,updated_at=now))
+    return True
+
+def collect_threatfox():
+    api_key=os.getenv("THREATFOX_AUTH_KEY","").strip()
+    if not api_key:
+        logging.info("ThreatFox skipped: configure THREATFOX_AUTH_KEY.")
+        return False
+    response=requests.post("https://threatfox-api.abuse.ch/api/v1/",
+        headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},
+        json={"query":"get_iocs","days":3},timeout=60)
+    response.raise_for_status();payload=response.json()
+    if payload.get("query_status") not in ("ok","no_result"):raise RuntimeError("ThreatFox API returned "+str(payload.get("query_status")))
+    count=0
+    with Session() as session:
+        for item in payload.get("data") or []:
+            count+=bool(upsert_ioc(session,item.get("ioc"),"ThreatFox",item.get("ioc_type"),
+                item.get("threat_type_desc") or item.get("threat_type") or "unknown",
+                item.get("malware_printable") or item.get("malware"),item.get("confidence_level"),
+                parse_ioc_datetime(item.get("first_seen")),parse_ioc_datetime(item.get("last_seen")),
+                item.get("reference"),item.get("tags") or [],item.get("reporter")))
+        session.commit()
+    logging.info("ThreatFox IOC records processed: %d",count)
+
+def collect_urlhaus():
+    api_key=os.getenv("URLHAUS_AUTH_KEY","").strip()
+    if not api_key:
+        logging.info("URLhaus skipped: configure URLHAUS_AUTH_KEY.")
+        return False
+    response=requests.post("https://urlhaus-api.abuse.ch/v1/urls/recent/",
+        headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},data={"limit":1000},timeout=60)
+    response.raise_for_status();payload=response.json()
+    if payload.get("query_status") not in ("ok","no_results"):raise RuntimeError("URLhaus API returned "+str(payload.get("query_status")))
+    count=0
+    with Session() as session:
+        for item in payload.get("urls") or []:
+            count+=bool(upsert_ioc(session,item.get("url"),"URLhaus","url",item.get("threat") or "malware_download",
+                item.get("filename"),None,parse_ioc_datetime(item.get("date_added")),
+                parse_ioc_datetime(item.get("last_online")),item.get("urlhaus_reference") or item.get("url"),
+                [x for x in (item.get("url_status"),) if x],None))
+        session.commit()
+    logging.info("URLhaus IOC records processed: %d",count)
+
 def collect_rss():
     feeds=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
     for url in feeds:
@@ -238,4 +346,6 @@ while True:
     record_run("RSS feeds",collect_rss)
     record_run("NVD + FIRST EPSS enrichment",enrich_kev)
     record_run("MITRE ATT&CK Enterprise",collect_attack,AttackObject)
+    record_run("ThreatFox",collect_threatfox,IOC)
+    record_run("URLhaus",collect_urlhaus,IOC)
     time.sleep(max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900"))))
