@@ -5,6 +5,8 @@ type Summary={total_events:number;published_today:number;kev_entries:number;conn
 type Source={name:string;status:string;last_run:string;last_success:string|null;last_error:string|null};
 type AttackTechnique={external_id:string|null;name:string;description:string;tactics:string[];platforms:string[];url:string|null};
 type AttackSummary={objects:Record<string,number>;relationships:number;source:string};
+type IOCItem={id:number;ioc:string;type:string;source:string;threat_type:string;malware:string|null;confidence:number|null;first_seen:string|null;last_seen:string|null;reference:string|null;tags:string[];reporter:string|null};
+type IOCSummary={total:number;by_type:Record<string,number>;by_source:Record<string,number>;last_updated:string|null};
 const API='/api';
 export default function App(){
  const [events,setEvents]=useState<Event[]>([]);
@@ -12,6 +14,9 @@ export default function App(){
  const [sources,setSources]=useState<Source[]>([]);
  const [attack,setAttack]=useState<AttackSummary>({objects:{},relationships:0,source:'MITRE ATT&CK Enterprise'});
  const [techniques,setTechniques]=useState<AttackTechnique[]>([]);
+ const [iocs,setIocs]=useState<IOCItem[]>([]);
+ const [iocSummary,setIocSummary]=useState<IOCSummary>({total:0,by_type:{},by_source:{},last_updated:null});
+ const [iocQuery,setIocQuery]=useState(''),[iocType,setIocType]=useState('all'),[iocSource,setIocSource]=useState(''),[iocMalware,setIocMalware]=useState('');
  const [attackQuery,setAttackQuery]=useState('');
  const [category,setCategory]=useState('all'),[source,setSource]=useState(''),[severity,setSeverity]=useState(''),[q,setQ]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -24,13 +29,18 @@ export default function App(){
    if(q.trim())params.set('q',q.trim());
    if(fromDate)params.set('from_date',fromDate);
    if(toDate)params.set('to_date',toDate);
-   const [s,e,src,as,at]=await Promise.all([fetch(`${API}/summary`),fetch(`${API}/events?${params.toString()}`),fetch(`${API}/sources`),fetch(`${API}/attack/summary`),fetch(`${API}/attack/techniques?limit=8&q=${encodeURIComponent(attackQuery)}`)]);
-   if(!s.ok||!e.ok||!src.ok||!as.ok||!at.ok)throw new Error('API unavailable');
-   setSummary(await s.json());setEvents(await e.json());setSources(await src.json());setAttack(await as.json());setTechniques(await at.json());setError('');
+   const iocParams=new URLSearchParams({limit:'100'});
+   if(iocQuery.trim())iocParams.set('q',iocQuery.trim());
+   if(iocType!=='all')iocParams.set('ioc_type',iocType);
+   if(iocSource)iocParams.set('source',iocSource);
+   if(iocMalware.trim())iocParams.set('malware',iocMalware.trim());
+   const [s,e,src,as,at,io,ios]=await Promise.all([fetch(`${API}/summary`),fetch(`${API}/events?${params.toString()}`),fetch(`${API}/sources`),fetch(`${API}/attack/summary`),fetch(`${API}/attack/techniques?limit=8&q=${encodeURIComponent(attackQuery)}`),fetch(`${API}/iocs?${iocParams.toString()}`),fetch(`${API}/iocs/summary`)]);
+   if(!s.ok||!e.ok||!src.ok||!as.ok||!at.ok||!io.ok||!ios.ok)throw new Error('API unavailable');
+   setSummary(await s.json());setEvents(await e.json());setSources(await src.json());setAttack(await as.json());setTechniques(await at.json());setIocs(await io.json());setIocSummary(await ios.json());setError('');
   }catch{setError('Unable to reach CyberPulse API. Check that the services are running.')}
   finally{setLoading(false)}
  }
- useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,fromDate,toDate,attackQuery]);
+ useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,fromDate,toDate,attackQuery,iocQuery,iocType,iocSource,iocMalware]);
  function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setFromDate('');setToDate('')}
  return <main>
   <header><div className="brand"><div className="logo">C</div><div><h1>CyberPulse</h1><p>GLOBAL CYBER THREAT INTELLIGENCE</p></div></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
@@ -66,6 +76,13 @@ export default function App(){
    <input className="attackSearch" aria-label="Search ATT&CK techniques" placeholder="Search technique name or ID (e.g. T1059)…" value={attackQuery} onChange={e=>setAttackQuery(e.target.value)}/>
    <div className="attackList">{techniques.map(t=><article key={t.external_id||t.name}><div><b>{t.external_id||'ATT&CK'}</b><span>{t.platforms.slice(0,4).join(' · ')}</span></div><h4>{t.url?<a href={t.url} target="_blank" rel="noreferrer">{t.name} ↗</a>:t.name}</h4><p>{strip(t.description).slice(0,260)}{t.description.length>260?'…':''}</p><small>{t.tactics.join(' · ')||'Tactic not specified'}</small></article>)}</div>
    <p className="attackFoot">Dataset: MITRE ATT&CK Enterprise · {attack.source}. Technique mappings are framework data, not automatic attribution of CyberPulse news events.</p>
+  </section>
+  <section className="iocPanel">
+   <div className="toolbar"><div><h3>IOC Intelligence</h3><p>Malware-associated indicators from abuse.ch · verify before operational use</p></div><a className="attackSource" href="https://abuse.ch/" target="_blank" rel="noreferrer">abuse.ch ↗</a></div>
+   <div className="iocStats"><div><b>{iocSummary.total.toLocaleString()}</b><span>INDICATORS</span></div>{['ip','domain','url','md5','sha1','sha256'].map(k=><div key={k}><b>{(iocSummary.by_type[k]||0).toLocaleString()}</b><span>{k.toUpperCase()}</span></div>)}</div>
+   <div className="iocFilters"><input aria-label="Search IOC" placeholder="Search IOC, malware or tag…" value={iocQuery} onChange={e=>setIocQuery(e.target.value)}/><select aria-label="IOC type" value={iocType} onChange={e=>setIocType(e.target.value)}><option value="all">All indicator types</option>{['ip','domain','url','md5','sha1','sha256','hash'].map(x=><option key={x} value={x}>{x.toUpperCase()}</option>)}</select><select aria-label="IOC source" value={iocSource} onChange={e=>setIocSource(e.target.value)}><option value="">All IOC sources</option><option value="ThreatFox">ThreatFox</option><option value="URLhaus">URLhaus</option></select><input aria-label="Malware family" placeholder="Malware family…" value={iocMalware} onChange={e=>setIocMalware(e.target.value)}/></div>
+   {iocs.length===0?<div className="empty">No IOCs collected yet. Configure THREATFOX_AUTH_KEY and URLHAUS_AUTH_KEY in .env, then restart the collector.</div>:<div className="iocList">{iocs.map(i=><article key={i.id}><div className="iocTop"><span className="iocType">{i.type.toUpperCase()}</span><span>{i.source}</span><span className="iocConfidence">{i.confidence!==null?'Confidence '+i.confidence+'%':'Confidence n/a'}</span></div><code>{i.ioc}</code><p>{i.malware||'Malware family not specified'} · {i.threat_type}</p><div className="iocMeta"><span>First seen: {i.first_seen?new Date(i.first_seen).toLocaleString():'—'}</span><span>Last seen: {i.last_seen?new Date(i.last_seen).toLocaleString():'—'}</span>{i.tags.length>0&&<span>{i.tags.slice(0,5).join(' · ')}</span>}{i.reference&&<a href={i.reference} target="_blank" rel="noreferrer">Reference ↗</a>}</div></article>)}</div>}
+   <p className="attackFoot">Sources: ThreatFox and URLhaus by abuse.ch. IOC records are observations from external feeds, not confirmation of current compromise. Last update: {iocSummary.last_updated?new Date(iocSummary.last_updated).toLocaleString():'not yet available'}.</p>
   </section>
   <section className="sourcePanel"><div className="toolbar"><div><h3>Data source health</h3><p>Latest collector execution status. A source appears after its first run.</p></div></div>
    {sources.length===0?<div className="empty">Collector telemetry will appear after the next collection cycle.</div>:<div className="sourceGrid">{sources.map(s=><article className="sourceCard" key={s.name}><div><b>{s.name}</b><span className={'status status-'+s.status}>{s.status}</span></div><small>Last run: {new Date(s.last_run).toLocaleString()}</small>{s.last_success&&<small>Last success: {new Date(s.last_success).toLocaleString()}</small>}{s.last_error&&<small className="sourceError">{s.last_error}</small>}</article>)}</div>}
