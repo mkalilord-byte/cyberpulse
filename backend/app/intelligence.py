@@ -48,24 +48,24 @@ def risk_priority(event):
     score = 0.0
     weight = 0.0
     if event.cvss_score is not None:
-        score += min(10.0, max(0.0, float(event.cvss_score))) * 10 * 0.40
-        weight += 0.40
+        score += min(10.0, max(0.0, float(event.cvss_score))) * 10 * 0.50
+        weight += 0.50
     if event.epss_score is not None:
-        score += min(1.0, max(0.0, float(event.epss_score))) * 100 * 0.35
-        weight += 0.35
+        score += min(1.0, max(0.0, float(event.epss_score))) * 100 * 0.25
+        weight += 0.25
     source = (event.source_name or "").casefold()
     is_kev = "cisa kev" in source
     has_public_exploit = "exploit-db" in source
     if is_kev:
-        score += 100 * 0.25
-        weight += 0.25
+        score += 100 * 0.15
+        weight += 0.15
     if has_public_exploit:
-        score += 100 * 0.10
+        score += 75 * 0.10
         weight += 0.10
     return {"score": round(score / weight, 1) if weight else None,
             "coverage": round(weight * 100), "kev": is_kev,
             "public_exploit_reference": has_public_exploit,
-            "method": "CVSS 35%, EPSS 30%, CISA KEV 25%, public Exploit-DB reference 10%; normalized over available inputs"}
+            "method": "CVSS 50%, EPSS 25%, CISA KEV 15%, public Exploit-DB reference 10% (reference signal capped at 75/100); normalized over available inputs"}
 
 
 
