@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func
@@ -30,12 +30,12 @@ def health():
 def summary(db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
     day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    day_end = day_start.replace(day=day_start.day)  # keep the UTC day boundary explicit
+    day_end = day_start + timedelta(days=1)
     total = db.scalar(select(func.count(Event.id))) or 0
     published_today = db.scalar(
         select(func.count(Event.id)).where(
             Event.published_at >= day_start,
-            Event.published_at < day_start.replace(hour=0) + __import__("datetime").timedelta(days=1),
+            Event.published_at < day_end,
         )
     ) or 0
     kev = db.scalar(
