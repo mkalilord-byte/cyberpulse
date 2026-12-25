@@ -211,3 +211,14 @@
 .fusionAlertList a{display:inline-block;color:#55d0ca;font-size:9px;margin-top:8px;text-decoration:none}
 @media(max-width:850px){.fusionGrid{grid-template-columns:1fr}}
 @media(max-width:600px){.fusionStats{grid-template-columns:repeat(2,minmax(0,1fr))}.fusionAlertList{grid-template-columns:1fr}.fusionEvidence{grid-template-columns:1fr}.fusionEvidence small,.fusionEvidence a{grid-column:1}}
+
+
+/* Fusion temporal reconstruction and infrastructure reuse */
+.fusionInfrastructure,.fusionTemporal{min-width:0}
+.fusionCenter .intelTimeline{max-height:620px;overflow:auto;padding-right:8px}
+.fusionCenter .intelTimeline article{padding-right:5px}
+.fusionCenter .intelTimeline article>b{overflow-wrap:anywhere}
+.fusionCenter .intelTimeline article p{overflow-wrap:anywhere}
+.fusionCenter .fusionEvidence{grid-template-columns:110px minmax(0,1fr)}
+.fusionCenter .fusionEvidence small,.fusionCenter .fusionEvidence a{grid-column:2}
+@media(max-width:600px){.fusionCenter .fusionEvidence{grid-template-columns:1fr}.fusionCenter .fusionEvidence small,.fusionCenter .fusionEvidence a{grid-column:1}}
