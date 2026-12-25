@@ -22,6 +22,12 @@ async def lifespan(app: FastAPI):
         conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS epss_score DOUBLE PRECISION")
         conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS epss_percentile DOUBLE PRECISION")
         conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS enrichment_checked_at TIMESTAMP WITH TIME ZONE")
+        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS reputation_score DOUBLE PRECISION")
+        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS confidence_score DOUBLE PRECISION")
+        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS freshness_score DOUBLE PRECISION")
+        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS source_count INTEGER DEFAULT 1")
+        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_evidence TEXT DEFAULT '{}' ")
+        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_updated_at TIMESTAMP WITH TIME ZONE")
     yield
 
 
@@ -190,7 +196,10 @@ def ioc_list(q: str | None = Query(None, max_length=300), ioc_type: str | None =
     return [{"id": x.id, "ioc": x.ioc_value, "type": x.ioc_type, "source": x.source_name,
              "threat_type": x.threat_type, "malware": x.malware, "confidence": x.confidence,
              "first_seen": x.first_seen, "last_seen": x.last_seen, "reference": x.reference,
-             "tags": json.loads(x.tags or "[]"), "reporter": x.reporter, "updated_at": x.updated_at}
+             "tags": json.loads(x.tags or "[]"), "reporter": x.reporter, "updated_at": x.updated_at,
+             "reputation_score": x.reputation_score, "confidence_score": x.confidence_score,
+             "freshness_score": x.freshness_score, "source_count": x.source_count or 1,
+             "scoring_evidence": json.loads(x.scoring_evidence or "{}"), "scoring_updated_at": x.scoring_updated_at}
             for x in rows]
 
 @app.get("/api/correlations/summary")
@@ -226,6 +235,77 @@ def correlations(q: str | None = Query(None, max_length=300),
             continue
         output.append(item)
     return output
+
+
+
+@app.get("/api/iocs/reputation/summary")
+def ioc_reputation_summary(db: Session = Depends(get_db)):
+    total = db.scalar(select(func.count(IOC.id))) or 0
+    scored = db.scalar(select(func.count(IOC.id)).where(IOC.reputation_score.isnot(None))) or 0
+    high = db.scalar(select(func.count(IOC.id)).where(IOC.reputation_score >= 75)) or 0
+    critical = db.scalar(select(func.count(IOC.id)).where(IOC.reputation_score >= 90)) or 0
+    average = db.scalar(select(func.avg(IOC.reputation_score)))
+    return {"total": total, "scored": scored, "high": high, "critical": critical,
+            "average_score": round(float(average), 1) if average is not None else None}
+
+
+@app.get("/api/attack/actors")
+def attack_actors(q: str | None = Query(None, max_length=160), limit: int = Query(100, ge=1, le=300),
+                  offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    stmt = select(AttackObject).where(AttackObject.object_type == "intrusion-set",
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False))
+    if q:
+        pattern = f"%{q}%"
+        stmt = stmt.where(or_(AttackObject.name.ilike(pattern), AttackObject.description.ilike(pattern), AttackObject.external_id.ilike(pattern)))
+    rows = db.scalars(stmt.order_by(AttackObject.name).limit(limit).offset(offset)).all()
+    result = []
+    for actor in rows:
+        rels = db.scalars(select(AttackRelationship).where(AttackRelationship.revoked.is_(False),
+            or_(AttackRelationship.source_ref == actor.stix_id, AttackRelationship.target_ref == actor.stix_id))).all()
+        linked = []
+        for rel in rels:
+            other_ref = rel.target_ref if rel.source_ref == actor.stix_id else rel.source_ref
+            obj = db.scalar(select(AttackObject).where(AttackObject.stix_id == other_ref))
+            if obj and obj.object_type in {"malware", "tool", "attack-pattern", "campaign"}:
+                linked.append({"type": obj.object_type, "name": obj.name, "external_id": obj.external_id, "url": obj.url, "relationship": rel.relationship_type})
+        result.append({"stix_id": actor.stix_id, "id": actor.external_id, "name": actor.name,
+            "description": actor.description, "url": actor.url, "related_intelligence": linked[:40],
+            "relationship_count": len(rels)})
+    return result
+
+
+@app.get("/api/attack/campaigns")
+def attack_campaigns(q: str | None = Query(None, max_length=160), limit: int = Query(100, ge=1, le=300),
+                     offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    stmt = select(AttackObject).where(AttackObject.object_type == "campaign",
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False))
+    if q:
+        pattern = f"%{q}%"
+        stmt = stmt.where(or_(AttackObject.name.ilike(pattern), AttackObject.description.ilike(pattern)))
+    rows = db.scalars(stmt.order_by(AttackObject.modified_at.desc().nullslast(), AttackObject.name).limit(limit).offset(offset)).all()
+    result = []
+    for campaign in rows:
+        rels = db.scalars(select(AttackRelationship).where(AttackRelationship.revoked.is_(False),
+            or_(AttackRelationship.source_ref == campaign.stix_id, AttackRelationship.target_ref == campaign.stix_id))).all()
+        linked = []
+        for rel in rels:
+            other_ref = rel.target_ref if rel.source_ref == campaign.stix_id else rel.source_ref
+            obj = db.scalar(select(AttackObject).where(AttackObject.stix_id == other_ref))
+            if obj and obj.object_type in {"intrusion-set", "malware", "tool", "attack-pattern"}:
+                linked.append({"type": obj.object_type, "name": obj.name, "external_id": obj.external_id, "url": obj.url, "relationship": rel.relationship_type})
+        result.append({"stix_id": campaign.stix_id, "id": campaign.external_id, "name": campaign.name,
+            "description": campaign.description, "url": campaign.url, "related_intelligence": linked[:40],
+            "relationship_count": len(rels), "modified_at": campaign.modified_at})
+    return result
+
+
+@app.get("/api/attack/actors/summary")
+def attack_actor_summary(db: Session = Depends(get_db)):
+    actors = db.scalar(select(func.count(AttackObject.id)).where(AttackObject.object_type == "intrusion-set",
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False))) or 0
+    campaigns = db.scalar(select(func.count(AttackObject.id)).where(AttackObject.object_type == "campaign",
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False))) or 0
+    return {"actors": actors, "campaigns": campaigns}
 
 
 def attack_object_payload(obj):
