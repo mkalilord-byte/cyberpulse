@@ -7,6 +7,18 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - Initial CyberPulse Risk Score (0–100) with visible data coverage and contributing factors; it is a transparent heuristic, not an official severity standard.
 - Public dashboard source-health panel and risk indicators.
 
+## IOC Reputation & Scoring
+- Each IOC receives a transparent 0–100 reputation score using feed confidence (45%), source reliability (25%), freshness (20%) and source corroboration (10%).
+- Freshness decays with a 30-day half-life; last-seen is preferred, then first-seen and record update time.
+- API responses expose component scores, age, source count and scoring evidence; `/api/iocs/reputation/summary` provides aggregate metrics.
+- Scores are heuristic prioritization aids, not probabilities, verdicts or proof that an indicator is active. Missing feed confidence is treated as neutral (50), not zero.
+
+## Threat Actor & Campaign Intelligence
+- ATT&CK ingestion includes intrusion-set and campaign STIX objects in addition to software and techniques.
+- `/api/attack/actors` and `/api/attack/campaigns` expose groups/campaigns and their documented relationships to software, techniques and other framework objects.
+- `/api/attack/actors/summary` provides actor and campaign counts.
+- ATT&CK relationships represent published framework knowledge, not attribution of CyberPulse events or ownership of an IOC.
+
 ## Automatic intelligence correlation
 - Rebuilds explainable links after each collector cycle across IOC records, public events and MITRE ATT&CK Enterprise STIX objects.
 - Exact IOC matches in event title, summary, URL or external ID create IOC-to-event links (95% confidence).
@@ -72,7 +84,11 @@ The initial CyberPulse score uses only available factors and renormalizes weight
 Each collection cycle records source, status, timestamps, event-store counts before/after, and a bounded error message. The public endpoints expose operational status only, not credentials or stack traces. RSS feeds are currently recorded as one logical source.
 
 ## MITRE ATT&CK API
-- `GET /api/correlations/summary`\n- `GET /api/correlations?limit=100`\n- `GET /api/iocs/summary`\n- `GET /api/iocs?q=example&ioc_type=domain&source=ThreatFox&limit=100`\n- `GET /api/attack/summary`
+- `GET /api/correlations/summary`\n- `GET /api/correlations?limit=100`\n- `GET /api/iocs/summary`
+- `GET /api/iocs/reputation/summary`
+- `GET /api/attack/actors`
+- `GET /api/attack/campaigns`
+- `GET /api/attack/actors/summary`\n- `GET /api/iocs?q=example&ioc_type=domain&source=ThreatFox&limit=100`\n- `GET /api/attack/summary`
 - `GET /api/attack/tactics`
 - `GET /api/attack/techniques?q=T1059&limit=100`
 - `GET /api/attack/techniques/{external_id}`
