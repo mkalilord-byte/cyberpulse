@@ -26,8 +26,8 @@ def _db():
         db.close()
 
 
-def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None):
-    """Normalized evidence-weighted index; missing dimensions are excluded, not treated as zero."""
+def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None, require_signal=False):
+    """Coverage-aware index; entity mention alone is not sufficient to create a zero-risk score."""
     parts, weights = {}, {"vulnerability": 0.45, "ioc_exposure": 0.25, "campaign_exposure": 0.20, "critical_exposure": 0.10}
     vuln_scores = []
     critical = 0
@@ -55,13 +55,22 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None):
     campaign_count = sum(len((campaigns_by_event or {}).get(e.id, set())) for e in events)
     if events and campaign_count:
         parts["campaign_exposure"] = round(min(100.0, campaign_count / max(1,len(events)) * 35.0),1)
-    if events:
+    if events and (critical > 0 or not require_signal):
         parts["critical_exposure"] = round(100.0*critical/len(events),1)
+    signal_event_ids=set()
+    for event in events:
+        if event.category=="vulnerability" and (event.cvss_score is not None or event.epss_score is not None or "CISA KEV" in (event.source_name or "")):
+            signal_event_ids.add(event.id)
+        if (iocs_by_event or {}).get(event.id) or (campaigns_by_event or {}).get(event.id) or (event.cvss_severity or event.severity or "").lower()=="critical":
+            signal_event_ids.add(event.id)
+    if require_signal and not signal_event_ids:
+        parts.clear()
     available = [(parts[k],weights[k]) for k in parts]
     score = round(sum(v*w for v,w in available)/sum(w for _,w in available),1) if available else None
     coverage = round(sum(w for _,w in available)*100)
     level = "unassessed" if score is None else "low" if score < 25 else "moderate" if score < 50 else "high" if score < 75 else "critical"
-    return {"score":score,"level":level,"coverage":coverage,"components":parts,
+    return {"score":score,"level":level,"assessment_status":"assessed" if score is not None else "insufficient_evidence",
+        "coverage":coverage,"risk_signal_events":len(signal_event_ids),"components":parts,
         "evidence":{"events":len(events),"vulnerability_events":sum(1 for e in events if e.category=="vulnerability"),
         "critical_events":critical,"linked_iocs":len(linked_iocs),"scored_iocs":len(scored_iocs),
         "campaign_links":campaign_count},
@@ -127,14 +136,17 @@ def _build_strategic_snapshot_uncached(db: Session):
     org_profiles=[]
     org_event_ids={}
     for org in organizations:
+        if org.get("entity_type","organization") != "organization":
+            continue
         aliases=org.get("matched_aliases",[])
         matched=[e for e in events if _organization_body_match(e,aliases)]
         if not matched: continue
         org_event_ids[org["slug"]]=[e.id for e in matched]
         potentially_affected=sum(1 for e in matched if any(x.get("role")=="potentially_affected_entity" for x in _organization_evidence(e,aliases) if x.get("field") in {"title","summary"}))
         high_confidence=sum(1 for e in matched if any(x.get("confidence",0)>=80 for x in _organization_evidence(e,aliases) if x.get("field") in {"title","summary"}))
-        risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
-        org_profiles.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],
+        risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event,require_signal=True)
+        org_profiles.append({"name":org["name"],"slug":org["slug"],"entity_type":"organization",
+            "classification_status":"curated","sector":org["sector"],
             "hq_country":org.get("hq_country"),"event_count":len(matched),
             "potentially_affected_event_count":potentially_affected,
             "high_confidence_event_count":high_confidence,
@@ -146,7 +158,7 @@ def _build_strategic_snapshot_uncached(db: Session):
     for name,code,aliases in COUNTRIES:
         matched=[e for e in events if _event_match((e.title or "")+" "+(e.summary or ""),aliases)]
         if not matched: continue
-        risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
+        risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event,require_signal=True)
         country_profiles.append({"name":name,"code":code,"mention_count":len(matched),
             "publisher_country_breakdown":publisher_by_code.get(code,{}),**risk})
     sectors=[]
@@ -158,9 +170,9 @@ def _build_strategic_snapshot_uncached(db: Session):
         risk=_risk_for_events(list(unique.values()),iocs_by_event,campaigns_by_event)
         sectors.append({"name":sector,"organization_count":sum(1 for x in org_profiles if x["sector"]==sector),
             "event_count":len(unique),**risk})
-    org_profiles.sort(key=lambda x:(x["score"] if x["score"] is not None else -1,x["event_count"]),reverse=True)
-    country_profiles.sort(key=lambda x:(x["score"] if x["score"] is not None else -1,x["mention_count"]),reverse=True)
-    sectors.sort(key=lambda x:(x["score"] if x["score"] is not None else -1,x["event_count"]),reverse=True)
+    org_profiles.sort(key=lambda x:(x["score"] is not None,x["score"] if x["score"] is not None else -1,x["event_count"]),reverse=True)
+    country_profiles.sort(key=lambda x:(x["score"] is not None,x["score"] if x["score"] is not None else -1,x["mention_count"]),reverse=True)
+    sectors.sort(key=lambda x:(x["score"] is not None,x["score"] if x["score"] is not None else -1,x["event_count"]),reverse=True)
     now=datetime.now(timezone.utc)
     vulnerability_events=[e for e in events if e.category=="vulnerability"]
     monthly=defaultdict(lambda:{"month":"","events":0,"vulnerabilities":0,"critical":0,"kev":0})
@@ -185,7 +197,7 @@ def _build_strategic_snapshot_uncached(db: Session):
         "top_vulnerabilities":[{"cve":e.external_id,"title":e.title,"cvss":e.cvss_score,"epss":e.epss_score,
             "kev":"CISA KEV" in (e.source_name or ""),"source":e.source_name,"url":e.url,"published_at":_iso(e.published_at)}
             for e in sorted(vulnerability_events,key=lambda x:("CISA KEV" in (x.source_name or ""), (x.epss_score or 0), (x.cvss_score or 0)),reverse=True)[:20]],
-        "methodology":"Country and organization exposure is based on explicit text mentions in the bounded public-event corpus. It does not assert attack origin, victim status, compromise or geopolitical attribution. Sector values inherit the organizations' curated sector classification. Campaign exposure counts stored links to ATT&CK campaign/intrusion-set objects; it is not attribution.",
+        "methodology":"Organization rankings include only the curated organization catalogue; dynamic CISA KEV vendorProject names remain unclassified vendor/product entities until reviewed and are excluded from company rankings. Organization and country associations are explicit title/summary text mentions, not confirmed victims or attack origin. Entity-specific scores are emitted only when at least one measurable vulnerability, IOC reputation, campaign-link or critical-event signal exists; mention-only entities are unassessed, not zero-risk. Sector values inherit curated organization metadata. Campaign exposure counts stored links to ATT&CK campaign/intrusion-set objects; it is not attribution.",
         "risk_method":global_risk["method"]}
 
 
@@ -221,14 +233,18 @@ def strategic_report(db:Session=Depends(_db)):
         f"({snapshot['global']['level']}); coverage is {snapshot['global']['coverage']}%."
     )
     snapshot["priority_findings"]=[
-        {"type":"organization","name":x["name"],"score":x["score"],"level":x["level"],"events":x["event_count"]}
-        for x in snapshot["organizations"][:5]]
+        {"type":"organization","name":x["name"],"score":x["score"],"level":x["level"],
+         "events":x["event_count"],"risk_signal_events":x.get("risk_signal_events",0)}
+        for x in [r for r in snapshot["organizations"] if r.get("score") is not None][:5]]
     snapshot["priority_findings"] += [
-        {"type":"country_text_mention","name":x["name"],"score":x["score"],"level":x["level"],"events":x["mention_count"]}
-        for x in snapshot["countries"][:5]]
+        {"type":"country_text_mention","name":x["name"],"score":x["score"],"level":x["level"],
+         "mentions":x["mention_count"],"risk_signal_events":x.get("risk_signal_events",0)}
+        for x in [r for r in snapshot["countries"] if r.get("score") is not None][:5]]
     snapshot["limitations"]=[
         "This is public-source intelligence, not an assessment of an organization's internal security posture.",
         "Country and organization matches are text mentions and must not be interpreted as confirmed victims or attack origin.",
+        "Unclassified CISA KEV vendor/product names are excluded from organization rankings until reviewed.",
+        "Entities without measurable vulnerability, IOC, campaign or critical-event signals are marked unassessed, not zero-risk.",
         "All risk scores are heuristic, coverage-aware indices, not probabilities or loss forecasts.",
         "Snapshot history starts when scheduled collection is enabled for this feature."
     ]
