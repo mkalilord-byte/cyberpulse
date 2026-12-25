@@ -1,0 +1,85 @@
+import {useEffect,useState} from 'react';
+
+type ExploitItem={
+ cve:string;title:string;event_count:number;cvss:number|null;epss:number|null;epss_percentile:number|null;
+ priority_score:number|null;
+ exploitation:{status:string;label:string;known_exploited:boolean;public_exploit_reference:boolean;kev_records:number;exploit_references:number;sources:string[];interpretation:string};
+ events:{id:number;title:string;source:string;url:string;published_at:string|null;cvss:number|null;epss:number|null;kev:boolean;exploit_db:boolean}[];
+ references:{source:string;url:string;title:string}[];caveat:string;
+};
+type MalwareItem={
+ stix_id:string;external_id:string|null;name:string;type:string;aliases:string[];description:string;url:string|null;
+ telemetry:{matched_ioc_count:number;scored_ioc_count:number;average_reputation:number|null;highest_reputation:number|null;sources:Record<string,number>;latest_observation:string|null;iocs:{id:number;value:string;type:string;source:string;reputation:number|null;confidence:number|null;first_seen:string|null;last_seen:string|null;reference:string|null}[];matching_semantics:string};
+ documented_relationships:{name:string;type:string;external_id:string|null;url:string|null;relationship:string;source:string}[];
+ assessment:string;
+};
+type Coverage={vulnerability_events:number;unique_cves:number;cves_with_kev:number;cves_with_public_exploit_reference:number;attack_malware_and_tools:number;malware_labelled_iocs:number};
+const API='/api/advanced-intel';
+const date=(value:string|null)=>value?new Date(value).toLocaleString():'Not supplied';
+export default function AdvancedThreatIntel(){
+ const [tab,setTab]=useState<'exploits'|'malware'>('exploits');
+ const [query,setQuery]=useState('');
+ const [applied,setApplied]=useState('');
+ const [exploits,setExploits]=useState<ExploitItem[]>([]);
+ const [malware,setMalware]=useState<MalwareItem[]>([]);
+ const [coverage,setCoverage]=useState<Coverage|null>(null);
+ const [busy,setBusy]=useState(true);
+ const [error,setError]=useState('');
+ async function load(term=applied){
+  setBusy(true);setError('');
+  const params=new URLSearchParams({limit:'150'});
+  if(term.trim())params.set('q',term.trim());
+  try{
+   const [e,m,c]=await Promise.all([
+    fetch(API+'/exploits?'+params.toString()),fetch(API+'/malware?'+params.toString()),fetch(API+'/coverage')
+   ]);
+   if(!e.ok||!m.ok||!c.ok)throw new Error('One or more intelligence endpoints returned an error.');
+   const [ed,md,cd]=await Promise.all([e.json(),m.json(),c.json()]);
+   setExploits(ed.items||[]);setMalware(md.items||[]);setCoverage(cd);
+  }catch(err){setError(err instanceof Error?err.message:'Advanced intelligence is temporarily unavailable.')}
+  finally{setBusy(false)}
+ }
+ useEffect(()=>{void load('')},[]);
+ function search(){setApplied(query);void load(query)}
+ const known=exploits.filter(x=>x.exploitation.known_exploited).length;
+ const publicRefs=exploits.filter(x=>x.exploitation.public_exploit_reference).length;
+ return <section className="advancedThreatIntel">
+  <div className="toolbar"><div><h3>Advanced Threat Intelligence</h3><p>Exploit evidence, malware telemetry and source-backed context.</p></div><span className="correlationTotal">PHASE 6</span></div>
+  {coverage&&<div className="advancedThreatStats">
+   <div><b>{coverage.unique_cves.toLocaleString()}</b><span>UNIQUE CVEs</span></div>
+   <div><b>{coverage.cves_with_kev.toLocaleString()}</b><span>CISA KEV MATCHES</span></div>
+   <div><b>{coverage.cves_with_public_exploit_reference.toLocaleString()}</b><span>EXPLOIT-DB REFERENCES</span></div>
+   <div><b>{coverage.malware_labelled_iocs.toLocaleString()}</b><span>MALWARE-LABELLED IOCs</span></div>
+  </div>}
+  <div className="advancedThreatToolbar">
+   <div className="strategicTabs"><button className={tab==='exploits'?'active':''} onClick={()=>setTab('exploits')}>Exploit Intelligence</button><button className={tab==='malware'?'active':''} onClick={()=>setTab('malware')}>Malware Intelligence 2.0</button></div>
+   <div className="advancedThreatSearch"><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder={tab==='exploits'?'Search CVE, vendor, source…':'Search malware family, alias, ATT&CK ID…'}/><button onClick={search} disabled={busy}>Search</button></div>
+  </div>
+  {error&&<div className="error">{error}</div>}
+  {busy?<div className="empty">Loading advanced threat intelligence…</div>:tab==='exploits'?<>
+   <div className="advancedThreatSummary"><span>{exploits.length} CVE profiles</span><span>{known} known exploited</span><span>{publicRefs} public exploit references</span></div>
+   {exploits.length===0?<div className="empty">No CVE profiles match the current search.</div>:<div className="advancedThreatList">{exploits.map(item=><article key={item.cve}>
+    <div className="advancedThreatCardHead"><div><b>{item.cve}</b><h4>{item.title}</h4></div><span className={'threatEvidence threat-'+item.exploitation.status}>{item.exploitation.label}</span></div>
+    <div className="advancedThreatMetrics"><span>CVSS <b>{item.cvss===null?'—':item.cvss.toFixed(1)}</b></span><span>EPSS <b>{item.epss===null?'—':(item.epss*100).toFixed(2)+'%'}</b></span><span>EPSS percentile <b>{item.epss_percentile===null?'—':(item.epss_percentile*100).toFixed(1)+'%'}</b></span><span>Records <b>{item.event_count}</b></span></div>
+    <p>{item.exploitation.interpretation}</p>
+    <div className="intelPills">{item.exploitation.sources.map(source=><span key={source}>{source}</span>)}{item.exploitation.known_exploited&&<span>{item.exploitation.kev_records} KEV records</span>}{item.exploitation.public_exploit_reference&&<span>{item.exploitation.exploit_references} exploit references</span>}</div>
+    <details><summary>Evidence and source records ({item.events.length})</summary>{item.events.map(event=><div className="advancedThreatEvidence" key={event.id}><b>{event.source}</b><span>{date(event.published_at)}{event.cvss!==null?' · CVSS '+event.cvss.toFixed(1):''}{event.epss!==null?' · EPSS '+(event.epss*100).toFixed(2)+'%':''}</span><p>{event.title}</p>{event.url&&<a href={event.url} target="_blank" rel="noreferrer">Open source ↗</a>}</div>)}</details>
+    <small className="attackFoot">{item.caveat}</small>
+   </article>)}</div>}
+   <p className="attackFoot">CISA KEV means known exploitation. Exploit-DB means a public exploit reference, not confirmed in-the-wild use. Missing evidence is not evidence of safety.</p>
+  </>:<>
+   <div className="advancedThreatSummary"><span>{malware.length} ATT&CK software profiles</span><span>{malware.reduce((sum,x)=>sum+x.telemetry.matched_ioc_count,0)} exact IOC label matches</span><span>{coverage?.attack_malware_and_tools||0} ATT&CK objects in dataset</span></div>
+   {malware.length===0?<div className="empty">No malware or tool profiles match the current search.</div>:<div className="advancedThreatList">{malware.map(item=><article key={item.stix_id}>
+    <div className="advancedThreatCardHead"><div><b>{item.external_id||item.type.toUpperCase()}</b><h4>{item.name}</h4></div><span className="threatEvidence threat-context">{item.telemetry.matched_ioc_count} IOC LABEL MATCHES</span></div>
+    <p>{item.description.slice(0,600)}{item.description.length>600?'…':''}</p>
+    <div className="advancedThreatMetrics"><span>IOC matches <b>{item.telemetry.matched_ioc_count}</b></span><span>Avg. reputation <b>{item.telemetry.average_reputation===null?'—':item.telemetry.average_reputation.toFixed(1)}</b></span><span>Highest <b>{item.telemetry.highest_reputation===null?'—':item.telemetry.highest_reputation.toFixed(1)}</b></span><span>Last observed <b>{date(item.telemetry.latest_observation)}</b></span></div>
+    {item.aliases.length>0&&<div className="intelPills">{item.aliases.slice(0,12).map(alias=><span key={alias}>{alias}</span>)}</div>}
+    {Object.keys(item.telemetry.sources).length>0&&<div className="intelPills">{Object.entries(item.telemetry.sources).map(([source,count])=><span key={source}>{source}: {count}</span>)}</div>}
+    {item.documented_relationships.length>0&&<div className="advancedThreatRelations"><b>Documented ATT&CK relationships</b>{item.documented_relationships.slice(0,8).map((rel,i)=><span key={i}>{rel.type}: {rel.name} ({rel.relationship})</span>)}</div>}
+    <details><summary>Inspect matched IOC evidence ({item.telemetry.iocs.length})</summary>{item.telemetry.iocs.map(ioc=><div className="advancedThreatEvidence" key={ioc.id}><b>{ioc.value}</b><span>{ioc.type} · {ioc.source} · reputation {ioc.reputation===null?'—':ioc.reputation}</span><p>First seen: {date(ioc.first_seen)} · Last seen: {date(ioc.last_seen)}</p>{ioc.reference&&<a href={ioc.reference} target="_blank" rel="noreferrer">Open IOC source ↗</a>}</div>)}</details>
+    <p className="attackFoot">{item.assessment}</p>{item.url&&<a href={item.url} target="_blank" rel="noreferrer">MITRE ATT&CK reference ↗</a>}
+   </article>)}</div>}
+   <p className="attackFoot">Profiles are enriched with exact case-insensitive malware-name and alias matches. Labels and framework relationships are contextual evidence, not proof of infection or actor attribution.</p>
+  </>}
+ </section>;
+}
