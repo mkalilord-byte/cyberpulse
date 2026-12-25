@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from .db import SessionLocal
 from .models import Event, IOC, IntelligenceCorrelation, AttackObject
-from .org_intel import _intel_snapshot
+from .org_intel import _intel_snapshot, COUNTRIES, AMBIGUOUS_ORG_ALIASES, SECURITY_CONTEXT
 
 router = APIRouter(prefix="/api/strategic-risk", tags=["Strategic Cyber Risk Intelligence"])
 CVE_RE = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
@@ -68,6 +68,15 @@ def _event_match(text_value, aliases):
     value = text_value or ""
     return any(re.search(r"(?<![A-Za-z0-9])"+re.escape(alias)+r"(?![A-Za-z0-9])",value,re.I) for alias in aliases)
 
+def _organization_body_match(event, aliases):
+    value=((event.title or "")+" "+(event.summary or ""))
+    for alias in aliases:
+        if alias.lower() in AMBIGUOUS_ORG_ALIASES and not SECURITY_CONTEXT.search(value):
+            continue
+        if re.search(r"(?<![A-Za-z0-9])"+re.escape(alias)+r"(?![A-Za-z0-9])",value,re.I):
+            return True
+    return False
+
 
 def _iso(value):
     return value.isoformat() if value else None
@@ -93,9 +102,12 @@ def build_strategic_snapshot(db: Session):
             if obj.object_type in {"campaign","intrusion-set"}:
                 campaigns_by_event[row.event_id].add(obj.stix_id)
     org_profiles=[]
+    org_event_ids={}
     for org in organizations:
-        matched=[event_by_id[x] for x in org.get("event_ids",[]) if x in event_by_id]
+        aliases=org.get("matched_aliases",[])
+        matched=[e for e in events if _organization_body_match(e,aliases)]
         if not matched: continue
+        org_event_ids[org["slug"]]=[e.id for e in matched]
         risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
         org_profiles.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],
             "hq_country":org.get("hq_country"),"event_count":len(matched),
@@ -104,17 +116,18 @@ def build_strategic_snapshot(db: Session):
             "vulnerability_count":sum(1 for e in matched if e.category=="vulnerability"),
             "last_seen":_iso(max((e.published_at or e.collected_at for e in matched if e.published_at or e.collected_at),default=None)),
             **risk})
+    publisher_by_code={x.get("code"):x.get("publisher_country_breakdown",{}) for x in countries}
     country_profiles=[]
-    for country in countries:
-        matched=[event_by_id[x] for x in country.get("event_ids",[]) if x in event_by_id]
+    for name,code,aliases in COUNTRIES:
+        matched=[e for e in events if _event_match((e.title or "")+" "+(e.summary or ""),aliases)]
         if not matched: continue
         risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
-        country_profiles.append({"name":country["name"],"code":country["code"],"mention_count":len(matched),
-            "publisher_country_breakdown":country.get("publisher_country_breakdown",{}),**risk})
+        country_profiles.append({"name":name,"code":code,"mention_count":len(matched),
+            "publisher_country_breakdown":publisher_by_code.get(code,{}),**risk})
     sectors=[]
     by_sector=defaultdict(list)
     for org in org_profiles:
-        by_sector[org["sector"]].extend([event_by_id[x] for x in next((o.get("event_ids",[]) for o in organizations if o["slug"]==org["slug"]),[]) if x in event_by_id])
+        by_sector[org["sector"]].extend([event_by_id[x] for x in org_event_ids.get(org["slug"],[]) if x in event_by_id])
     for sector, rows in by_sector.items():
         unique={e.id:e for e in rows}
         risk=_risk_for_events(list(unique.values()),iocs_by_event,campaigns_by_event)
