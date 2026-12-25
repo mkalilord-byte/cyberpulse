@@ -47,9 +47,16 @@ export default function App(){
    if(iocType!=='all')iocParams.set('ioc_type',iocType);
    if(iocSource)iocParams.set('source',iocSource);
    if(iocMalware.trim())iocParams.set('malware',iocMalware.trim());
-   const [s,e,src,as,at,io,ios,co,cos,rs,ac,ca]=await Promise.all([fetch(`${API}/summary`),fetch(`${API}/events?${params.toString()}`),fetch(`${API}/sources`),fetch(`${API}/attack/summary`),fetch(`${API}/attack/techniques?limit=8&q=${encodeURIComponent(attackQuery)}`),fetch(`${API}/iocs?${iocParams.toString()}`),fetch(`${API}/iocs/summary`),fetch(`${API}/correlations?limit=100`),fetch(`${API}/correlations/summary`),fetch(`${API}/iocs/reputation/summary`),fetch(`${API}/attack/actors?limit=100&q=${encodeURIComponent(actorQuery)}`),fetch(`${API}/attack/campaigns?limit=100&q=${encodeURIComponent(actorQuery)}`)]);
-   if(!s.ok||!e.ok||!src.ok||!as.ok||!at.ok||!io.ok||!ios.ok||!co.ok||!cos.ok||!rs.ok||!ac.ok||!ca.ok)throw new Error('API unavailable');
-   setSummary(await s.json());setEvents(await e.json());setSources(await src.json());setAttack(await as.json());setTechniques(await at.json());setIocs(await io.json());setIocSummary(await ios.json());setCorrelations(await co.json());setCorrelationSummary(await cos.json());setReputationSummary(await rs.json());setActors(await ac.json());setCampaigns(await ca.json());setError('');
+   const requests=await Promise.allSettled([fetch(`${API}/summary`),fetch(`${API}/events?${params.toString()}`),fetch(`${API}/sources`),fetch(`${API}/attack/summary`),fetch(`${API}/attack/techniques?limit=8&q=${encodeURIComponent(attackQuery)}`),fetch(`${API}/iocs?${iocParams.toString()}`),fetch(`${API}/iocs/summary`),fetch(`${API}/correlations?limit=100`),fetch(`${API}/correlations/summary`),fetch(`${API}/iocs/reputation/summary`),fetch(`${API}/attack/actors?limit=100&q=${encodeURIComponent(actorQuery)}`),fetch(`${API}/attack/campaigns?limit=100&q=${encodeURIComponent(actorQuery)}`)]);
+   async function apply<T>(index:number,setter:(value:T)=>void,required=false){
+    const result=requests[index];
+    if(result.status!=='fulfilled'||!result.value.ok){if(required)throw new Error('Required API endpoint unavailable: '+index);return}
+    setter(await result.value.json() as T);
+   }
+   await apply<Summary>(0,setSummary,true);
+   await apply<Event[]>(1,setEvents,true);
+   await Promise.all([apply<Source[]>(2,setSources),apply<AttackSummary>(3,setAttack),apply<AttackTechnique[]>(4,setTechniques),apply<IOCItem[]>(5,setIocs),apply<IOCSummary>(6,setIocSummary),apply<Correlation[]>(7,setCorrelations),apply<CorrelationSummary>(8,setCorrelationSummary),apply<ReputationSummary>(9,setReputationSummary),apply<ThreatActor[]>(10,setActors),apply<Campaign[]>(11,setCampaigns)]);
+   setError('');
   }catch{setError('Unable to reach CyberPulse API. Check that the services are running.')}
   finally{setLoading(false)}
  }
