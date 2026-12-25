@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
         conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS source_count INTEGER DEFAULT 1")
         conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_evidence TEXT DEFAULT '{}' ")
         conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_updated_at TIMESTAMP WITH TIME ZONE")
+        conn.exec_driver_sql("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'")
     yield
 
 
@@ -202,6 +203,51 @@ def ioc_list(q: str | None = Query(None, max_length=300), ioc_type: str | None =
              "scoring_evidence": json.loads(x.scoring_evidence or "{}"), "scoring_updated_at": x.scoring_updated_at}
             for x in rows]
 
+
+@app.get("/api/intelligence/graph")
+def intelligence_graph(q: str | None = Query(None, max_length=300),
+                       limit: int = Query(250, ge=1, le=1000),
+                       db: Session = Depends(get_db)):
+    """Return a compact evidence graph; edges preserve correlation method and provenance."""
+    stmt = select(IntelligenceCorrelation).where(IntelligenceCorrelation.ioc_id.isnot(None)).order_by(
+        IntelligenceCorrelation.confidence.desc(), IntelligenceCorrelation.created_at.desc()).limit(limit)
+    rows = db.scalars(stmt).all()
+    nodes = {}
+    edges = []
+    for row in rows:
+        ioc = db.get(IOC, row.ioc_id) if row.ioc_id else None
+        attack = db.get(AttackObject, row.attack_object_id) if row.attack_object_id else None
+        event = db.get(Event, row.event_id) if row.event_id else None
+        if not ioc:
+            continue
+        if q and not any(q.casefold() in str(v or "").casefold() for v in (
+            ioc.ioc_value, ioc.malware, attack.name if attack else "", attack.external_id if attack else "",
+            event.title if event else "")):
+            continue
+        ioc_key = f"ioc:{ioc.id}"
+        nodes[ioc_key] = {"id": ioc_key, "type": "ioc", "label": ioc.ioc_value,
+            "ioc_type": ioc.ioc_type, "reputation_score": ioc.reputation_score}
+        target_key = None
+        if attack:
+            target_key = f"attack:{attack.id}"
+            nodes[target_key] = {"id": target_key, "type": attack.object_type,
+                "label": attack.name, "external_id": attack.external_id, "url": attack.url}
+        elif event:
+            target_key = f"event:{event.id}"
+            nodes[target_key] = {"id": target_key, "type": "event", "label": event.title, "url": event.url}
+        if target_key:
+            try:
+                evidence = json.loads(row.evidence or "{}")
+            except (TypeError, ValueError):
+                evidence = {"raw": row.evidence}
+            edges.append({"id": row.id, "source": ioc_key, "target": target_key,
+                "relationship": row.correlation_type, "confidence": row.confidence,
+                "evidence": evidence})
+    return {"nodes": list(nodes.values()), "edges": edges, "total_nodes": len(nodes),
+            "total_edges": len(edges), "limit": limit,
+            "note": "Contextual ATT&CK associations are not attribution."}
+
+
 @app.get("/api/correlations/summary")
 def correlation_summary(db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(IntelligenceCorrelation.id))) or 0
@@ -269,7 +315,7 @@ def attack_actors(q: str | None = Query(None, max_length=160), limit: int = Quer
             if obj and obj.object_type in {"malware", "tool", "attack-pattern", "campaign"}:
                 linked.append({"type": obj.object_type, "name": obj.name, "external_id": obj.external_id, "url": obj.url, "relationship": rel.relationship_type})
         result.append({"stix_id": actor.stix_id, "id": actor.external_id, "name": actor.name,
-            "description": actor.description, "url": actor.url, "related_intelligence": linked[:40],
+            "description": actor.description, "aliases": json.loads(actor.aliases or "[]"), "url": actor.url, "related_intelligence": linked[:40],
             "relationship_count": len(rels)})
     return result
 
@@ -294,7 +340,7 @@ def attack_campaigns(q: str | None = Query(None, max_length=160), limit: int = Q
             if obj and obj.object_type in {"intrusion-set", "malware", "tool", "attack-pattern"}:
                 linked.append({"type": obj.object_type, "name": obj.name, "external_id": obj.external_id, "url": obj.url, "relationship": rel.relationship_type})
         result.append({"stix_id": campaign.stix_id, "id": campaign.external_id, "name": campaign.name,
-            "description": campaign.description, "url": campaign.url, "related_intelligence": linked[:40],
+            "description": campaign.description, "aliases": json.loads(campaign.aliases or "[]"), "url": campaign.url, "related_intelligence": linked[:40],
             "relationship_count": len(rels), "modified_at": campaign.modified_at})
     return result
 
