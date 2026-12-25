@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from fastapi import FastAPI, Depends, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func
@@ -28,9 +29,9 @@ def health():
 
 @app.get("/api/summary")
 def summary(db: Session = Depends(get_db)):
-    now = datetime.now(timezone.utc)
-    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    day_end = day_start + timedelta(days=1)
+    now = datetime.now(ZoneInfo("Europe/Rome"))
+    day_start = now.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+    day_end = (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).astimezone(timezone.utc)
     total = db.scalar(select(func.count(Event.id))) or 0
     published_today = db.scalar(
         select(func.count(Event.id)).where(
