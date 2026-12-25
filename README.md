@@ -7,6 +7,14 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - Initial CyberPulse Risk Score (0–100) with visible data coverage and contributing factors; it is a transparent heuristic, not an official severity standard.
 - Public dashboard source-health panel and risk indicators.
 
+## Automatic intelligence correlation
+- Rebuilds explainable links after each collector cycle across IOC records, public events and MITRE ATT&CK Enterprise STIX objects.
+- Exact IOC matches in event title, summary, URL or external ID create IOC-to-event links (95% confidence).
+- Exact malware-family name matches to ATT&CK malware/tool objects create software context links; documented STIX `uses` / `used-by` relationships extend these to techniques and intrusion sets (85% / 70%).
+- An explicit CVE identifier shared by an event and an ATT&CK object description creates a CVE evidence link (90%).
+- Correlations are rebuilt idempotently from source records. Confidence is a heuristic evidence strength, not a probability or attribution verdict.
+- API: `GET /api/correlations/summary` and `GET /api/correlations`.
+
 ## IOC Intelligence
 - IOC ingestion from ThreatFox (malware-associated indicators) and URLhaus (malware distribution URLs).
 - Normalized and deduplicated IPs, domains, URLs, MD5, SHA-1 and SHA-256 hashes, with source aggregation.
@@ -64,7 +72,7 @@ The initial CyberPulse score uses only available factors and renormalizes weight
 Each collection cycle records source, status, timestamps, event-store counts before/after, and a bounded error message. The public endpoints expose operational status only, not credentials or stack traces. RSS feeds are currently recorded as one logical source.
 
 ## MITRE ATT&CK API
-- `GET /api/iocs/summary`\n- `GET /api/iocs?q=example&ioc_type=domain&source=ThreatFox&limit=100`\n- `GET /api/attack/summary`
+- `GET /api/correlations/summary`\n- `GET /api/correlations?limit=100`\n- `GET /api/iocs/summary`\n- `GET /api/iocs?q=example&ioc_type=domain&source=ThreatFox&limit=100`\n- `GET /api/attack/summary`
 - `GET /api/attack/tactics`
 - `GET /api/attack/techniques?q=T1059&limit=100`
 - `GET /api/attack/techniques/{external_id}`
