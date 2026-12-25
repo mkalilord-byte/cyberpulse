@@ -180,16 +180,16 @@ def malware_intelligence_v2(
         ).order_by(AttackObject.name).limit(1500)
     ).all()
     output = []
+    iocs = db.scalars(
+        select(IOC).where(IOC.malware.is_not(None), IOC.malware != "")
+        .order_by(IOC.reputation_score.desc().nullslast(), IOC.last_seen.desc().nullslast())
+        .limit(5000)
+    ).all()
     for obj in objects:
         aliases = safe_json(obj.aliases)
         names = [obj.name] + [value for value in aliases if isinstance(value, str)]
         if q and q.casefold() not in " ".join(names + [obj.description or "", obj.external_id or ""]).casefold():
             continue
-        iocs = db.scalars(
-            select(IOC).where(IOC.malware.is_not(None)).order_by(
-                IOC.reputation_score.desc().nullslast(), IOC.last_seen.desc().nullslast()
-            ).limit(5000)
-        ).all()
         matched = [ioc for ioc in iocs if malware_name_matches(ioc.malware, names)]
         rels = db.scalars(select(AttackRelationship).where(
             AttackRelationship.revoked.is_(False),
