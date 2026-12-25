@@ -99,6 +99,7 @@ Base.metadata.create_all(engine)
 with engine.begin() as conn:
     for col,typ in [("cvss_score","DOUBLE PRECISION"),("cvss_severity","VARCHAR(24)"),("epss_score","DOUBLE PRECISION"),("epss_percentile","DOUBLE PRECISION"),("enrichment_checked_at","TIMESTAMP WITH TIME ZONE")]:
         conn.execute(text(f"ALTER TABLE events ADD COLUMN IF NOT EXISTS {col} {typ}"))
+    conn.execute(text("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'"))
 
 def canonical_url(value):
     parts=urlsplit(value)
