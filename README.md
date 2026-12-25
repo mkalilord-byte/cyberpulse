@@ -154,3 +154,27 @@ docker-compose.yml
 - Notifications remain disabled unless `ALERTS_ENABLED=true`.
 - Configure `ALERT_MIN_CVSS` (default 9.0) and `ALERT_MIN_EPSS` (default 0.50, equivalent to 50%) to set vulnerability notification thresholds.
 - CISA KEV observations should be treated as a distinct priority signal. Alert deduplication and post-enrichment evaluation are part of the next collector hardening step.
+
+
+## TAXII 2.1 ingestion
+- Optional TAXII 2.1 client runs as a collector source. Configure `TAXII_DISCOVERY_URL`; discovery selects the first advertised API Root unless `TAXII_API_ROOT` is set explicitly.
+- `TAXII_COLLECTION_IDS` is an optional comma-separated allowlist. If empty, all readable collections are considered. Use credentials only for collections you are authorized to access.
+- Supports bearer token or HTTP Basic credentials, TAXII 2.1 media negotiation, collection object envelopes and `more/next` pagination. Page size defaults to 500 and the per-collection page cap defaults to 20.
+- STIX object and relationship IDs are used for idempotent upserts. ATT&CK/STIX objects are normalized into the existing intelligence tables; supported indicator patterns are normalized into IOC records. Unsupported observable pattern expressions are skipped rather than guessed.
+- HTTPS is required by default. `TAXII_ALLOW_HTTP=true` is intended only for a trusted isolated test network. Keep tokens/passwords in the untracked `.env`.
+- The collector does not publish to TAXII servers; ingestion is read-only.
+
+## Alerting Engine
+- All notifications remain disabled unless `ALERTS_ENABLED=true` and at least one delivery channel is configured.
+- Vulnerability alerts: CISA KEV override, or CVSS >= `ALERT_MIN_CVSS` (9.0 default), or EPSS >= `ALERT_MIN_EPSS` (0.50 default).
+- IOC alerts: `ALERT_IOC_REPUTATION_MIN` (90 default) and `ALERT_IOC_CONFIDENCE_MIN` (70 default); evaluated after IOC reputation scoring.
+- Campaign alerts are opt-in separately with `ALERT_CAMPAIGNS_ENABLED=true`; newly modified campaign objects are considered in a rolling 24-hour window.
+- A persistent unique fingerprint in the `alert_deliveries` table prevents duplicate successful deliveries across collector restarts. A fingerprint is recorded only when at least one configured channel succeeds. Failed deliveries can be retried on later cycles.
+- Alerting is prioritization support, not incident detection or attribution. Thresholds should be tuned to source coverage and notification volume.
+
+## AI Analyst
+- `GET /api/intelligence/analyst?query=...` assembles relevant events, IOCs, ATT&CK objects and recorded correlations into an evidence bundle.
+- With `AI_ANALYST_ENABLED=true`, the backend can call an OpenAI-compatible `/chat/completions` endpoint. If disabled or unreachable, it returns an evidence-only summary and does not fabricate a model response.
+- Default model settings target Ollama on the Docker host at `http://host.docker.internal:11434/v1` with `qwen2.5-coder:7b`. This is optional; the feature remains in evidence-only mode until enabled.
+- The model prompt requires evidence IDs, separation of facts/inference/gaps, and prohibits unsupported attribution. The original source records remain separately visible in the UI.
+- Before enabling a remote model, assess data handling and provider terms. Do not send sensitive or restricted intelligence to an external model without authorization.
