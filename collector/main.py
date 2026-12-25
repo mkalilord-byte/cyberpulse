@@ -249,8 +249,8 @@ def notify(event):
         return
     detail="Triggers: "+"; ".join(assessment["reasons"])
     if assessment.get("cve"):
-        detail+="\\nCVE: "+str(assessment["cve"])
-    detail+="\\n"+assessment["methodology"]
+        detail+="\nCVE: "+str(assessment["cve"])
+    detail+="\n"+assessment["methodology"]
     dispatch_alert(
         "event:"+str(event.id),
         assessment["category"],
