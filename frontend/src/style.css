@@ -183,3 +183,31 @@
 .analystResult ul{color:#d2ae76;font-size:10px;line-height:1.6;padding-left:18px}
 .analystError{color:#f0a2a2;font-size:11px}
 @media(max-width:520px){.analystQuery{grid-template-columns:1fr}.analystHead{align-items:flex-start;flex-direction:column}}
+
+
+/* Threat Intelligence Fusion Center */
+.fusionCenter{margin:50px 0 24px;padding-top:8px}
+.fusionStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:16px 0}
+.fusionStats>div{background:#0d1726;border:1px solid #1b2b40;border-radius:8px;padding:14px;min-width:0}
+.fusionStats b{display:block;font-size:24px;letter-spacing:-.7px}
+.fusionStats span{display:block;margin-top:6px;color:#8296ac;font:9px 'DM Mono',monospace;letter-spacing:.06em}
+.fusionGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.fusionCenter details{margin-top:10px;border-top:1px solid #203249;padding-top:9px;color:#9eb3c9;font-size:10px}
+.fusionCenter summary{cursor:pointer;color:#65d5cf}
+.fusionPriority{font:9px 'DM Mono',monospace!important;border:1px solid #40536a;border-radius:4px;padding:4px 7px;white-space:nowrap}
+.fusion-critical,.fusion-high{color:#ff9c9c!important;border-color:#80434a}
+.fusion-medium{color:#f0c36d!important;border-color:#735b2b}
+.fusion-unassessed{color:#8296ac!important}
+.fusionEvidence{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:5px 9px;padding:9px 0;border-bottom:1px solid #1b2b40;overflow-wrap:anywhere}
+.fusionEvidence>b{color:#65d5cf;font:9px 'DM Mono',monospace}
+.fusionEvidence>span{color:#dce7f3;font-size:10px}
+.fusionEvidence small{grid-column:2;color:#8296ac;font:9px 'DM Mono',monospace}
+.fusionEvidence a{grid-column:2;color:#55d0ca;font-size:9px;text-decoration:none}
+.fusionAlertList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.fusionAlertList article{background:#0f1b2b;border:1px solid #203249;border-radius:8px;padding:12px;min-width:0}
+.fusionAlertList article>div{display:flex;justify-content:space-between;gap:8px;color:#65d5cf;font:9px 'DM Mono',monospace}
+.fusionAlertList p{color:#dce7f3;font-size:11px;line-height:1.5;overflow-wrap:anywhere}
+.fusionAlertList small{display:block;color:#8296ac;font-size:9px}
+.fusionAlertList a{display:inline-block;color:#55d0ca;font-size:9px;margin-top:8px;text-decoration:none}
+@media(max-width:850px){.fusionGrid{grid-template-columns:1fr}}
+@media(max-width:600px){.fusionStats{grid-template-columns:repeat(2,minmax(0,1fr))}.fusionAlertList{grid-template-columns:1fr}.fusionEvidence{grid-template-columns:1fr}.fusionEvidence small,.fusionEvidence a{grid-column:1}}
