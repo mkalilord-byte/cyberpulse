@@ -163,4 +163,4 @@ function evidenceSummary(raw:string){
   return {method:String(e.method||'Recorded evidence').replaceAll('_',' '),interpretation:e.interpretation||'Evidence recorded by the correlation engine.',detail:JSON.stringify(e,null,2)};
  }catch{return {method:'Recorded evidence',interpretation:raw,detail:raw};}
 }
-\nfunction strip(s:string){return s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim()}
+function strip(s:string){return s.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').trim()}
