@@ -1,4 +1,4 @@
-import os, time, hashlib, logging, smtplib, requests, feedparser
+import os, time, hashlib, logging, smtplib, requests, feedparser, json
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
@@ -25,6 +25,31 @@ class Event(Base):
     epss_score:Mapped[float|None]=mapped_column(Float,nullable=True)
     epss_percentile:Mapped[float|None]=mapped_column(Float,nullable=True)
     enrichment_checked_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+class AttackObject(Base):
+    __tablename__="attack_objects"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    stix_id:Mapped[str]=mapped_column(String(160),unique=True,index=True)
+    object_type:Mapped[str]=mapped_column(String(48),index=True)
+    external_id:Mapped[str|None]=mapped_column(String(48),nullable=True,index=True)
+    name:Mapped[str]=mapped_column(String(500),index=True)
+    description:Mapped[str]=mapped_column(Text,default="")
+    url:Mapped[str|None]=mapped_column(String(2048),nullable=True)
+    kill_chain_phases:Mapped[str]=mapped_column(Text,default="[]")
+    platforms:Mapped[str]=mapped_column(Text,default="[]")
+    revoked:Mapped[bool]=mapped_column(default=False)
+    deprecated:Mapped[bool]=mapped_column(default=False)
+    modified_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    source_version:Mapped[str]=mapped_column(String(32),default="enterprise-attack")
+class AttackRelationship(Base):
+    __tablename__="attack_relationships"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    stix_id:Mapped[str]=mapped_column(String(160),unique=True,index=True)
+    source_ref:Mapped[str]=mapped_column(String(160),index=True)
+    target_ref:Mapped[str]=mapped_column(String(160),index=True)
+    relationship_type:Mapped[str]=mapped_column(String(80),index=True)
+    description:Mapped[str]=mapped_column(Text,default="")
+    revoked:Mapped[bool]=mapped_column(default=False)
+    modified_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
 class CollectorRun(Base):
     __tablename__="collector_runs"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -87,7 +112,7 @@ def record_run(source, fn):
     try:
         fn()
         with Session() as session:
-            after=session.query(func.count(Event.id)).scalar() or 0
+            after=session.query(func.count(count_model.id)).scalar() or 0
             row=session.get(CollectorRun,run_id); row.status="success"; row.finished_at=datetime.now(timezone.utc); row.items_after=after; session.commit()
     except Exception as exc:
         with Session() as session:
