@@ -180,11 +180,20 @@ docker-compose.yml
 
 ## Alerting Engine
 - All notifications remain disabled unless `ALERTS_ENABLED=true` and at least one delivery channel is configured.
-- Vulnerability alerts: CISA KEV override, or CVSS >= `ALERT_MIN_CVSS` (9.0 default), or EPSS >= `ALERT_MIN_EPSS` (0.50 default).
+- Vulnerability alerts: CISA KEV is critical known-exploitation evidence; a public Exploit-DB reference triggers a high-priority alert but is explicitly not treated as proof of in-the-wild exploitation; CVSS >= `ALERT_MIN_CVSS` (9.0 default) or EPSS >= `ALERT_MIN_EPSS` (0.50 default) also trigger prioritization.
 - IOC alerts: `ALERT_IOC_REPUTATION_MIN` (90 default) and `ALERT_IOC_CONFIDENCE_MIN` (70 default); evaluated after IOC reputation scoring.
 - Campaign alerts are opt-in separately with `ALERT_CAMPAIGNS_ENABLED=true`; newly modified campaign objects are considered in a rolling 24-hour window.
-- A persistent unique fingerprint in the `alert_deliveries` table prevents duplicate successful deliveries across collector restarts. A fingerprint is recorded only when at least one configured channel succeeds. Failed deliveries can be retried on later cycles.
+- Vulnerability, IOC and campaign notifications are persisted in the shared `alert_events` ledger and delivered through `alert_channel_deliveries`. A stable category/identity fingerprint prevents duplicate alert creation across collector restarts.
+- Each channel has independent delivery status and bounded exponential retry. Successful dashboard persistence does not hide a failed Telegram, email or webhook delivery. The legacy `alert_deliveries` table is retained for compatibility with earlier collector deployments.
 - Alerting is prioritization support, not incident detection or attribution. Thresholds should be tuned to source coverage and notification volume.
+
+## Phase 7 — Unified Proactive Alert Engine
+- The collector routes priority vulnerabilities, public exploit references, high-confidence IOCs, opt-in ATT&CK campaign updates and detected campaign hypotheses into the same persistent alert event ledger.
+- Alert severity is evidence-aware: CISA KEV is critical known-exploitation evidence; a public Exploit-DB reference is high priority but does not prove exploitation in the wild; CVSS and EPSS remain distinct signals.
+- Alert evaluation uses collector observation time for the 48-hour vulnerability review window, so a newly ingested record with an older source publication date is not silently missed.
+- All alert categories use the existing dashboard, Telegram, email and webhook delivery pipeline, with per-channel delivery telemetry and bounded retries.
+- The Proactive Alert Center provides searchable alert history and severity/category filters. Advanced Threat Intelligence and Alert Center are reachable from the main workspace navigation.
+- Alerting remains opt-in: `ALERTS_ENABLED=false` by default. Thresholds are transparent prioritization rules, not incident confirmation, probability or attribution.
 
 ## AI Analyst
 - `GET /api/intelligence/analyst?query=...` assembles relevant events, IOCs, ATT&CK objects and recorded correlations into an evidence bundle.
