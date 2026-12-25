@@ -56,7 +56,7 @@ def collect_kev():
     r=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/0.1 contact: admin"}); r.raise_for_status()
     for item in r.json().get("vulnerabilities",[]):
         cve=item.get("cveID","unknown"); link="https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
-        store(session=Session(), source_key="cisa-kev:"+cve, source_name="CISA KEV", category="vulnerability", title=f"{cve}: {item.get('vulnerabilityName','Known exploited vulnerability')}", summary=f"{item.get('vendorProject','')} / {item.get('product','')} — {item.get('shortDescription','')} | Added: {item.get('dateAdded','')} | Ransomware use: {item.get('knownRansomwareCampaignUse','Unknown')}", url=link, severity="high", confidence="authoritative", published_at=datetime.strptime(item.get("dateAdded"), "%Y-%m-%d").replace(tzinfo=timezone.utc) if item.get("dateAdded") else None, external_id=cve)
+        store(session=Session(), source_key="cisa-kev:"+cve, source_name="CISA KEV", category="vulnerability", title=f"{cve}: {item.get('vulnerabilityName','Known exploited vulnerability')}", summary=f"{item.get('vendorProject','')} / {item.get('product','')} — {item.get('shortDescription','')} | Added: {item.get('dateAdded','')} | Ransomware use: {item.get('knownRansomwareCampaignUse','Unknown')}", url=link, severity="unknown", confidence="authoritative", published_at=datetime.strptime(item.get("dateAdded"), "%Y-%m-%d").replace(tzinfo=timezone.utc) if item.get("dateAdded") else None, external_id=cve)
 
 def collect_rss():
     feeds=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
