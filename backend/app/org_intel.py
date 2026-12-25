@@ -86,8 +86,19 @@ def _events(db, limit=5000):
 def _matches(text, aliases):
     return [alias for alias in aliases if _pattern(alias).search(text)]
 
+def _publisher_country(source_name):
+    source=(source_name or "").lower()
+    known=[("cert-eu","European Union"),("cert.europa.eu","European Union"),("ncsc","United Kingdom"),
+        ("cert-bund","Germany"),("bsi","Germany"),("cert polska","Poland"),("cert.pl","Poland"),
+        ("cert-fr","France"),("cert.it","Italy"),("csirt italia","Italy"),("csirt-italia","Italy"),
+        ("cert.ro","Romania"),("cert.ro","Romania"),("cert.at","Austria"),("cert.be","Belgium"),
+        ("cert.se","Sweden"),("cert-fi","Finland"),("cert.pt","Portugal"),("cert.cz","Czechia")]
+    return next((country for marker,country in known if marker in source),None)
+
 def _event_dict(e):
     return {"id":e.id,"title":e.title,"summary":(e.summary or "")[:1600],"url":e.url,"source":e.source_name,
+        "publisher_country":_publisher_country(e.source_name),
+        "country_association":"text_mention_only",
         "category":e.category,"severity":e.cvss_severity or e.severity,"cvss_score":e.cvss_score,
         "epss_score":e.epss_score,"published_at":e.published_at,"external_id":e.external_id}
 
@@ -100,7 +111,7 @@ def _organization_records(db, events):
             aliases=_matches(hay,org["aliases"])
             if aliases: matched.append((e,aliases))
         if not matched: continue
-        cves=sorted({e.external_id.upper() for e,_ in matched if e.external_id and re.fullmatch(r"CVE-\\d{4}-\\d{4,}",e.external_id,re.I)})
+        cves=sorted({e.external_id.upper() for e,_ in matched if e.external_id and re.fullmatch(r"CVE-\d{4}-\d{4,}",e.external_id,re.I)})
         result.append({**org,"event_count":len(matched),"vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
             "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
             "cves":cves[:30],"last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
@@ -117,7 +128,9 @@ def _country_records(events):
             found=_matches(hay,aliases)
             if found: matched.append((e,found))
         if not matched: continue
+        publisher_counts=Counter(_publisher_country(e.source_name) for e,_ in matched if _publisher_country(e.source_name))
         result.append({"name":name,"code":code,"mention_count":len(matched),
+            "publisher_country_breakdown":dict(publisher_counts),
             "vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
             "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
             "last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
