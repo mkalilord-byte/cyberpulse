@@ -54,7 +54,7 @@ export default function AdvancedThreatIntel(){
    <div><b>{coverage.malware_labelled_iocs.toLocaleString()}</b><span>MALWARE-LABELLED IOCs</span></div>
   </div>}
   <div className="advancedThreatToolbar">
-   <div className="strategicTabs"><button className={tab==='exploits'?'active':''} onClick={()=>setTab('exploits')}>Exploit Intelligence</button><button className={tab==='malware'?'active':''} onClick={()=>setTab('malware')}>Malware Intelligence 2.0</button></div>
+   <div className="strategicTabs"><button className={tab==='exploits'?'active':''} onClick={()=>setTab('exploits')}>Exploit Intelligence</button><button className={tab==='malware'?'active':''} onClick={()=>setTab('malware')}>Malware Intelligence 2.0</button><button className={tab==='attack'?'active':''} onClick={()=>setTab('attack')}>ATT&CK Coverage</button></div>
    <div className="advancedThreatSearch"><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==='Enter'&&search()} placeholder={tab==='exploits'?'Search CVE, vendor, source…':tab==='malware'?'Search malware family, alias, ATT&CK ID…':'Search event, source or technique…'}/><button onClick={search} disabled={busy}>Search</button></div>
   </div>
   {error&&<div className="error">{error}</div>}
