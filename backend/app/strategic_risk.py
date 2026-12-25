@@ -1,6 +1,9 @@
 """Strategic cyber risk intelligence: bounded, evidence-led risk indices and reporting."""
 import json
 import re
+import copy
+import threading
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query
@@ -29,6 +32,9 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None):
     vuln_scores = []
     critical = 0
     for event in events:
+        # Critical exposure applies to every event category, not only vulnerability records.
+        if (event.cvss_severity or event.severity or "").lower() == "critical":
+            critical += 1
         if event.category != "vulnerability":
             continue
         factors, factor_weights = [], []
@@ -40,8 +46,6 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None):
             factors.append(100.0); factor_weights.append(0.15)
         if factors:
             vuln_scores.append(sum(v*w for v,w in zip(factors,factor_weights))/sum(factor_weights))
-        if (event.cvss_severity or event.severity or "").lower() == "critical":
-            critical += 1
     if vuln_scores:
         parts["vulnerability"] = round(sum(vuln_scores)/len(vuln_scores), 1)
     linked_iocs = [ioc for event in events for ioc in ((iocs_by_event or {}).get(event.id, {}).values() if isinstance((iocs_by_event or {}).get(event.id, {}), dict) else (iocs_by_event or {}).get(event.id, []))]
@@ -82,7 +86,26 @@ def _iso(value):
     return value.isoformat() if value else None
 
 
+# The overview and executive report use the same expensive bounded analysis.
+# Cache per API process so concurrent dashboard requests share one computation.
+_STRATEGIC_CACHE_TTL_SECONDS = 90
+_STRATEGIC_CACHE_LOCK = threading.RLock()
+_STRATEGIC_CACHE = {"expires": 0.0, "payload": None}
+
+
 def build_strategic_snapshot(db: Session):
+    now = time.monotonic()
+    with _STRATEGIC_CACHE_LOCK:
+        cached = _STRATEGIC_CACHE.get("payload")
+        if cached is not None and now < _STRATEGIC_CACHE["expires"]:
+            return copy.deepcopy(cached)
+        payload = _build_strategic_snapshot_uncached(db)
+        _STRATEGIC_CACHE["payload"] = copy.deepcopy(payload)
+        _STRATEGIC_CACHE["expires"] = time.monotonic() + _STRATEGIC_CACHE_TTL_SECONDS
+        return payload
+
+
+def _build_strategic_snapshot_uncached(db: Session):
     events, organizations, countries = _intel_snapshot(db)
     events = list(events)
     event_by_id = {e.id:e for e in events}
