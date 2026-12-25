@@ -6,7 +6,9 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - CISA Known Exploited Vulnerabilities (KEV) JSON ingestion.
 - RSS ingestion (BleepingComputer, The Hacker News, Krebs by default).
 - Deduplication by stable source key / URL.
-- Public event list, category filters and summary counters.
+- Public event list, keyword search and filters for category, source, CVSS severity and publication date.
+- CISA KEV enrichment with CVSS metrics from NVD and EPSS probability/percentile from FIRST (no API key required; optional NVD key supported).
+- Cross-feed article deduplication by canonical URL, source aggregation and CVE-based correlation indicators.
 - Optional SMTP and Telegram notifications (off by default).
 - Docker Compose deployment; services bind to localhost by default.
 
@@ -21,7 +23,7 @@ The host ports are 18080 (dashboard) and 18000 (API), deliberately avoiding the 
 6. API docs: http://127.0.0.1:18000/docs
 7. Check logs: `docker compose logs -f api collector`
 
-The collector runs immediately on startup, then repeats at `COLLECTOR_INTERVAL_SECONDS`. Initial defaults are 15 minutes.
+The collector runs immediately on startup, then repeats at `COLLECTOR_INTERVAL_SECONDS`. Initial defaults are 15 minutes. NVD enrichment is rate-limited conservatively when no API key is configured; the first enrichment pass can take several minutes.
 
 ## Notifications
 Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or Telegram variables in `.env`. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
@@ -29,6 +31,8 @@ Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or T
 ## Data quality
 - RSS stories are classified as `news` and are not proof that an incident is ongoing or confirmed.
 - CISA KEV entries are vulnerabilities known to be exploited in the wild; `dateAdded` is the catalog addition date, not necessarily first exploitation.
+- CVSS is the NVD severity score; EPSS is a probability estimate of exploitation activity in the next 30 days. They are different measures and neither replaces the CISA KEV exploitation flag.
+- Cross-feed article deduplication retains one canonical article and merges source names. CVE correlation counts matching records in the current event store; it is an indicator, not proof that reports describe the same incident.
 - The MVP does not claim live global attack visibility. DDoS and ransomware claims require dedicated, separately validated sources.
 - Source URLs and publication timestamps are retained. Validate each source's terms before public redistribution.
 
