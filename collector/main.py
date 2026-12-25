@@ -971,6 +971,29 @@ def capture_strategic_risk_snapshot():
             (SELECT id FROM strategic_risk_snapshots ORDER BY generated_at DESC LIMIT 1000)"""))
     logging.info("Strategic risk snapshot persisted: global score=%s, organizations=%d, countries=%d",
         payload.get("global",{}).get("score"),len(payload.get("organizations",[])),len(payload.get("countries",[])))
+    if os.getenv("STRATEGIC_RISK_REPORTS_ENABLED","true").lower()=="true":
+        frequency=os.getenv("STRATEGIC_RISK_REPORT_FREQUENCY","daily").lower()
+        now=datetime.now(timezone.utc)
+        period=now.strftime("%Y-%m-%d") if frequency!="weekly" else now.strftime("%G-W%V")
+        global_data=payload.get("global",{})
+        top_orgs=payload.get("organizations",[])[:5]
+        top_countries=payload.get("countries",[])[:5]
+        lines=[
+            "Automated "+frequency+" executive brief · "+period,
+            "Global risk index: "+str(global_data.get("score"))+"/100 ("+str(global_data.get("level"))+"), coverage "+str(global_data.get("coverage"))+"%.",
+            "Events: "+str(global_data.get("total_events"))+" · vulnerability records: "+str(global_data.get("vulnerability_events"))+" · CISA KEV: "+str(global_data.get("kev_events"))+" · critical: "+str(global_data.get("critical_events"))+".",
+            "Highest organization indices: "+("; ".join(x["name"]+" "+str(x.get("score"))+"/100" for x in top_orgs) or "No ranked organizations."),
+            "Highest country mention indices: "+("; ".join(x["name"]+" "+str(x.get("score"))+"/100" for x in top_countries) or "No ranked countries."),
+            "Country and organization associations are public-text mentions, not confirmed victims, attack origin or attribution. Risk indices are heuristic, not probabilities."
+        ]
+        severity="critical" if global_data.get("level")=="critical" else "high" if global_data.get("level")=="high" else "medium"
+        _persist_campaign_alert("strategic_risk_report",severity,
+            "CyberPulse "+frequency.capitalize()+" Strategic Cyber Risk Brief",
+            "\\n".join(lines),None,
+            [{"type":"global_risk","score":global_data.get("score"),"coverage":global_data.get("coverage")},
+             *[{"type":"organization","name":x["name"],"score":x.get("score")} for x in top_orgs],
+             *[{"type":"country_text_mention","name":x["name"],"score":x.get("score")} for x in top_countries]],
+            "strategic-risk:"+frequency+":"+period)
     return True
 
 
