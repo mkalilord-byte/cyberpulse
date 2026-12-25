@@ -1,4 +1,4 @@
-import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress, re
+import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress, re, threading
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
@@ -999,6 +999,14 @@ def run_cycle():
             last_cycle_duration_seconds=duration)
         logging.exception("Unexpected collector cycle failure")
         raise
+
+def runtime_heartbeat_loop():
+    while True:
+        time.sleep(30)
+        try:
+            update_runtime()
+        except Exception:
+            logging.exception("Collector heartbeat persistence failed")
 
 def sleep_with_heartbeat(seconds):
     remaining=max(0,int(seconds))
