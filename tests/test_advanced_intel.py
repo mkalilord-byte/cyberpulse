@@ -1,0 +1,46 @@
+from types import SimpleNamespace
+
+from app.advanced_intel import exploit_evidence, malware_name_matches
+
+
+def make_event(source_name):
+    return SimpleNamespace(source_name=source_name)
+
+
+def test_cisa_kev_is_known_exploitation():
+    result = exploit_evidence([make_event("CISA KEV"), make_event("NVD")])
+
+    assert result["status"] == "known_exploited"
+    assert result["known_exploited"] is True
+    assert result["public_exploit_reference"] is False
+
+
+def test_exploit_db_is_public_reference_not_known_exploitation():
+    result = exploit_evidence([make_event("Exploit-DB")])
+
+    assert result["status"] == "public_exploit_reference"
+    assert result["public_exploit_reference"] is True
+    assert result["known_exploited"] is False
+    assert "not exploitation in the wild" in result["interpretation"]
+
+
+def test_missing_exploit_evidence_is_not_a_negative_finding():
+    result = exploit_evidence([make_event("NVD")])
+
+    assert result["status"] == "no_exploit_evidence"
+    assert "not proof" in result["interpretation"]
+
+
+def test_kev_takes_precedence_when_both_sources_exist():
+    result = exploit_evidence([make_event("Exploit-DB"), make_event("CISA KEV")])
+
+    assert result["status"] == "known_exploited"
+    assert result["kev_records"] == 1
+    assert result["exploit_references"] == 1
+
+
+def test_malware_match_is_exact_case_insensitive_alias_match():
+    assert malware_name_matches("lockbit", ["LockBit 3.0", "LockBit"])
+    assert malware_name_matches("QakBot", ["Qbot", "QakBot"])
+    assert not malware_name_matches("LockBit loader", ["LockBit"])
+    assert not malware_name_matches("", ["LockBit"])
