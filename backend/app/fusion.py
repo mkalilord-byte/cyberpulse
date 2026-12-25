@@ -12,7 +12,7 @@ from .db import SessionLocal
 from .models import Event, IOC, AttackObject, IntelligenceCorrelation
 
 router = APIRouter(prefix="/api/fusion", tags=["threat-intelligence-fusion"])
-CVE_RE = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
+CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
 
 
 def get_db():
