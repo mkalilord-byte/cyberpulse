@@ -46,7 +46,8 @@ def summary(db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(Event.id))) or 0
     published_today = db.scalar(select(func.count(Event.id)).where(Event.published_at >= day_start, Event.published_at < day_end)) or 0
     kev = db.scalar(select(func.count(Event.id)).where(Event.source_name.like("%CISA KEV%"))) or 0
-    sources = db.scalar(select(func.count(func.distinct(Event.source_name)))) or 0
+    source_rows = db.scalars(select(Event.source_name).distinct()).all()
+    sources = len({name.strip() for value in source_rows for name in value.split(" | ") if name.strip()})
     return {"total_events": total, "published_today": published_today, "kev_entries": kev, "connected_sources": sources}
 
 @app.get("/api/events")
