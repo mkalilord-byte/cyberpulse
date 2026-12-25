@@ -85,7 +85,7 @@ export default function IntelligenceWorkbench(){
      {fusionClusters.length===0?<p className="intelEmpty">No multi-entity clusters are currently available.</p>:fusionClusters.slice(0,20).map((c:any)=><article key={c.id}>
       <div className="intelItemHead"><b>{c.name}</b><span>{c.node_count} nodes · {c.edge_count} links</span></div>
       <div className="intelPills">{Object.entries(c.kinds||{}).map(([k,v])=><span key={k}>{k}: {String(v)}</span>)}<span>Max link confidence {c.max_edge_confidence}%</span></div>
-      <details><summary>View relationships and provenance</summary>{c.edges.map((e:any)=><div className="fusionEvidence" key={e.id}><b>{e.type}</b><span>{e.source} ↔ {e.target}</span><small>Recorded confidence: {e.confidence}%</small><small>{typeof e.evidence==='string'?e.evidence:JSON.stringify(e.evidence)}</small></div>)}</details>
+      <details><summary>View relationships and provenance</summary>{c.edges.map((e:any)=><div className="fusionEvidence" key={e.id}><b>{e.type}</b><span>{e.source} ↔ {e.target}</span><small>{e.confidence===null?'Published STIX relation · no confidence score':'Recorded correlation confidence: '+e.confidence+'%'}</small><small>{typeof e.evidence==='string'?e.evidence:JSON.stringify(e.evidence)}</small>{e.provenance&&<small>{e.provenance}</small>}</div>)}</details>
      </article>)}
      <p className="attackFoot">Clusters are connected components of persisted CyberPulse correlations. They are not proof of a single incident, campaign or common operator.</p>
     </div>
