@@ -108,7 +108,6 @@ def build_strategic_snapshot(db: Session):
         matched=[e for e in events if _organization_body_match(e,aliases)]
         if not matched: continue
         org_event_ids[org["slug"]]=[e.id for e in matched]
-        evidence_rows=[item for e in matched for item in _organization_evidence(e,aliases) if item.get("field") in {"title","summary"}]
         potentially_affected=sum(1 for e in matched if any(x.get("role")=="potentially_affected_entity" for x in _organization_evidence(e,aliases) if x.get("field") in {"title","summary"}))
         high_confidence=sum(1 for e in matched if any(x.get("confidence",0)>=80 for x in _organization_evidence(e,aliases) if x.get("field") in {"title","summary"}))
         risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
