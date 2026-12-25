@@ -484,7 +484,7 @@ def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
                         severity: str | None = Query(None, max_length=24),
                         db: Session = Depends(get_db)):
     """Read-only dashboard channel: persistent alert events and per-channel delivery state."""
-    where = "WHERE (:severity IS NULL OR e.severity = :severity)"
+    where = "WHERE (CAST(:severity AS VARCHAR(24)) IS NULL OR e.severity = CAST(:severity AS VARCHAR(24)))"
     rows = db.execute(text("""
         SELECT e.id,e.fingerprint,e.category,e.severity,e.title,e.message,e.hypothesis_id,
                e.evidence,e.created_at,
