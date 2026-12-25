@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 
 type Entity={id:string;kind:string;name:string;subtype:string;source:string;timestamp:string|null;url:string|null;score:number|null;details:Record<string,any>};
-type Edge={id:string;source:string;target:string;family:string;type:string;confidence:number|null;evidence:string;provenance:string;recorded_at:string|null;direction:string};
+type Edge={id:string;source:string;target:string;family:string;type:string;confidence:number|null;evidence:string;provenance:string;recorded_at:string|null;direction:string;traversal?:string};
 type Path={id:string;nodes:Entity[];edges:Edge[];length:number;evidence_families:string[];recorded_confidence_min:number|null;interpretation:string};
 type Hypothesis={id:string;label:string;entity_count:number;entity_kinds:Record<string,number>;evidence_family_count:number;evidence_families:string[];edge_count:number;entities:Entity[];evidence:Edge[];first_observed:string|null;last_observed:string|null;assessment:string;caveats:string[]};
 type Overview={nodes:number;edges:number;by_kind:Record<string,number>;by_evidence_family:Record<string,number>;coverage:Record<string,number>;method:string;caveats:string[]};
@@ -66,7 +66,7 @@ export default function AdvancedCorrelationCenter(){
      <div className={'advancedEntity advancedEntity-'+node.kind}><small>{node.kind} · {node.subtype}</small><b>{node.name}</b><span>{node.source}{node.score!==null?' · score '+node.score:''}</span>{node.url&&<a href={node.url} target="_blank" rel="noreferrer">Source ↗</a>}</div>
      {index<path.edges.length&&<div className="advancedPathEdge"><i>↓</i><b>{familyLabel(path.edges[index].type)}</b><span>{familyLabel(path.edges[index].family)}{path.edges[index].confidence===null?' · unscored':' · recorded '+path.edges[index].confidence+'/100'}</span></div>}
     </div>)}</div>
-    <details><summary>Inspect provenance and evidence ({path.edges.length})</summary>{path.edges.map(edge=><div className="advancedEdgeEvidence" key={edge.id}><b>{edge.type}</b><span>{familyLabel(edge.family)} · {edge.direction.replaceAll('_',' ')}</span><p>{edge.evidence}</p><small>{edge.provenance}{edge.recorded_at?' · '+date(edge.recorded_at):''}</small></div>)}</details>
+    <details><summary>Inspect provenance and evidence ({path.edges.length})</summary>{path.edges.map(edge=><div className="advancedEdgeEvidence" key={edge.id}><b>{edge.type}</b><span>{familyLabel(edge.family)} · {edge.direction.replaceAll('_',' ')} · traversed {edge.traversal?.replaceAll('_',' ')}</span><p>{edge.evidence}</p><small>{edge.provenance}{edge.recorded_at?' · '+date(edge.recorded_at):''}</small></div>)}</details>
     <p className="attackFoot">{path.interpretation}</p>
    </article>)}
   </div>}
