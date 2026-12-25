@@ -1,0 +1,286 @@
+"""Advanced exploit and malware intelligence built from persisted source evidence.
+
+The API distinguishes public exploit references from confirmed known exploitation.
+ATT&CK software relationships and IOC family labels remain contextual, not attribution.
+"""
+import re
+from collections import Counter
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import or_, select, func
+from sqlalchemy.orm import Session
+
+from .db import SessionLocal
+from .models import AttackObject, AttackRelationship, Event, IOC
+from .intelligence import event_cves, risk_priority, safe_json
+
+router = APIRouter(prefix="/api/advanced-intel", tags=["advanced-threat-intelligence"])
+CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
+EXPLOITDB_SOURCE = "exploit-db"
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def exploit_evidence(events):
+    """Classify only source-backed exploit evidence; absence is never a negative finding."""
+    sources = {str(event.source_name or "").casefold() for event in events}
+    kev_events = [event for event in events if "cisa kev" in str(event.source_name or "").casefold()]
+    exploit_events = [event for event in events if EXPLOITDB_SOURCE in str(event.source_name or "").casefold()]
+    if kev_events:
+        status = "known_exploited"
+        label = "Known exploited (CISA KEV)"
+    elif exploit_events:
+        status = "public_exploit_reference"
+        label = "Public exploit reference (Exploit-DB)"
+    else:
+        status = "no_exploit_evidence"
+        label = "No exploit evidence in collected sources"
+    return {
+        "status": status,
+        "label": label,
+        "known_exploited": bool(kev_events),
+        "public_exploit_reference": bool(exploit_events),
+        "kev_records": len(kev_events),
+        "exploit_references": len(exploit_events),
+        "sources": sorted({event.source_name for event in events if event.source_name}),
+        "interpretation": (
+            "CISA KEV records indicate known exploitation in the wild."
+            if kev_events else
+            "Exploit-DB records indicate a public exploit reference, not exploitation in the wild."
+            if exploit_events else
+            "No matching exploit evidence was found in the currently collected sources; this is not proof that no exploit exists."
+        ),
+    }
+
+
+def malware_name_matches(ioc_name, names):
+    """Exact normalized family-name or alias match; deliberately avoids fuzzy attribution."""
+    value = (ioc_name or "").strip().casefold()
+    return bool(value) and value in {
+        str(name).strip().casefold() for name in names if isinstance(name, str) and name.strip()
+    }
+
+
+def _event_payload(event):
+    return {
+        "id": event.id,
+        "title": event.title,
+        "summary": (event.summary or "")[:1200],
+        "source": event.source_name,
+        "url": event.url,
+        "published_at": event.published_at,
+        "cvss": event.cvss_score,
+        "cvss_severity": event.cvss_severity,
+        "epss": event.epss_score,
+        "epss_percentile": event.epss_percentile,
+        "kev": "cisa kev" in str(event.source_name or "").casefold(),
+        "exploit_db": EXPLOITDB_SOURCE in str(event.source_name or "").casefold(),
+    }
+
+
+@router.get("/exploits")
+def exploit_intelligence(
+    q: str | None = Query(None, max_length=160),
+    status: str | None = Query(None, pattern="^(known_exploited|public_exploit_reference|no_exploit_evidence)$"),
+    limit: int = Query(100, ge=1, le=300),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """CVE-centric exploit view with explicit source provenance and existing risk context."""
+    events = db.scalars(
+        select(Event).where(Event.category == "vulnerability")
+        .order_by(Event.published_at.desc().nullslast(), Event.id.desc())
+        .limit(5000)
+    ).all()
+    grouped = {}
+    for event in events:
+        cves = event_cves(event)
+        if not cves and event.external_id and CVE_RE.fullmatch(event.external_id):
+            cves = [event.external_id.upper()]
+        for cve in cves:
+            grouped.setdefault(cve, []).append(event)
+
+    items = []
+    for cve, records in grouped.items():
+        evidence = exploit_evidence(records)
+        if status and evidence["status"] != status:
+            continue
+        searchable = " ".join(
+            [cve] + [str(value or "") for event in records for value in
+                     (event.title, event.summary, event.source_name, event.external_id)]
+        )
+        if q and q.casefold() not in searchable.casefold():
+            continue
+        scored = [risk_priority(event) for event in records]
+        available_scores = [item["score"] for item in scored if item.get("score") is not None]
+        best_cvss = max((float(event.cvss_score) for event in records if event.cvss_score is not None), default=None)
+        best_epss = max((float(event.epss_score) for event in records if event.epss_score is not None), default=None)
+        best_percentile = max((float(event.epss_percentile) for event in records if event.epss_percentile is not None), default=None)
+        items.append({
+            "cve": cve,
+            "title": next((event.title for event in records if event.title), cve),
+            "event_count": len(records),
+            "first_observed": min((event.published_at or event.collected_at for event in records), default=None),
+            "last_observed": max((event.published_at or event.collected_at for event in records), default=None),
+            "cvss": best_cvss,
+            "epss": best_epss,
+            "epss_percentile": best_percentile,
+            "priority_score": max(available_scores) if available_scores else None,
+            "exploitation": evidence,
+            "events": [_event_payload(event) for event in records[:12]],
+            "references": [{"source": event.source_name, "url": event.url, "title": event.title}
+                           for event in records if event.url][:20],
+            "caveat": "Public exploit availability, known exploitation and vulnerability severity are separate signals.",
+        })
+    items.sort(key=lambda item: (
+        item["exploitation"]["known_exploited"],
+        item["exploitation"]["public_exploit_reference"],
+        item["epss"] if item["epss"] is not None else -1,
+        item["cvss"] if item["cvss"] is not None else -1,
+    ), reverse=True)
+    counts = Counter(item["exploitation"]["status"] for item in items)
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "total": len(items),
+        "items": items[offset:offset + limit],
+        "summary": {
+            "known_exploited": counts.get("known_exploited", 0),
+            "public_exploit_reference": counts.get("public_exploit_reference", 0),
+            "no_exploit_evidence": counts.get("no_exploit_evidence", 0),
+        },
+        "method": "CVE aggregation from persisted vulnerability events, CISA KEV and Exploit-DB source labels; CVSS/EPSS risk context uses the existing transparent prioritization function.",
+        "limitations": [
+            "CISA KEV is treated as known exploitation evidence; Exploit-DB is treated only as public exploit reference.",
+            "No exploit evidence means no match in currently collected sources, not proof of exploit absence.",
+            "CVSS and EPSS are prioritization signals, not proof of exploitability or organizational exposure.",
+        ],
+    }
+
+
+@router.get("/malware")
+def malware_intelligence_v2(
+    q: str | None = Query(None, max_length=160),
+    limit: int = Query(100, ge=1, le=300),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Enrich ATT&CK malware/software profiles with exact IOC family-label evidence."""
+    objects = db.scalars(
+        select(AttackObject).where(
+            AttackObject.object_type.in_(["malware", "tool"]),
+            AttackObject.revoked.is_(False),
+            AttackObject.deprecated.is_(False),
+        ).order_by(AttackObject.name).limit(1500)
+    ).all()
+    output = []
+    for obj in objects:
+        aliases = safe_json(obj.aliases)
+        names = [obj.name] + [value for value in aliases if isinstance(value, str)]
+        if q and q.casefold() not in " ".join(names + [obj.description or "", obj.external_id or ""]).casefold():
+            continue
+        iocs = db.scalars(
+            select(IOC).where(IOC.malware.is_not(None)).order_by(
+                IOC.reputation_score.desc().nullslast(), IOC.last_seen.desc().nullslast()
+            ).limit(5000)
+        ).all()
+        matched = [ioc for ioc in iocs if malware_name_matches(ioc.malware, names)]
+        rels = db.scalars(select(AttackRelationship).where(
+            AttackRelationship.revoked.is_(False),
+            or_(AttackRelationship.source_ref == obj.stix_id,
+                AttackRelationship.target_ref == obj.stix_id),
+        ).limit(300)).all()
+        related = []
+        for rel in rels:
+            other_ref = rel.target_ref if rel.source_ref == obj.stix_id else rel.source_ref
+            other = db.scalar(select(AttackObject).where(AttackObject.stix_id == other_ref))
+            if other and other.object_type in {"intrusion-set", "campaign"}:
+                related.append({
+                    "name": other.name,
+                    "type": other.object_type,
+                    "external_id": other.external_id,
+                    "url": other.url,
+                    "relationship": rel.relationship_type,
+                    "source": "MITRE ATT&CK STIX relationship",
+                })
+        if q and not matched and q.casefold() not in obj.name.casefold() and not any(
+            q.casefold() in str(ioc.ioc_value).casefold() for ioc in matched
+        ):
+            continue
+        scores = [float(ioc.reputation_score) for ioc in matched if ioc.reputation_score is not None]
+        sources = Counter(ioc.source_name for ioc in matched if ioc.source_name)
+        output.append({
+            "stix_id": obj.stix_id,
+            "external_id": obj.external_id,
+            "name": obj.name,
+            "type": obj.object_type,
+            "aliases": aliases,
+            "description": (obj.description or "")[:3000],
+            "url": obj.url,
+            "modified_at": obj.modified_at,
+            "telemetry": {
+                "matched_ioc_count": len(matched),
+                "scored_ioc_count": len(scores),
+                "average_reputation": round(sum(scores) / len(scores), 1) if scores else None,
+                "highest_reputation": max(scores) if scores else None,
+                "sources": dict(sources),
+                "latest_observation": max((ioc.last_seen or ioc.first_seen for ioc in matched
+                    if ioc.last_seen or ioc.first_seen), default=None),
+                "iocs": [{
+                    "id": ioc.id, "value": ioc.ioc_value, "type": ioc.ioc_type,
+                    "source": ioc.source_name, "reputation": ioc.reputation_score,
+                    "confidence": ioc.confidence, "first_seen": ioc.first_seen,
+                    "last_seen": ioc.last_seen, "reference": ioc.reference,
+                } for ioc in matched[:25]],
+                "matching_semantics": "Exact case-insensitive malware family label or ATT&CK alias match.",
+            },
+            "documented_relationships": related[:40],
+            "assessment": "IOC labels are contextual family matches, not proof of sample execution, infection or actor ownership.",
+        })
+    output.sort(key=lambda item: (
+        item["telemetry"]["matched_ioc_count"],
+        item["telemetry"]["highest_reputation"] if item["telemetry"]["highest_reputation"] is not None else -1,
+    ), reverse=True)
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "total": len(output),
+        "items": output[offset:offset + limit],
+        "method": "MITRE ATT&CK malware/tool objects enriched with exact malware-family IOC labels, source diversity and observation recency.",
+        "limitations": [
+            "Exact malware labels can be generic or reused; they are contextual leads only.",
+            "ATT&CK relationships are published framework knowledge, not incident attribution.",
+            "No matched IOC means no currently stored exact family-label match, not absence of malware activity.",
+        ],
+    }
+
+
+@router.get("/coverage")
+def advanced_intel_coverage(db: Session = Depends(get_db)):
+    """Compact source and dataset coverage for Phase 6 dashboards."""
+    events = db.scalars(select(Event).where(Event.category == "vulnerability")).all()
+    cves = {}
+    for event in events:
+        for cve in event_cves(event):
+            cves.setdefault(cve, []).append(event)
+    malware = db.scalar(select(func.count(AttackObject.id)).where(
+        AttackObject.object_type.in_(["malware", "tool"]),
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False),
+    )) or 0
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "vulnerability_events": len(events),
+        "unique_cves": len(cves),
+        "cves_with_kev": sum(1 for rows in cves.values() if exploit_evidence(rows)["known_exploited"]),
+        "cves_with_public_exploit_reference": sum(1 for rows in cves.values()
+            if exploit_evidence(rows)["public_exploit_reference"]),
+        "attack_malware_and_tools": malware,
+        "malware_labelled_iocs": db.scalar(select(func.count(IOC.id)).where(
+            IOC.malware.is_not(None), IOC.malware != "")) or 0,
+        "note": "Coverage counts describe ingested records, not global threat prevalence.",
+    }
