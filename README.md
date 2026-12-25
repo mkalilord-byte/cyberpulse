@@ -208,3 +208,12 @@ docker-compose.yml
 - Temporal ordering uses event publication/collection, IOC first/last-seen and ATT&CK modification timestamps as available. It does not establish attack execution order, causal sequence or a single incident.
 - Shared-infrastructure candidate edges are explicitly labelled and carry their IOC provenance. They are distinct from source-published STIX relationships and confidence-scored correlations.
 - Pair expansion for shared infrastructure is bounded; the current Fusion Center uses a bounded source set and correlation set to keep request-time analysis predictable.
+
+
+## Threat Campaign Detection Engine
+- API: GET /api/fusion/detected-campaigns?q=&limit=50&window_days=30. The default temporal window is 30 days; supported range is 1–90 days.
+- A candidate must contain at least two distinct signal families: shared IP/domain/URL infrastructure, repeated malware-family labels across distinct IOCs, CVE overlap across distinct event records, temporal co-occurrence, and cross-source corroboration.
+- Confidence is a transparent weighted evidence-strength heuristic, capped at 85/100. It is not a probability, statistical confidence interval or actor-attribution score. The risk index is reported separately and averages available IOC reputation and vulnerability priority scores.
+- Each hypothesis includes a deterministic ID, signal breakdown, evidence records, source references, related entities, temporal bounds and explicit caveats. Published ATT&CK campaign objects are shown separately as framework context; they are not used to assert that observed activity belongs to that campaign.
+- The engine is read-only and computed on demand. It does not create database records, ATT&CK campaign objects, alerts or attribution statements. A shared observable by itself cannot produce a hypothesis.
+- Results inherit the Fusion Center's bounded source and correlation coverage. Absence of a hypothesis means only that the available records did not satisfy the current rules; it is not evidence of absence.
