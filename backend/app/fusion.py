@@ -197,11 +197,12 @@ def build_fusion(db: Session, q: str | None = None, limit: int = 500):
                 "hours_since_previous": gap, "source": observation["source"], "url": observation["url"]})
             previous = stamp
         shared_links = [e for e in high_conf if e["type"] == "shared-infrastructure-candidate"]
+        temporal_span = round((previous - datetime.fromisoformat(chronological[0]["updated_at"].replace("Z", "+00:00"))).total_seconds() / 3600, 1) if len(chronological) > 1 else 0
         clusters.append({"id": "cluster-" + hashlib.sha256("|".join(sorted(component)).encode()).hexdigest()[:16],
             "name": next((n["name"] for n in members if n["kind"] in {"campaign", "actor", "malware"}), members[0]["name"]),
             "node_count": len(members), "edge_count": len(high_conf), "score": score,
             "coverage": coverage, "max_edge_confidence": max((e["confidence"] or 0 for e in high_conf), default=0),
-            "shared_infrastructure_links": len(shared_links), "timeline": timeline,
+            "shared_infrastructure_links": len(shared_links), "timeline": timeline,\n            "first_observed": chronological[0]["updated_at"] if chronological else None,\n            "last_observed": chronological[-1]["updated_at"] if chronological else None,\n            "temporal_span_hours": temporal_span,
             "unknown_timestamp_count": sum(1 for n in members if not n.get("updated_at")),
             "kinds": dict((kind, sum(1 for n in members if n["kind"] == kind))
                 for kind in sorted({n["kind"] for n in members})),
@@ -245,7 +246,7 @@ def fusion_assessments(q: str | None = Query(None, max_length=200),
             "coverage": cluster["coverage"], "priority": "critical" if cluster["score"] is not None and cluster["score"] >= 85
                 else "high" if cluster["score"] is not None and cluster["score"] >= 70
                 else "medium" if cluster["score"] is not None and cluster["score"] >= 40 else "unassessed",
-            "entities": cluster["node_count"], "relationships": cluster["edge_count"],
+            "entities": cluster["node_count"], "relationships": cluster["edge_count"],\n            "shared_infrastructure_links": cluster["shared_infrastructure_links"],\n            "first_observed": cluster["first_observed"], "last_observed": cluster["last_observed"],\n            "temporal_span_hours": cluster["temporal_span_hours"],
             "evidence": cluster["nodes"][:8]})
     return {"items": items, "total": len(items),
         "method": "Risk score is the mean of available IOC reputation and vulnerability priority scores; it is not probability."}
