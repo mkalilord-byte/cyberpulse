@@ -95,6 +95,8 @@ def enrich_kev():
     nvd_url="https://services.nvd.nist.gov/rest/json/cves/2.0"
     nvd_key=os.getenv("NVD_API_KEY")
     headers={"apiKey":nvd_key} if nvd_key else {}
+    nvd_success=True
+    epss_success=True
     for start in range(0,len(cves),100):
         batch=cves[start:start+100]
         try:
@@ -113,6 +115,7 @@ def enrich_kev():
                         event.cvss_severity=(cvss.get("baseSeverity") or candidates[0].get("baseSeverity") or "").lower() or None
                         session.commit()
         except Exception as e:
+            nvd_success=False
             logging.warning("NVD enrichment failed for batch starting %s: %s",batch[0],e)
         if start+100 < len(cves): time.sleep(6.2)
 
@@ -130,11 +133,15 @@ def enrich_kev():
                         event.epss_percentile=float(item["percentile"]) if item.get("percentile") is not None else None
                         session.commit()
         except Exception as e:
+            epss_success=False
             logging.warning("EPSS enrichment failed for batch starting %s: %s",batch[0],e)
-    with Session() as session:
-        session.query(Event).filter(Event.source_name.like("%CISA KEV%"),Event.external_id.in_(cves)).update(
-            {Event.enrichment_checked_at:datetime.now(timezone.utc)},synchronize_session=False)
-        session.commit()
+    if nvd_success and epss_success:
+        with Session() as session:
+            session.query(Event).filter(Event.source_name.like("%CISA KEV%"),Event.external_id.in_(cves)).update(
+                {Event.enrichment_checked_at:datetime.now(timezone.utc)},synchronize_session=False)
+            session.commit()
+    else:
+        logging.warning("Some enrichment requests failed; incomplete CVEs will be retried on the next collector cycle.")
 
 def collect_rss():
     feeds=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
