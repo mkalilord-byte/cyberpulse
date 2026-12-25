@@ -5,6 +5,7 @@ associations. No actor attribution or attack-chain certainty is inferred.
 """
 import json
 import re
+import os
 from collections import Counter
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Query
