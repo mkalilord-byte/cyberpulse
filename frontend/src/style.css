@@ -378,3 +378,11 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .orgMatchEvidence>b{display:block;color:#55d1cb;font:9px 'DM Mono',monospace;text-transform:uppercase;margin-bottom:7px}
 .orgMatchEvidence>div{padding:7px 0;border-top:1px solid #1b2b40}.orgMatchEvidence span{color:#d5e0ed;font:9px 'DM Mono',monospace;text-transform:uppercase}
 .orgMatchEvidence p{margin:5px 0 0!important;color:#91a4ba!important;font-size:10px!important;line-height:1.5}
+
+
+.orgActivity{margin:14px 0;padding:14px;background:#0d1726;border:1px solid #263a50;border-radius:8px}
+.orgActivity h4{margin:0 0 12px;font-size:12px;color:#dce7f3}.orgActivity>small{display:block;margin-top:10px;color:#71859b;font:9px 'DM Mono',monospace;line-height:1.5}
+.orgActivityRows{display:grid;gap:7px}.orgActivityRow{display:grid;grid-template-columns:78px minmax(40px,1fr) 42px 100px;gap:9px;align-items:center;font:9px 'DM Mono',monospace;color:#91a4ba}
+.orgActivityTrack{height:7px;background:#1a2a3d;border-radius:5px;overflow:hidden}.orgActivityTrack i{display:block;height:100%;background:#35bdb8;border-radius:5px}
+.orgActivityRow b{color:#e8eef8;text-align:right}.orgActivityRow small{color:#71859b}
+@media(max-width:560px){.orgActivityRow{grid-template-columns:62px minmax(35px,1fr) 30px}.orgActivityRow small{grid-column:2/4}}
