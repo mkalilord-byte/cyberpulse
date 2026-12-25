@@ -55,3 +55,9 @@ def test_multiple_sources_can_preserve_distinct_evidence_semantics():
     assert result["known_exploited"] is True
     assert result["public_exploit_reference"] is True
     assert len(result["reasons"]) == 4
+
+def test_configured_cvss_threshold_controls_the_alert_trigger():
+    item = event(cvss_score=9.2)
+    assert assess_vulnerability_alert(item, min_cvss=9.5) is None
+    result = assess_vulnerability_alert(item, min_cvss=9.0)
+    assert result["severity"] == "critical"
