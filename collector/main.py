@@ -348,9 +348,10 @@ def evaluate_detected_campaigns():
                     entity_ids=json.dumps(entity_ids),first_seen_at=now,last_seen_at=now,missed_checks=0,
                     history=json.dumps([{"at":now.isoformat(),"status":"emerging","reason":"First server-side observation."}]))
                 session.add(row);session.flush()
-                _persist_campaign_alert("campaign-emerging","high" if confidence>=65 else "medium",row.label,
-                    "Nuova ipotesi osservazionale rilevata. Confidence heuristic: %s/100; risk score: %s; signal families: %s."%(confidence,risk if risk is not None else "n/a",signal_count),
-                    hypothesis_id,item.get("evidence",[]),"emerging:"+hypothesis_id)
+                if confidence>=int(os.getenv("CAMPAIGN_ALERT_MIN_CONFIDENCE","50")):
+                    _persist_campaign_alert("campaign-emerging","high" if confidence>=65 else "medium",row.label,
+                        "Nuova ipotesi osservazionale rilevata. Confidence heuristic: %s/100; risk score: %s; signal families: %s."%(confidence,risk if risk is not None else "n/a",signal_count),
+                        hypothesis_id,item.get("evidence",[]),"emerging:"+hypothesis_id)
             else:
                 previous_confidence=row.confidence_score;previous_signals=row.signal_count;previous_status=row.status
                 delta=confidence-previous_confidence
@@ -366,10 +367,16 @@ def evaluate_detected_campaigns():
                 row.entity_ids=json.dumps(entity_ids);row.last_seen_at=now;row.missed_checks=0
                 history=_campaign_json(row.history,[]);history.append({"at":now.isoformat(),"status":status,"reason":reason,
                     "confidence_score":confidence,"signal_count":signal_count});row.history=json.dumps(history[-30:])
-                if status in {"emerging","strengthening"}:
+                if status in {"emerging","strengthening"} and confidence>=int(os.getenv("CAMPAIGN_ALERT_MIN_CONFIDENCE","50")):
                     _persist_campaign_alert("campaign-"+status,"critical" if risk is not None and float(risk)>=float(os.getenv("CAMPAIGN_ALERT_MIN_RISK","90")) else "high",
                         row.label,reason+" Confidence: %s/100; risk: %s; signals: %s."%(confidence,risk if risk is not None else "n/a",signal_count),
                         hypothesis_id,item.get("evidence",[]),status+":"+hypothesis_id+":"+str(confidence)+":"+str(signal_count))
+                critical_iocs=[x for x in item.get("entities",[]) if x.get("kind")=="ioc" and x.get("score") is not None and float(x.get("score"))>=float(os.getenv("CAMPAIGN_ALERT_MIN_IOC_REPUTATION","90"))]
+                for observable in critical_iocs[:10]:
+                    _persist_campaign_alert("campaign-critical-ioc","critical",row.label,
+                        "IOC ad alta reputazione associato all'ipotesi: %s (score %.1f/100). L'associazione è contestuale e non dimostra compromissione."%(observable.get("name"),float(observable.get("score"))),
+                        hypothesis_id,[{"signal":"critical_ioc","label":observable.get("name"),"detail":"IOC reputation score sopra soglia.","source":observable.get("source"),"url":observable.get("url")}],
+                        "critical-ioc:"+hypothesis_id+":"+str(observable.get("id"))+":"+str(int(float(observable.get("score")))))
                 if risk is not None and float(risk)>=float(os.getenv("CAMPAIGN_ALERT_MIN_RISK","90")):
                     _persist_campaign_alert("campaign-critical-risk","critical",row.label,
                         "Ipotesi con risk score euristico >= soglia configurata (%s). Verificare le evidenze originali."%risk,
