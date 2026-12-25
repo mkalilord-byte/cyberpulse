@@ -219,7 +219,7 @@ def fusion_overview(db: Session = Depends(get_db)):
         kinds[node["kind"]] = kinds.get(node["kind"], 0) + 1
     return {"generated_at": datetime.now(timezone.utc), "nodes": len(nodes), "relationships": len(edges),
         "clusters": len(clusters), "by_kind": kinds, "high_confidence_relationships": sum(
-            1 for edge in edges if edge["confidence"] >= 80),
+            1 for edge in edges if edge["confidence"] is not None and edge["confidence"] >= 80),
         "method": "Connected components from persisted CyberPulse correlations and published STIX relationships; no new attribution is inferred.",
         "coverage_note": "Only the most recent/top-ranked bounded source records and existing correlations are included."}
 
@@ -249,6 +249,53 @@ def fusion_assessments(q: str | None = Query(None, max_length=200),
             "evidence": cluster["nodes"][:8]})
     return {"items": items, "total": len(items),
         "method": "Risk score is the mean of available IOC reputation and vulnerability priority scores; it is not probability."}
+
+
+@router.get("/infrastructure")
+def fusion_infrastructure(q: str | None = Query(None, max_length=200),
+                          limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    """List infrastructure observables linked to multiple ATT&CK entities by stored correlations."""
+    nodes, edges, _ = build_fusion(db, q=q, limit=500)
+    grouped = defaultdict(set)
+    for edge in edges:
+        if edge["type"] == "shared-infrastructure-candidate" and edge.get("via"):
+            grouped[edge["via"]].update([edge["source"], edge["target"]])
+    items = []
+    for ioc_id, related_ids in grouped.items():
+        observable = nodes.get(ioc_id)
+        if not observable:
+            continue
+        related = [nodes[key] for key in sorted(related_ids) if key in nodes]
+        items.append({"id": ioc_id, "observable": observable["name"],
+            "observable_type": observable["subtype"], "source": observable["source"],
+            "reputation_score": observable["score"], "reference": observable["url"],
+            "related_entities": [{"id": item["id"], "kind": item["kind"], "name": item["name"],
+                "source": item["source"], "reference": item["url"]} for item in related],
+            "reuse_count": len(related), "interpretation": "Shared observable candidate based on independent stored IOC-to-ATT&CK correlations."})
+    items.sort(key=lambda item: (item["reuse_count"], item["reputation_score"] or 0), reverse=True)
+    return {"items": items[:limit], "total": len(items),
+        "caveats": ["Shared infrastructure is a candidate association, not proof of common ownership or operator.",
+            "Only IP, domain and URL IOC records linked to multiple ATT&CK objects through stored correlations are included.",
+            "A shared observable may be a hosting provider, sinkhole, CDN or other multi-tenant service."]}
+
+
+@router.get("/timeline")
+def fusion_timeline(q: str | None = Query(None, max_length=200),
+                    cluster_id: str | None = Query(None, max_length=80),
+                    limit: int = Query(200, ge=1, le=1000), db: Session = Depends(get_db)):
+    """Chronological observation view within evidence clusters; timestamps are not causal."""
+    _, _, clusters = build_fusion(db, q=q, limit=500)
+    if cluster_id:
+        clusters = [cluster for cluster in clusters if cluster["id"] == cluster_id]
+    items = []
+    for cluster in clusters:
+        for observation in cluster.get("timeline", []):
+            items.append({"cluster_id": cluster["id"], "cluster_name": cluster["name"], **observation})
+    items.sort(key=lambda item: item["timestamp"], reverse=True)
+    return {"items": items[:limit], "total": len(items),
+        "caveats": ["Ordering reflects source publication, ATT&CK modification or IOC observation timestamps.",
+            "Timestamp proximity does not establish a shared incident, causal relationship or attack sequence.",
+            "Missing timestamps are excluded from the ordered timeline and counted on each cluster."]}
 
 
 @router.get("/alerts")
