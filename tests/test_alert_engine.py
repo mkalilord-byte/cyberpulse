@@ -1,6 +1,9 @@
+from pathlib import Path
+import sys
 from types import SimpleNamespace
 
-from collector.alert_rules import assess_vulnerability_alert
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
+from alert_rules import assess_vulnerability_alert
 
 
 def event(**overrides):
