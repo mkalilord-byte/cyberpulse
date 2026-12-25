@@ -44,7 +44,7 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None):
             critical += 1
     if vuln_scores:
         parts["vulnerability"] = round(sum(vuln_scores)/len(vuln_scores), 1)
-    linked_iocs = [ioc for event in events for ioc in (iocs_by_event or {}).get(event.id, [])]
+    linked_iocs = [ioc for event in events for ioc in ((iocs_by_event or {}).get(event.id, {}).values() if isinstance((iocs_by_event or {}).get(event.id, {}), dict) else (iocs_by_event or {}).get(event.id, []))]
     scored_iocs = [max(0.0,min(100.0,float(x.reputation_score))) for x in linked_iocs if x.reputation_score is not None]
     if scored_iocs:
         parts["ioc_exposure"] = round(sum(scored_iocs)/len(scored_iocs),1)
@@ -87,7 +87,7 @@ def build_strategic_snapshot(db: Session):
         if row.event_id not in event_by_id:
             continue
         if row.ioc_id in ioc_by_id:
-            iocs_by_event[row.event_id].append(ioc_by_id[row.ioc_id])
+            iocs_by_event[row.event_id][row.ioc_id]=ioc_by_id[row.ioc_id]
         if row.attack_object_id in attack_by_id:
             obj=attack_by_id[row.attack_object_id]
             if obj.object_type in {"campaign","intrusion-set"}:
