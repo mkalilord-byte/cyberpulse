@@ -12,7 +12,7 @@ from sqlalchemy import or_, select, func
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import AttackObject, AttackRelationship, Event, IOC
+from .models import AttackObject, AttackRelationship, Event, IOC, IntelligenceCorrelation
 from .intelligence import event_cves, risk_priority, safe_json
 
 router = APIRouter(prefix="/api/advanced-intel", tags=["advanced-threat-intelligence"])
@@ -66,6 +66,13 @@ def malware_name_matches(ioc_name, names):
     return bool(value) and value in {
         str(name).strip().casefold() for name in names if isinstance(name, str) and name.strip()
     }
+
+
+def explicit_technique_ids(text):
+    """Return only explicit ATT&CK technique identifiers present in source text."""
+    return sorted({value.upper() for value in re.findall(
+        r"(?<![A-Za-z0-9])T\\d{4}(?:\\.\\d{3})?(?![A-Za-z0-9])", text or "", re.I
+    )})
 
 
 def _event_payload(event):
@@ -307,4 +314,112 @@ def advanced_intel_coverage(db: Session = Depends(get_db)):
         "malware_labelled_iocs": db.scalar(select(func.count(IOC.id)).where(
             IOC.malware.is_not(None), IOC.malware != "")) or 0,
         "note": "Coverage counts describe ingested records, not global threat prevalence.",
+    }
+
+
+
+@router.get("/attack-coverage")
+def attack_technique_coverage(
+    q: str | None = Query(None, max_length=160),
+    limit: int = Query(100, ge=1, le=300),
+    db: Session = Depends(get_db),
+):
+    """Measure explicit and stored technique mappings without inventing detection coverage."""
+    events = db.scalars(select(Event).order_by(
+        Event.published_at.desc().nullslast(), Event.id.desc()
+    ).limit(3000)).all()
+    techniques = db.scalars(select(AttackObject).where(
+        AttackObject.object_type == "attack-pattern",
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False),
+    )).all()
+    by_external_id = {
+        obj.external_id.upper(): obj for obj in techniques if obj.external_id
+    }
+    mapped = {}
+    for event in events:
+        event_text = " ".join((event.title or "", event.summary or "", event.external_id or ""))
+        if q and q.casefold() not in event_text.casefold():
+            continue
+        for technique_id in explicit_technique_ids(event_text):
+            obj = by_external_id.get(technique_id)
+            if obj:
+                mapped.setdefault(obj.id, {}).setdefault(event.id, []).append({
+                    "kind": "explicit_technique_id",
+                    "confidence": "explicit_reference",
+                    "evidence": "ATT&CK technique identifier appears explicitly in the event title, summary or external identifier.",
+                    "source": event.source_name,
+                })
+    event_ids = [event.id for event in events]
+    if event_ids and by_external_id:
+        correlations = db.scalars(select(IntelligenceCorrelation).where(
+            IntelligenceCorrelation.event_id.in_(event_ids),
+            IntelligenceCorrelation.attack_object_id.in_([obj.id for obj in techniques]),
+        ).order_by(IntelligenceCorrelation.confidence.desc()).limit(20000)).all()
+        event_by_id = {event.id: event for event in events}
+        for link in correlations:
+            event = event_by_id.get(link.event_id)
+            if not event or (q and q.casefold() not in " ".join(
+                (event.title or "", event.summary or "", event.external_id or "")
+            ).casefold()):
+                continue
+            mapped.setdefault(link.attack_object_id, {}).setdefault(event.id, []).append({
+                "kind": "stored_correlation",
+                "confidence": link.confidence,
+                "evidence": (link.evidence or "Stored CyberPulse intelligence correlation")[:1200],
+                "source": event.source_name,
+            })
+    event_by_id = {event.id: event for event in events}
+    items = []
+    tactic_counts = Counter()
+    mapped_event_ids = set()
+    for obj_id, event_links in mapped.items():
+        obj = next((candidate for candidate in techniques if candidate.id == obj_id), None)
+        if not obj:
+            continue
+        related_events = []
+        evidence_kinds = Counter()
+        for event_id, evidence_items in event_links.items():
+            event = event_by_id.get(event_id)
+            if not event:
+                continue
+            mapped_event_ids.add(event_id)
+            for evidence_item in evidence_items:
+                evidence_kinds[evidence_item["kind"]] += 1
+            related_events.append({
+                "id": event.id, "title": event.title, "source": event.source_name,
+                "url": event.url, "published_at": event.published_at,
+                "evidence": evidence_items,
+            })
+        tactics = safe_json(obj.kill_chain_phases)
+        for tactic in tactics:
+            tactic_counts[tactic] += len(related_events)
+        related_events.sort(key=lambda item: item["published_at"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+        items.append({
+            "id": obj.external_id, "name": obj.name, "url": obj.url,
+            "description": (obj.description or "")[:1200],
+            "tactics": tactics, "platforms": safe_json(obj.platforms),
+            "event_count": len(related_events), "evidence_kinds": dict(evidence_kinds),
+            "events": related_events[:8],
+            "semantics": "A mapping indicates an explicit technique identifier or a stored correlation, not proof that the technique was executed or detected.",
+        })
+    items.sort(key=lambda item: (item["event_count"], item["id"] or ""), reverse=True)
+    total_events = len([event for event in events if not q or q.casefold() in " ".join(
+        (event.title or "", event.summary or "", event.external_id or "")
+    ).casefold()])
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "total_events": total_events,
+        "mapped_events": len(mapped_event_ids),
+        "unmapped_events": max(0, total_events - len(mapped_event_ids)),
+        "mapping_coverage_percent": round(len(mapped_event_ids) / total_events * 100, 1) if total_events else None,
+        "technique_count": len(items),
+        "items": items[:limit],
+        "tactics": [{"name": name, "event_mappings": count} for name, count in
+                    sorted(tactic_counts.items(), key=lambda pair: pair[1], reverse=True)],
+        "method": "Explicit ATT&CK technique IDs in event text plus persisted event-to-attack-pattern correlations.",
+        "limitations": [
+            "This is mapping coverage in collected public intelligence, not defensive detection coverage.",
+            "Unmapped events do not imply absence of ATT&CK techniques.",
+            "Technique mappings and tactic labels do not establish chronology, execution or attribution.",
+        ],
     }
