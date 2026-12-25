@@ -104,25 +104,6 @@ export default function App(){
    <div className="attackList">{techniques.map(t=><article key={t.external_id||t.name}><div><b>{t.external_id||'ATT&CK'}</b><span>{t.platforms.slice(0,4).join(' · ')}</span></div><h4>{t.url?<a href={t.url} target="_blank" rel="noreferrer">{t.name} ↗</a>:t.name}</h4><p>{strip(t.description).slice(0,260)}{t.description.length>260?'…':''}</p><small>{t.tactics.join(' · ')||'Tactic not specified'}</small></article>)}</div>
    <p className="attackFoot">Dataset: MITRE ATT&CK Enterprise · {attack.source}. © 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation. Technique mappings are framework data, not automatic attribution of CyberPulse news events.</p>
   </section>
-  <section className="attackPanel">
-   <div className="toolbar"><div><h3>MITRE ATT&CK Enterprise</h3><p>Adversary tactics, techniques and documented relationships · STIX 2.1</p></div><a className="attackSource" href="https://attack.mitre.org/" target="_blank" rel="noreferrer">MITRE ATT&CK ↗</a></div>
-   <div className="attackStats"><div><b>{(attack.objects['attack-pattern']||0).toLocaleString()}</b><span>TECHNIQUES</span></div><div><b>{(attack.objects['x-mitre-tactic']||0).toLocaleString()}</b><span>TACTICS</span></div><div><b>{(attack.objects['intrusion-set']||0).toLocaleString()}</b><span>GROUPS</span></div><div><b>{attack.relationships.toLocaleString()}</b><span>RELATIONSHIPS</span></div></div>
-   <input className="attackSearch" aria-label="Search ATT&CK techniques" placeholder="Search technique name or ID (e.g. T1059)…" value={attackQuery} onChange={e=>setAttackQuery(e.target.value)}/>
-   <div className="attackList">{techniques.map(t=><article key={t.external_id||t.name}><div><b>{t.external_id||'ATT&CK'}</b><span>{t.platforms.slice(0,4).join(' · ')}</span></div><h4>{t.url?<a href={t.url} target="_blank" rel="noreferrer">{t.name} ↗</a>:t.name}</h4><p>{strip(t.description).slice(0,260)}{t.description.length>260?'…':''}</p><small>{t.tactics.join(' · ')||'Tactic not specified'}</small></article>)}</div>
-   <p className="attackFoot">Dataset: MITRE ATT&CK Enterprise · {attack.source}. Technique mappings are framework data, not automatic attribution of CyberPulse news events.</p>
-  </section>
-  </>}
-  {activeView==='iocs' && <>
-  <section className="iocPanel">
-   <div className="toolbar"><div><h3>IOC Intelligence</h3><p>Malware-associated indicators from abuse.ch · verify before operational use</p></div><a className="attackSource" href="https://abuse.ch/" target="_blank" rel="noreferrer">abuse.ch ↗</a></div>
-   <div className="iocStats"><div><b>{iocSummary.total.toLocaleString()}</b><span>INDICATORS</span></div><div><b>{reputationSummary.average_score!==null?reputationSummary.average_score.toFixed(1):'—'}</b><span>AVG REPUTATION</span></div><div><b>{reputationSummary.high.toLocaleString()}</b><span>SCORE ≥75</span></div><div><b>{reputationSummary.critical.toLocaleString()}</b><span>SCORE ≥90</span></div>{['ip','domain','url','md5','sha1','sha256'].map(k=><div key={k}><b>{(iocSummary.by_type[k]||0).toLocaleString()}</b><span>{k.toUpperCase()}</span></div>)}</div>
-   <div className="iocFilters"><input aria-label="Search IOC" placeholder="Search IOC, malware or tag…" value={iocQuery} onChange={e=>setIocQuery(e.target.value)}/><select aria-label="IOC type" value={iocType} onChange={e=>setIocType(e.target.value)}><option value="all">All indicator types</option>{['ip','domain','url','md5','sha1','sha256','hash'].map(x=><option key={x} value={x}>{x.toUpperCase()}</option>)}</select><select aria-label="IOC source" value={iocSource} onChange={e=>setIocSource(e.target.value)}><option value="">All IOC sources</option><option value="ThreatFox">ThreatFox</option><option value="URLhaus">URLhaus</option></select><input aria-label="Malware family" placeholder="Malware family…" value={iocMalware} onChange={e=>setIocMalware(e.target.value)}/></div>
-   {iocs.length===0?<div className="empty">No IOCs collected yet. Configure THREATFOX_AUTH_KEY and URLHAUS_AUTH_KEY in .env, then restart the collector.</div>:<div className="iocList">{iocs.map(i=><article key={i.id}><div className="iocTop"><span className="iocType">{i.type.toUpperCase()}</span><span>{i.source}</span><span className="iocConfidence">{i.reputation_score!==null?'REPUTATION '+i.reputation_score.toFixed(1)+'/100':'Score pending'}</span></div><code>{i.ioc}</code><p>{i.malware||'Malware family not specified'} · {i.threat_type}</p><div className="iocScoreBar"><span style={{width:`${i.reputation_score||0}%`}}/></div><div className="iocMeta"><span>Feed confidence: {i.confidence_score!==null?i.confidence_score.toFixed(1):'—'}</span><span>Freshness: {i.freshness_score!==null?i.freshness_score.toFixed(1):'—'}</span><span>Sources: {i.source_count}</span><span>First seen: {i.first_seen?new Date(i.first_seen).toLocaleString():'—'}</span><span>Last seen: {i.last_seen?new Date(i.last_seen).toLocaleString():'—'}</span>{i.tags.length>0&&<span>{i.tags.slice(0,5).join(' · ')}</span>}{i.reference&&<a href={i.reference} target="_blank" rel="noreferrer">Reference ↗</a>}</div></article>)}</div>}
-   <p className="attackFoot">Sources: ThreatFox and URLhaus by abuse.ch. IOC records are observations from external feeds, not confirmation of current compromise. Last update: {iocSummary.last_updated?new Date(iocSummary.last_updated).toLocaleString():'not yet available'}.</p>
-  </section>
-
-  </>}
-  {activeView==='attack' && <>
   <section className="actorPanel">
    <div className="toolbar"><div><h3>Threat Actors & Campaign Intelligence</h3><p>MITRE ATT&CK intrusion sets and campaign objects with documented STIX relationships</p></div><span className="correlationTotal">{actors.length} ACTORS · {campaigns.length} CAMPAIGNS</span></div>
    <input className="attackSearch" aria-label="Search actors and campaigns" placeholder="Search threat actor or campaign…" value={actorQuery} onChange={e=>setActorQuery(e.target.value)}/>
@@ -147,6 +128,7 @@ export default function App(){
    </>}
   <footer><span>CYBERPULSE · PUBLIC THREAT INTELLIGENCE</span><span>Data from third-party sources · Verify before acting</span></footer>
  </main>
+  </div>
 }
 type GraphNode={id:string;type:string;label:string;external_id?:string|null;url?:string|null;ioc_type?:string;malware?:string|null;reputation_score?:number|null;source?:string;reference?:string|null;aliases?:string[];stix_id?:string;published_at?:string|null};
 type GraphEdge={id:string;source:string;target:string;relationship:string;confidence:number;evidence:Record<string,unknown>};
