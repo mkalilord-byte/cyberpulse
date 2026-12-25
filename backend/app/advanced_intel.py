@@ -522,8 +522,12 @@ def campaign_intelligence_v2(
                 "ioc_value": ioc.ioc_value if ioc else None,
                 "semantics": "Stored CyberPulse correlation; confidence is a heuristic evidence-strength value, not probability.",
             })
-        searchable = " ".join([campaign.name, campaign.description or "", campaign.external_id or ""] +
-                              [row["name"] for row in related])
+        searchable = " ".join(
+            [campaign.name, campaign.description or "", campaign.external_id or ""]
+            + [row["name"] for row in related]
+            + [row["title"] for row in event_rows]
+            + [row["value"] for row in ioc_rows]
+        )
         if q and q.casefold() not in searchable.casefold():
             continue
         status = campaign_assessment_status(links, rels)
