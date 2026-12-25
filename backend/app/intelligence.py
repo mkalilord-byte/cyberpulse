@@ -100,41 +100,39 @@ def stix_indicator_pattern(ioc):
 @router.get("/data-quality")
 def intelligence_data_quality(db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
-    iocs = db.scalars(select(IOC)).all()
-    events = db.scalars(select(Event)).all()
+    cutoff = now - __import__("datetime").timedelta(days=90)
+    event_count = db.scalar(select(func.count(Event.id))) or 0
+    ioc_count = db.scalar(select(func.count(IOC.id))) or 0
+    correlation_count = db.scalar(select(func.count(IntelligenceCorrelation.id))) or 0
+    checks = {
+        "events_missing_published_at": db.scalar(select(func.count(Event.id)).where(
+            Event.published_at.is_(None))) or 0,
+        "events_missing_external_id": db.scalar(select(func.count(Event.id)).where(
+            Event.category == "vulnerability", Event.external_id.is_(None))) or 0,
+        "events_missing_url": db.scalar(select(func.count(Event.id)).where(
+            or_(Event.url.is_(None), Event.url == ""))) or 0,
+        "iocs_missing_observation_date": db.scalar(select(func.count(IOC.id)).where(
+            IOC.last_seen.is_(None), IOC.first_seen.is_(None), IOC.updated_at.is_(None))) or 0,
+        "iocs_older_than_90_days": db.scalar(select(func.count(IOC.id)).where(
+            func.coalesce(IOC.last_seen, IOC.first_seen, IOC.updated_at) < cutoff)) or 0}
+    ioc_ids = set(db.scalars(select(IOC.id)).all())
+    event_ids = set(db.scalars(select(Event.id)).all())
+    attack_ids = set(db.scalars(select(AttackObject.id)).all())
     correlations = db.scalars(select(IntelligenceCorrelation)).all()
+    checks["correlations_with_missing_references"] = sum(1 for row in correlations
+        if (row.ioc_id and row.ioc_id not in ioc_ids)
+        or (row.event_id and row.event_id not in event_ids)
+        or (row.attack_object_id and row.attack_object_id not in attack_ids))
     runs = db.scalars(select(CollectorRun).order_by(CollectorRun.started_at.desc())).all()
-    stale_iocs = 0
-    missing_ioc_dates = 0
-    for item in iocs:
-        seen = item.last_seen or item.first_seen or item.updated_at
-        if not seen:
-            missing_ioc_dates += 1
-        else:
-            if seen.tzinfo is None:
-                seen = seen.replace(tzinfo=timezone.utc)
-            if (now - seen).total_seconds() > 90 * 86400:
-                stale_iocs += 1
-    orphaned = sum(1 for row in correlations
-        if (row.ioc_id and not db.get(IOC, row.ioc_id))
-        or (row.event_id and not db.get(Event, row.event_id))
-        or (row.attack_object_id and not db.get(AttackObject, row.attack_object_id)))
     source_status = {}
     for run in runs:
         if run.source_name not in source_status:
             source_status[run.source_name] = {"status": run.status,
                 "started_at": stix_time(run.started_at), "finished_at": stix_time(run.finished_at),
                 "error": (run.error or "")[:500]}
-    return {"generated_at": now, "counts": {"events": len(events), "iocs": len(iocs),
+    return {"generated_at": now, "counts": {"events": event_count, "iocs": ioc_count,
         "attack_objects": db.scalar(select(func.count(AttackObject.id))) or 0,
-        "correlations": len(correlations)}, "checks": {
-        "events_missing_published_at": sum(1 for x in events if not x.published_at),
-        "events_missing_external_id": sum(1 for x in events if x.category == "vulnerability" and not x.external_id),
-        "events_missing_url": sum(1 for x in events if not x.url),
-        "iocs_missing_observation_date": missing_ioc_dates,
-        "iocs_older_than_90_days": stale_iocs,
-        "correlations_with_missing_references": orphaned},
-        "sources": source_status,
+        "correlations": correlation_count}, "checks": checks, "sources": source_status,
         "notes": ["Missing timestamps and identifiers reflect source coverage, not necessarily invalid records.",
             "IOC age is measured from last_seen, then first_seen, then updated_at.",
             "Correlation checks detect missing referenced rows; they do not validate semantic correctness."]}
