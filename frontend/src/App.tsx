@@ -78,7 +78,7 @@ export default function App(){
     <button className={activeView==='operations'?'active':''} onClick={()=>setActiveView('operations')}><span>▦</span> Operations Center</button>
     <button className={activeView==='graph'?'active':''} onClick={()=>setActiveView('graph')}><span>⌘</span> Intelligence Graph</button>
     <button className={activeView==='correlations'?'active':''} onClick={()=>setActiveView('correlations')}><span>⇄</span> Correlations</button>
-    <button className={activeView==='sources'?'active':''} onClick={()=>setActiveView('sources')}><span>◌</span> Source health</button>
+    <button className={activeView==='sources'?'active':''} onClick={()=>setActiveView('sources')}><span>◌</span> Collector & Data Quality</button>
     <button className={activeView==='orgintel'?'active':''} onClick={()=>setActiveView('orgintel')}><span>◎</span> Organization & Country</button>
    </nav>
    <div className="sidebarBottom"><i/> SYSTEM ONLINE <small>PUBLIC CTI WORKSPACE</small></div>
