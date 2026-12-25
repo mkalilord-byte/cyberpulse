@@ -1,0 +1,200 @@
+"""Strategic cyber risk intelligence: bounded, evidence-led risk indices and reporting."""
+import json
+import re
+from collections import Counter, defaultdict
+from datetime import datetime, timezone, timedelta
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+
+from .db import SessionLocal
+from .models import Event, IOC, IntelligenceCorrelation, AttackObject
+from .org_intel import _intel_snapshot
+
+router = APIRouter(prefix="/api/strategic-risk", tags=["Strategic Cyber Risk Intelligence"])
+CVE_RE = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
+
+
+def _db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None):
+    """Normalized evidence-weighted index; missing dimensions are excluded, not treated as zero."""
+    parts, weights = {}, {"vulnerability": 0.45, "ioc_exposure": 0.25, "campaign_exposure": 0.20, "critical_exposure": 0.10}
+    vuln_scores = []
+    critical = 0
+    for event in events:
+        if event.category != "vulnerability":
+            continue
+        factors, factor_weights = [], []
+        if event.cvss_score is not None:
+            factors.append(max(0.0, min(10.0, float(event.cvss_score))) * 10); factor_weights.append(0.55)
+        if event.epss_score is not None:
+            factors.append(max(0.0, min(1.0, float(event.epss_score))) * 100); factor_weights.append(0.30)
+        if "CISA KEV" in (event.source_name or ""):
+            factors.append(100.0); factor_weights.append(0.15)
+        if factors:
+            vuln_scores.append(sum(v*w for v,w in zip(factors,factor_weights))/sum(factor_weights))
+        if (event.cvss_severity or event.severity or "").lower() == "critical":
+            critical += 1
+    if vuln_scores:
+        parts["vulnerability"] = round(sum(vuln_scores)/len(vuln_scores), 1)
+    linked_iocs = [ioc for event in events for ioc in (iocs_by_event or {}).get(event.id, [])]
+    scored_iocs = [max(0.0,min(100.0,float(x.reputation_score))) for x in linked_iocs if x.reputation_score is not None]
+    if scored_iocs:
+        parts["ioc_exposure"] = round(sum(scored_iocs)/len(scored_iocs),1)
+    campaign_count = sum(len((campaigns_by_event or {}).get(e.id, set())) for e in events)
+    if events and campaign_count:
+        parts["campaign_exposure"] = round(min(100.0, campaign_count / max(1,len(events)) * 35.0),1)
+    if events:
+        parts["critical_exposure"] = round(100.0*critical/len(events),1)
+    available = [(parts[k],weights[k]) for k in parts]
+    score = round(sum(v*w for v,w in available)/sum(w for _,w in available),1) if available else None
+    coverage = round(sum(w for _,w in available)*100)
+    level = "unassessed" if score is None else "low" if score < 25 else "moderate" if score < 50 else "high" if score < 75 else "critical"
+    return {"score":score,"level":level,"coverage":coverage,"components":parts,
+        "evidence":{"events":len(events),"vulnerability_events":sum(1 for e in events if e.category=="vulnerability"),
+        "critical_events":critical,"linked_iocs":len(linked_iocs),"scored_iocs":len(scored_iocs),
+        "campaign_links":campaign_count},
+        "method":"Weighted mean of available dimensions: vulnerability 45% (CVSS 55%, EPSS 30%, CISA KEV 15% within component); IOC reputation 25%; campaign-link density 20%; critical-event share 10%. Weights are renormalized over available dimensions. Heuristic index, not probability or confirmed compromise."}
+
+
+def _event_match(text_value, aliases):
+    value = text_value or ""
+    return any(re.search(r"(?<![A-Za-z0-9])"+re.escape(alias)+r"(?![A-Za-z0-9])",value,re.I) for alias in aliases)
+
+
+def _iso(value):
+    return value.isoformat() if value else None
+
+
+def build_strategic_snapshot(db: Session):
+    events, organizations, countries = _intel_snapshot(db)
+    events = list(events)
+    event_by_id = {e.id:e for e in events}
+    iocs = db.scalars(select(IOC).order_by(IOC.updated_at.desc()).limit(5000)).all()
+    correlations = db.scalars(select(IntelligenceCorrelation).order_by(IntelligenceCorrelation.created_at.desc()).limit(12000)).all()
+    attack_objects = db.scalars(select(AttackObject).where(AttackObject.revoked.is_(False),AttackObject.deprecated.is_(False)).limit(3000)).all()
+    ioc_by_id = {x.id:x for x in iocs}
+    attack_by_id = {x.id:x for x in attack_objects}
+    iocs_by_event, campaigns_by_event = defaultdict(list), defaultdict(set)
+    for row in correlations:
+        if row.event_id not in event_by_id:
+            continue
+        if row.ioc_id in ioc_by_id:
+            iocs_by_event[row.event_id].append(ioc_by_id[row.ioc_id])
+        if row.attack_object_id in attack_by_id:
+            obj=attack_by_id[row.attack_object_id]
+            if obj.object_type in {"campaign","intrusion-set"}:
+                campaigns_by_event[row.event_id].add(obj.stix_id)
+    org_profiles=[]
+    for org in organizations:
+        matched=[event_by_id[x] for x in org.get("event_ids",[]) if x in event_by_id]
+        if not matched: continue
+        risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
+        org_profiles.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],
+            "hq_country":org.get("hq_country"),"event_count":len(matched),
+            "potentially_affected_event_count":org.get("potentially_affected_event_count",0),
+            "high_confidence_event_count":org.get("high_confidence_event_count",0),
+            "vulnerability_count":sum(1 for e in matched if e.category=="vulnerability"),
+            "last_seen":_iso(max((e.published_at or e.collected_at for e in matched if e.published_at or e.collected_at),default=None)),
+            **risk})
+    country_profiles=[]
+    for country in countries:
+        matched=[event_by_id[x] for x in country.get("event_ids",[]) if x in event_by_id]
+        if not matched: continue
+        risk=_risk_for_events(matched,iocs_by_event,campaigns_by_event)
+        country_profiles.append({"name":country["name"],"code":country["code"],"mention_count":len(matched),
+            "publisher_country_breakdown":country.get("publisher_country_breakdown",{}),**risk})
+    sectors=[]
+    by_sector=defaultdict(list)
+    for org in org_profiles:
+        by_sector[org["sector"]].extend([event_by_id[x] for x in next((o.get("event_ids",[]) for o in organizations if o["slug"]==org["slug"]),[]) if x in event_by_id])
+    for sector, rows in by_sector.items():
+        unique={e.id:e for e in rows}
+        risk=_risk_for_events(list(unique.values()),iocs_by_event,campaigns_by_event)
+        sectors.append({"name":sector,"organization_count":sum(1 for x in org_profiles if x["sector"]==sector),
+            "event_count":len(unique),**risk})
+    org_profiles.sort(key=lambda x:(x["score"] if x["score"] is not None else -1,x["event_count"]),reverse=True)
+    country_profiles.sort(key=lambda x:(x["score"] if x["score"] is not None else -1,x["mention_count"]),reverse=True)
+    sectors.sort(key=lambda x:(x["score"] if x["score"] is not None else -1,x["event_count"]),reverse=True)
+    now=datetime.now(timezone.utc)
+    vulnerability_events=[e for e in events if e.category=="vulnerability"]
+    monthly=defaultdict(lambda:{"month":"","events":0,"vulnerabilities":0,"critical":0,"kev":0})
+    for e in events:
+        stamp=e.published_at or e.collected_at
+        if not stamp: continue
+        key=stamp.strftime("%Y-%m")
+        row=monthly[key];row["month"]=key;row["events"]+=1
+        if e.category=="vulnerability":row["vulnerabilities"]+=1
+        if (e.cvss_severity or e.severity or "").lower()=="critical":row["critical"]+=1
+        if "CISA KEV" in (e.source_name or ""):row["kev"]+=1
+    total_events=len(events)
+    global_risk=_risk_for_events(events,iocs_by_event,campaigns_by_event)
+    return {"generated_at":now.isoformat(),"window_days":90,"coverage":{"events_analyzed":total_events,
+        "iocs_analyzed":len(iocs),"correlations_analyzed":len(correlations),"attack_objects_analyzed":len(attack_objects),
+        "corpus_limit_events":5000,"corpus_limit_iocs":5000,"corpus_limit_correlations":12000,"corpus_limit_attack_objects":3000},
+        "global":{**global_risk,"total_events":total_events,"vulnerability_events":len(vulnerability_events),
+            "kev_events":sum(1 for e in vulnerability_events if "CISA KEV" in (e.source_name or "")),
+            "critical_events":sum(1 for e in events if (e.cvss_severity or e.severity or "").lower()=="critical")},
+        "organizations":org_profiles[:100],"countries":country_profiles[:60],"sectors":sectors,
+        "monthly_trend":[monthly[k] for k in sorted(monthly)][-18:],
+        "top_vulnerabilities":[{"cve":e.external_id,"title":e.title,"cvss":e.cvss_score,"epss":e.epss_score,
+            "kev":"CISA KEV" in (e.source_name or ""),"source":e.source_name,"url":e.url,"published_at":_iso(e.published_at)}
+            for e in sorted(vulnerability_events,key=lambda x:((x.epss_score or 0),(x.cvss_score or 0)),reverse=True)[:20]],
+        "methodology":"Country and organization exposure is based on explicit text mentions in the bounded public-event corpus. It does not assert attack origin, victim status, compromise or geopolitical attribution. Sector values inherit the organizations' curated sector classification. Campaign exposure counts stored links to ATT&CK campaign/intrusion-set objects; it is not attribution.",
+        "risk_method":global_risk["method"]}
+
+
+@router.get("/overview")
+def strategic_overview(db:Session=Depends(_db)):
+    return build_strategic_snapshot(db)
+
+
+@router.get("/history")
+def strategic_history(limit:int=Query(24,ge=1,le=100),db:Session=Depends(_db)):
+    rows=db.execute(select(
+        func.max(func.coalesce(func.cast(func.json_extract if False else 0, type_=None),0))
+    )) if False else None
+    result=db.execute(__import__("sqlalchemy").text(
+        "SELECT id, generated_at, payload FROM strategic_risk_snapshots ORDER BY generated_at DESC LIMIT :limit"
+    ),{"limit":limit}).all()
+    history=[]
+    for row in reversed(result):
+        try:
+            payload=json.loads(row.payload) if isinstance(row.payload,str) else row.payload
+        except Exception:
+            continue
+        history.append({"id":row.id,"generated_at":row.generated_at.isoformat() if row.generated_at else None,
+            "global_score":payload.get("global",{}).get("score"),"global_level":payload.get("global",{}).get("level"),
+            "organizations":len(payload.get("organizations",[])),"countries":len(payload.get("countries",[]))})
+    return {"history":history,"note":"Snapshots are recorded after successful collector cycles. The history begins with the first deployment of this feature."}
+
+
+@router.get("/report")
+def strategic_report(db:Session=Depends(_db)):
+    snapshot=build_strategic_snapshot(db)
+    snapshot["report_type"]="Strategic Cyber Risk Brief"
+    snapshot["executive_summary"]=(
+        f"CyberPulse analyzed {snapshot['coverage']['events_analyzed']} public event records. "
+        f"The current global evidence-weighted risk index is {snapshot['global']['score'] if snapshot['global']['score'] is not None else 'unassessed'} "
+        f"({snapshot['global']['level']}); coverage is {snapshot['global']['coverage']}%."
+    )
+    snapshot["priority_findings"]=[
+        {"type":"organization","name":x["name"],"score":x["score"],"level":x["level"],"events":x["event_count"]}
+        for x in snapshot["organizations"][:5]]
+    snapshot["priority_findings"] += [
+        {"type":"country_text_mention","name":x["name"],"score":x["score"],"level":x["level"],"events":x["mention_count"]}
+        for x in snapshot["countries"][:5]]
+    snapshot["limitations"]=[
+        "This is public-source intelligence, not an assessment of an organization's internal security posture.",
+        "Country and organization matches are text mentions and must not be interpreted as confirmed victims or attack origin.",
+        "All risk scores are heuristic, coverage-aware indices, not probabilities or loss forecasts.",
+        "Snapshot history starts when scheduled collection is enabled for this feature."
+    ]
+    return snapshot
