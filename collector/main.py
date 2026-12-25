@@ -643,8 +643,25 @@ def update_ioc_reputation():
     logging.info("IOC reputation scoring updated for %d indicators",len(rows))
 
 
+# Curated public CERT, government and vendor research feeds. These are additive
+# to operator-configured RSS_FEEDS, with URL-level deduplication.
+ADDITIONAL_RSS_FEEDS = [
+    "https://cert.europa.eu/publications/security-advisories-rss",
+    "https://www.ncsc.gov.uk/api/1/services/v1/all-rss-feed.xml",
+    "https://wid.cert-bund.de/content/public/securityAdvisory/rss",
+    "https://cert.pl/en/rss.xml",
+    "https://api.msrc.microsoft.com/update-guide/rss",
+    "https://cert-portal.siemens.com/productcert/rss/advisories.atom",
+    "https://blog.talosintelligence.com/rss/",
+    "https://unit42.paloaltonetworks.com/feed/",
+    "https://aws.amazon.com/blogs/security/feed/",
+    "https://www.microsoft.com/en-us/security/blog/feed/",
+]
+
 def collect_rss():
-    feeds=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
+    configured=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
+    feeds=list(dict.fromkeys(configured + ADDITIONAL_RSS_FEEDS))
+    logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
         try:
             feed=feedparser.parse(url); source=feed.feed.get("title",url)[:150]
