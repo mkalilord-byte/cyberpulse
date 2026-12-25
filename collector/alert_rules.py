@@ -81,4 +81,4 @@ def format_alert_message(severity, title, message, evidence=None, max_length=390
         seen.add(url)
         label = item.get("label") or item.get("signal") or "Source"
         lines.append(str(label) + ": " + str(url))
-    return "\\n".join(lines)[:max(1, int(max_length))]
+    return "\n".join(lines)[:max(1, int(max_length))]
