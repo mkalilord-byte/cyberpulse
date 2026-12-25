@@ -1,0 +1,185 @@
+"""Organization and country intelligence built from explicitly cited public-event text.
+
+Country associations are text mentions, not incident origin or victim-location attribution.
+Organization associations are name/alias matches, not confirmation of compromise.
+"""
+import re
+from collections import Counter
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+from .db import SessionLocal
+from .models import Event, IOC, AttackObject, IntelligenceCorrelation
+
+router = APIRouter(prefix="/api/org-intel", tags=["Organization & Country Intelligence"])
+
+# Curated aliases make matching deterministic and explainable. This is not an exhaustive
+# company registry; the dataset grows through reviewed additions, not fuzzy attribution.
+ORGANIZATIONS = [
+    {"name":"Microsoft","slug":"microsoft","aliases":["Microsoft","Microsoft Azure","Microsoft 365"],"sector":"Technology","hq_country":"United States"},
+    {"name":"Apple","slug":"apple","aliases":["Apple","Apple Inc."],"sector":"Technology","hq_country":"United States"},
+    {"name":"Google","slug":"google","aliases":["Google","Google Cloud","Alphabet"],"sector":"Technology","hq_country":"United States"},
+    {"name":"Amazon","slug":"amazon","aliases":["Amazon","AWS","Amazon Web Services"],"sector":"Technology / Cloud","hq_country":"United States"},
+    {"name":"Cisco","slug":"cisco","aliases":["Cisco","Cisco Systems"],"sector":"Networking","hq_country":"United States"},
+    {"name":"Oracle","slug":"oracle","aliases":["Oracle"],"sector":"Technology","hq_country":"United States"},
+    {"name":"IBM","slug":"ibm","aliases":["IBM"],"sector":"Technology","hq_country":"United States"},
+    {"name":"Fortinet","slug":"fortinet","aliases":["Fortinet"],"sector":"Cybersecurity","hq_country":"United States"},
+    {"name":"Palo Alto Networks","slug":"palo-alto-networks","aliases":["Palo Alto Networks","PAN-OS"],"sector":"Cybersecurity","hq_country":"United States"},
+    {"name":"Check Point","slug":"check-point","aliases":["Check Point","Check Point Software"],"sector":"Cybersecurity","hq_country":"Israel"},
+    {"name":"Broadcom","slug":"broadcom","aliases":["Broadcom","VMware"],"sector":"Technology","hq_country":"United States"},
+    {"name":"Adobe","slug":"adobe","aliases":["Adobe"],"sector":"Technology","hq_country":"United States"},
+    {"name":"SAP","slug":"sap","aliases":["SAP"],"sector":"Enterprise software","hq_country":"Germany"},
+    {"name":"Siemens","slug":"siemens","aliases":["Siemens"],"sector":"Industrial / OT","hq_country":"Germany"},
+    {"name":"Schneider Electric","slug":"schneider-electric","aliases":["Schneider Electric"],"sector":"Industrial / OT","hq_country":"France"},
+    {"name":"Mitsubishi Electric","slug":"mitsubishi-electric","aliases":["Mitsubishi Electric"],"sector":"Industrial / OT","hq_country":"Japan"},
+    {"name":"Rockwell Automation","slug":"rockwell-automation","aliases":["Rockwell Automation"],"sector":"Industrial / OT","hq_country":"United States"},
+    {"name":"Cisco Talos","slug":"cisco-talos","aliases":["Cisco Talos"],"sector":"Cybersecurity research","hq_country":"United States"},
+    {"name":"CrowdStrike","slug":"crowdstrike","aliases":["CrowdStrike"],"sector":"Cybersecurity","hq_country":"United States"},
+    {"name":"ESET","slug":"eset","aliases":["ESET"],"sector":"Cybersecurity","hq_country":"Slovakia"},
+    {"name":"Kaspersky","slug":"kaspersky","aliases":["Kaspersky"],"sector":"Cybersecurity","hq_country":"Russia"},
+    {"name":"Qualcomm","slug":"qualcomm","aliases":["Qualcomm"],"sector":"Semiconductors","hq_country":"United States"},
+    {"name":"NVIDIA","slug":"nvidia","aliases":["NVIDIA"],"sector":"Semiconductors","hq_country":"United States"},
+    {"name":"AMD","slug":"amd","aliases":["AMD"],"sector":"Semiconductors","hq_country":"United States"},
+    {"name":"Intel","slug":"intel","aliases":["Intel"],"sector":"Semiconductors","hq_country":"United States"},
+    {"name":"Dell","slug":"dell","aliases":["Dell","Dell Technologies"],"sector":"Technology","hq_country":"United States"},
+    {"name":"HP","slug":"hp","aliases":["HP Inc.","Hewlett Packard Enterprise","HPE"],"sector":"Technology","hq_country":"United States"},
+    {"name":"Lenovo","slug":"lenovo","aliases":["Lenovo"],"sector":"Technology","hq_country":"China"},
+    {"name":"Mandiant","slug":"mandiant","aliases":["Mandiant"],"sector":"Cybersecurity research","hq_country":"United States"},
+    {"name":"Leonardo","slug":"leonardo","aliases":["Leonardo S.p.A.","Leonardo SpA","Leonardo"],"sector":"Aerospace / Defence","hq_country":"Italy"},
+    {"name":"Enel","slug":"enel","aliases":["Enel"],"sector":"Energy","hq_country":"Italy"},
+    {"name":"Telecom Italia","slug":"telecom-italia","aliases":["Telecom Italia","TIM"],"sector":"Telecommunications","hq_country":"Italy"},
+    {"name":"Vodafone","slug":"vodafone","aliases":["Vodafone"],"sector":"Telecommunications","hq_country":"United Kingdom"},
+    {"name":"Orange","slug":"orange","aliases":["Orange Cyberdefense","Orange"],"sector":"Telecommunications","hq_country":"France"},
+    {"name":"Airbus","slug":"airbus","aliases":["Airbus"],"sector":"Aerospace / Defence","hq_country":"Netherlands"},
+    {"name":"Thales","slug":"thales","aliases":["Thales"],"sector":"Aerospace / Defence","hq_country":"France"},
+    {"name":"Lockheed Martin","slug":"lockheed-martin","aliases":["Lockheed Martin"],"sector":"Aerospace / Defence","hq_country":"United States"},
+    {"name":"BAE Systems","slug":"bae-systems","aliases":["BAE Systems"],"sector":"Aerospace / Defence","hq_country":"United Kingdom"},
+    {"name":"JPMorgan Chase","slug":"jpmorgan-chase","aliases":["JPMorgan Chase","J.P. Morgan"],"sector":"Financial services","hq_country":"United States"},
+    {"name":"Bank of America","slug":"bank-of-america","aliases":["Bank of America"],"sector":"Financial services","hq_country":"United States"},
+    {"name":"Santander","slug":"santander","aliases":["Banco Santander","Santander"],"sector":"Financial services","hq_country":"Spain"},
+    {"name":"ING","slug":"ing","aliases":["ING Group","ING Bank"],"sector":"Financial services","hq_country":"Netherlands"},
+]
+COUNTRIES = [
+    ("Italy","IT",["Italy","Italia","Italian"]),("United States","US",["United States","U.S.","USA","American"]),
+    ("United Kingdom","GB",["United Kingdom","UK","Britain","British"]),("Germany","DE",["Germany","German"]),
+    ("France","FR",["France","French"]),("Spain","ES",["Spain","Spanish"]),("Netherlands","NL",["Netherlands","Dutch"]),
+    ("Switzerland","CH",["Switzerland","Swiss"]),("Poland","PL",["Poland","Polish"]),("Ukraine","UA",["Ukraine","Ukrainian"]),
+    ("Russia","RU",["Russia","Russian"]),("China","CN",["China","Chinese"]),("Japan","JP",["Japan","Japanese"]),
+    ("India","IN",["India","Indian"]),("Australia","AU",["Australia","Australian"]),("Canada","CA",["Canada","Canadian"]),
+    ("Brazil","BR",["Brazil","Brazilian"]),("Israel","IL",["Israel","Israeli"]),("Iran","IR",["Iran","Iranian"]),
+    ("Turkey","TR",["Turkey","Türkiye","Turkish"]),("Sweden","SE",["Sweden","Swedish"]),("Norway","NO",["Norway","Norwegian"]),
+    ("Finland","FI",["Finland","Finnish"]),("Denmark","DK",["Denmark","Danish"]),("Belgium","BE",["Belgium","Belgian"]),
+    ("Romania","RO",["Romania","Romanian"]),("Czechia","CZ",["Czechia","Czech Republic"]),("South Korea","KR",["South Korea","Korea"]),
+    ("Taiwan","TW",["Taiwan"]),("Singapore","SG",["Singapore"]),("Estonia","EE",["Estonia","Estonian"]),
+]
+def _db():
+    db=SessionLocal()
+    try: yield db
+    finally: db.close()
+
+def _pattern(value):
+    return re.compile(r"(?<![A-Za-z0-9])"+re.escape(value)+r"(?![A-Za-z0-9])",re.I)
+
+def _events(db, limit=5000):
+    return db.scalars(select(Event).order_by(Event.published_at.desc().nullslast(),Event.collected_at.desc()).limit(limit)).all()
+
+def _matches(text, aliases):
+    return [alias for alias in aliases if _pattern(alias).search(text)]
+
+def _event_dict(e):
+    return {"id":e.id,"title":e.title,"summary":(e.summary or "")[:1600],"url":e.url,"source":e.source_name,
+        "category":e.category,"severity":e.cvss_severity or e.severity,"cvss_score":e.cvss_score,
+        "epss_score":e.epss_score,"published_at":e.published_at,"external_id":e.external_id}
+
+def _organization_records(db, events):
+    result=[]
+    for org in ORGANIZATIONS:
+        matched=[]
+        for e in events:
+            hay=" ".join((e.title or "",e.summary or "",e.source_name or ""))
+            aliases=_matches(hay,org["aliases"])
+            if aliases: matched.append((e,aliases))
+        if not matched: continue
+        cves=sorted({e.external_id.upper() for e,_ in matched if e.external_id and re.fullmatch(r"CVE-\\d{4}-\\d{4,}",e.external_id,re.I)})
+        result.append({**org,"event_count":len(matched),"vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
+            "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
+            "cves":cves[:30],"last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
+            "matched_aliases":sorted({a for _,als in matched for a in als}),
+            "events":[_event_dict(e) for e,_ in matched[:30]]})
+    return result
+
+def _country_records(events):
+    result=[]
+    for name,code,aliases in COUNTRIES:
+        matched=[]
+        for e in events:
+            hay=" ".join((e.title or "",e.summary or "",e.source_name or ""))
+            found=_matches(hay,aliases)
+            if found: matched.append((e,found))
+        if not matched: continue
+        result.append({"name":name,"code":code,"mention_count":len(matched),
+            "vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
+            "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),
+            "last_seen":max((e.published_at or e.collected_at for e,_ in matched),default=None),
+            "matched_terms":sorted({a for _,als in matched for a in als}),
+            "events":[_event_dict(e) for e,_ in matched[:30]]})
+    return result
+
+@router.get("/overview")
+def overview(db:Session=Depends(_db)):
+    events=_events(db)
+    orgs=_organization_records(db,events); countries=_country_records(events)
+    return {"events_analyzed":len(events),"organizations_detected":len(orgs),"countries_detected":len(countries),
+        "organization_mentions":sum(x["event_count"] for x in orgs),"country_mentions":sum(x["mention_count"] for x in countries),
+        "top_organizations":sorted(orgs,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:10],
+        "top_countries":sorted(countries,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:10],
+        "methodology":"Deterministic company aliases and country-name mentions in public event title, summary and source. These are contextual mentions, not confirmed victims, attack origins or geopolitical attribution."}
+
+@router.get("/organizations")
+def organizations(q:str|None=Query(None,max_length=120),country:str|None=None,sector:str|None=None,
+                  limit:int=Query(100,ge=1,le=200),db:Session=Depends(_db)):
+    rows=_organization_records(db,_events(db))
+    if q: rows=[x for x in rows if q.lower() in (x["name"]+" "+" ".join(x["aliases"])).lower()]
+    if country: rows=[x for x in rows if x["hq_country"].lower()==country.lower()]
+    if sector: rows=[x for x in rows if x["sector"].lower()==sector.lower()]
+    return sorted(rows,key=lambda x:(x["event_count"],x["critical_count"]),reverse=True)[:limit]
+
+@router.get("/organizations/{slug}")
+def organization_profile(slug:str,db:Session=Depends(_db)):
+    rows=_organization_records(db,_events(db))
+    org=next((x for x in rows if x["slug"]==slug),None)
+    if not org:return {"error":"Organization not found in current intelligence corpus","slug":slug}
+    event_ids=[x["id"] for x in org["events"]]
+    correlations=db.scalars(select(IntelligenceCorrelation).where(IntelligenceCorrelation.event_id.in_(event_ids)).limit(500)).all() if event_ids else []
+    ioc_ids=sorted({x.ioc_id for x in correlations if x.ioc_id})
+    attack_ids=sorted({x.attack_object_id for x in correlations if x.attack_object_id})
+    iocs=db.scalars(select(IOC).where(IOC.id.in_(ioc_ids)).limit(100)).all() if ioc_ids else []
+    attack=db.scalars(select(AttackObject).where(AttackObject.id.in_(attack_ids)).limit(100)).all() if attack_ids else []
+    org["related_iocs"]=[{"value":x.ioc_value,"type":x.ioc_type,"source":x.source_name,"reputation_score":x.reputation_score,"reference":x.reference} for x in iocs]
+    org["related_attack_objects"]=[{"name":x.name,"type":x.object_type,"external_id":x.external_id,"url":x.url} for x in attack]
+    org["correlation_note"]="Only stored evidence-backed correlations linked to matched event records are shown; no organization compromise or actor attribution is asserted."
+    return org
+
+@router.get("/countries")
+def countries(q:str|None=Query(None,max_length=120),limit:int=Query(100,ge=1,le=200),db:Session=Depends(_db)):
+    rows=_country_records(_events(db))
+    if q: rows=[x for x in rows if q.lower() in x["name"].lower() or q.lower()==x["code"].lower()]
+    return sorted(rows,key=lambda x:(x["mention_count"],x["critical_count"]),reverse=True)[:limit]
+
+@router.get("/countries/{code}")
+def country_profile(code:str,db:Session=Depends(_db)):
+    rows=_country_records(_events(db))
+    row=next((x for x in rows if x["code"].lower()==code.lower() or x["name"].lower()==code.lower()),None)
+    if not row:return {"error":"Country not found in current intelligence corpus","code":code}
+    # Organizations mentioned in the same event corpus are presented as co-mentions only.
+    events=_events(db)
+    event_ids={e.id for e in events if any(x["id"]==e.id for x in row["events"])}
+    orgs=[]
+    for org in ORGANIZATIONS:
+        count=0
+        for e in events:
+            if e.id in event_ids and _matches(" ".join((e.title or "",e.summary or "")),org["aliases"]): count+=1
+        if count:orgs.append({"name":org["name"],"slug":org["slug"],"sector":org["sector"],"co_mention_count":count})
+    row["organizations_co_mentioned"]=sorted(orgs,key=lambda x:x["co_mention_count"],reverse=True)[:20]
+    row["interpretation"]="Country-name mention only. It does not identify the victim's location, attacker origin, hosting location or operational jurisdiction."
+    return row
