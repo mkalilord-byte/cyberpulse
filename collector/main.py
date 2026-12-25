@@ -997,7 +997,7 @@ def capture_strategic_risk_snapshot():
             [{"type":"global_risk","score":global_data.get("score"),"coverage":global_data.get("coverage")},
              *[{"type":"organization","name":x["name"],"score":x.get("score")} for x in top_orgs],
              *[{"type":"country_text_mention","name":x["name"],"score":x.get("score")} for x in top_countries]],
-            "strategic-risk:"+frequency+":"+period)
+            "strategic-risk-v2:"+frequency+":"+period)
     return True
 
 
