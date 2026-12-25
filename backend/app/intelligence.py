@@ -234,21 +234,25 @@ def attack_chains(q: str | None = Query(None, max_length=160),
                 if indicator:
                     linked_iocs[indicator.id] = indicator
         techniques = {}
-        for obj in db.scalars(select(AttackObject).where(
-            AttackObject.object_type == "attack-pattern",
-            AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False)).limit(5000)).all():
+        technique_conditions = [
+            AttackObject.description.ilike("%" + cve + "%") for cve in cves
+        ]
+        technique_ids = set(re.findall(r"\\bT\\d{4}(?:\\.\\d{3})?\\b", event_text, re.IGNORECASE))
+        technique_conditions.extend(AttackObject.external_id == tid for tid in technique_ids)
+        if technique_conditions:
+            candidates = db.scalars(select(AttackObject).where(
+                AttackObject.object_type == "attack-pattern",
+                AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False),
+                or_(*technique_conditions)).limit(200)).all()
+        else:
+            candidates = []
+        for obj in candidates:
             matched_cves = sorted(set(cves) & {x.upper() for x in CVE_RE.findall(obj.description or "")})
-            matched_id = bool(obj.external_id and re.search(
-                r"(?<![A-Z0-9])" + re.escape(obj.external_id) + r"(?![A-Z0-9])",
-                event_text, re.IGNORECASE))
-            matched_name = bool(obj.name and len(obj.name) >= 9 and re.search(
-                r"(?<![A-Z0-9])" + re.escape(obj.name) + r"(?![A-Z0-9])",
-                event_text, re.IGNORECASE))
-            if matched_cves or matched_id or matched_name:
+            matched_id = bool(obj.external_id and obj.external_id.upper() in technique_ids)
+            if matched_cves or matched_id:
                 techniques[obj.id] = {"id": obj.external_id, "name": obj.name, "url": obj.url,
                     "tactics": safe_json(obj.kill_chain_phases),
                     "evidence": ("Explicit ATT&CK technique ID in event" if matched_id else
-                        "Explicit ATT&CK technique name in event" if matched_name else
                         "Explicit CVE overlap between event and ATT&CK technique description"),
                     "matched_cves": matched_cves, "confidence": "contextual"}
         for obj, link in linked_objects.values():
