@@ -7,6 +7,15 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - Initial CyberPulse Risk Score (0–100) with visible data coverage and contributing factors; it is a transparent heuristic, not an official severity standard.
 - Public dashboard source-health panel and risk indicators.
 
+## IOC Intelligence
+- IOC ingestion from ThreatFox (malware-associated indicators) and URLhaus (malware distribution URLs).
+- Normalized and deduplicated IPs, domains, URLs, MD5, SHA-1 and SHA-256 hashes, with source aggregation.
+- Stores threat type, malware family, confidence, first/last seen, reference, tags and reporter when supplied by the feed.
+- Read-only API and dashboard explorer with IOC type, source and malware filters.
+- Configure `THREATFOX_AUTH_KEY` and `URLHAUS_AUTH_KEY` in `.env`; collectors are skipped until credentials are configured. Obtain API keys from the abuse.ch services.
+- ThreatFox requests the recent three-day window; URLhaus requests the recent URL feed. Both follow the normal collector interval.
+- IOC presence is an intelligence observation, not proof that an indicator is currently malicious or active. Validate before blocking or taking action.
+
 ## MITRE ATT&CK integration
 - Enterprise ATT&CK dataset ingested from the official MITRE ATT&CK STIX data repository.
 - STIX 2.1 objects stored with stable STIX IDs, ATT&CK external IDs, descriptions, platforms, tactics, revocation/deprecation state and modified timestamps.
@@ -55,7 +64,7 @@ The initial CyberPulse score uses only available factors and renormalizes weight
 Each collection cycle records source, status, timestamps, event-store counts before/after, and a bounded error message. The public endpoints expose operational status only, not credentials or stack traces. RSS feeds are currently recorded as one logical source.
 
 ## MITRE ATT&CK API
-- `GET /api/attack/summary`
+- `GET /api/iocs/summary`\n- `GET /api/iocs?q=example&ioc_type=domain&source=ThreatFox&limit=100`\n- `GET /api/attack/summary`
 - `GET /api/attack/tactics`
 - `GET /api/attack/techniques?q=T1059&limit=100`
 - `GET /api/attack/techniques/{external_id}`
