@@ -217,3 +217,12 @@ docker-compose.yml
 - Each hypothesis includes a deterministic ID, signal breakdown, evidence records, source references, related entities, temporal bounds and explicit caveats. Published ATT&CK campaign objects are shown separately as framework context; they are not used to assert that observed activity belongs to that campaign.
 - The engine is read-only and computed on demand. It does not create database records, ATT&CK campaign objects, alerts or attribution statements. A shared observable by itself cannot produce a hypothesis.
 - Results inherit the Fusion Center's bounded source and correlation coverage. Absence of a hypothesis means only that the available records did not satisfy the current rules; it is not evidence of absence.
+
+
+## Campaign Lifecycle Tracking
+- The dashboard tracks each detected campaign hypothesis across successful refreshes in the current browser profile. It records first/last seen, confidence score, signal-family count and a bounded history of lifecycle changes.
+- Lifecycle states: emerging (new observation), strengthening (confidence increases by at least 10 points or new signal families appear), stable (no material change), weakening (confidence decreases by at least 10 points or signal families are lost), dormant (not returned by the latest successful refresh), and not currently detected (not returned by three consecutive successful refreshes).
+- Hypotheses are matched across refreshes by stable hypothesis ID or by at least 50% Jaccard overlap of their entity IDs, allowing some cluster membership changes without immediately resetting history.
+- A missing hypothesis is not considered terminated. It may reflect changing source coverage, bounded ingestion, loss of a signal, or a cluster changing shape. The dashboard deliberately avoids a definitive "closed" or "ended" state.
+- Lifecycle data is stored in browser local storage under `cyberpulse.campaign-lifecycle.v1` and is not synchronized to the backend or other analysts. It is not encrypted by CyberPulse; clearing browser data removes the history. The tracker retains a bounded number of records and up to 30 changes per hypothesis.
+- Tracking updates when the dashboard successfully retrieves the unfiltered campaign hypothesis set. It is an analyst convenience/history layer, not a server-side case-management or alerting workflow.
