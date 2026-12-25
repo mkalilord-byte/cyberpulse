@@ -167,7 +167,7 @@ def _build_strategic_snapshot_uncached(db: Session):
         by_sector[org["sector"]].extend([event_by_id[x] for x in org_event_ids.get(org["slug"],[]) if x in event_by_id])
     for sector, rows in by_sector.items():
         unique={e.id:e for e in rows}
-        risk=_risk_for_events(list(unique.values()),iocs_by_event,campaigns_by_event)
+        risk=_risk_for_events(list(unique.values()),iocs_by_event,campaigns_by_event,require_signal=True)
         sectors.append({"name":sector,"organization_count":sum(1 for x in org_profiles if x["sector"]==sector),
             "event_count":len(unique),**risk})
     org_profiles.sort(key=lambda x:(x["score"] is not None,x["score"] if x["score"] is not None else -1,x["event_count"]),reverse=True)
