@@ -75,6 +75,15 @@ def explicit_technique_ids(text):
     )})
 
 
+def campaign_assessment_status(correlations, relationships):
+    """Separate observed telemetry links from published framework context."""
+    if any(link.event_id or link.ioc_id for link in correlations):
+        return "telemetry_linked"
+    if relationships:
+        return "framework_context_only"
+    return "unassessed"
+
+
 def _event_payload(event):
     return {
         "id": event.id,
@@ -422,4 +431,138 @@ def attack_technique_coverage(
             "Unmapped events do not imply absence of ATT&CK techniques.",
             "Technique mappings and tactic labels do not establish chronology, execution or attribution.",
         ],
+    }
+
+
+
+@router.get("/campaigns")
+def campaign_intelligence_v2(
+    q: str | None = Query(None, max_length=160),
+    limit: int = Query(100, ge=1, le=300),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Campaign context with explicit telemetry provenance and no inferred actor attribution."""
+    campaigns = db.scalars(select(AttackObject).where(
+        AttackObject.object_type == "campaign",
+        AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False),
+    ).order_by(AttackObject.name).limit(1000)).all()
+    campaign_ids = [item.id for item in campaigns]
+    campaign_refs = {item.stix_id for item in campaigns}
+    relationships = []
+    correlations = []
+    if campaign_refs:
+        relationships = db.scalars(select(AttackRelationship).where(
+            AttackRelationship.revoked.is_(False),
+            or_(AttackRelationship.source_ref.in_(campaign_refs),
+                AttackRelationship.target_ref.in_(campaign_refs)),
+        ).limit(12000)).all()
+    if campaign_ids:
+        correlations = db.scalars(select(IntelligenceCorrelation).where(
+            IntelligenceCorrelation.attack_object_id.in_(campaign_ids)
+        ).order_by(IntelligenceCorrelation.confidence.desc()).limit(20000)).all()
+    objects_by_ref = {
+        obj.stix_id: obj for obj in db.scalars(select(AttackObject)).all()
+    }
+    rels_by_campaign = {}
+    for rel in relationships:
+        for ref in (rel.source_ref, rel.target_ref):
+            if ref in campaign_refs:
+                rels_by_campaign.setdefault(ref, []).append(rel)
+    correlations_by_campaign = {}
+    for link in correlations:
+        correlations_by_campaign.setdefault(link.attack_object_id, []).append(link)
+    event_ids = {link.event_id for link in correlations if link.event_id}
+    ioc_ids = {link.ioc_id for link in correlations if link.ioc_id}
+    events_by_id = {
+        item.id: item for item in db.scalars(select(Event).where(Event.id.in_(event_ids))).all()
+    } if event_ids else {}
+    iocs_by_id = {
+        item.id: item for item in db.scalars(select(IOC).where(IOC.id.in_(ioc_ids))).all()
+    } if ioc_ids else {}
+    output = []
+    for campaign in campaigns:
+        rels = rels_by_campaign.get(campaign.stix_id, [])
+        links = correlations_by_campaign.get(campaign.id, [])
+        related = []
+        for rel in rels:
+            other_ref = rel.target_ref if rel.source_ref == campaign.stix_id else rel.source_ref
+            other = objects_by_ref.get(other_ref)
+            if other:
+                related.append({
+                    "name": other.name, "type": other.object_type,
+                    "external_id": other.external_id, "url": other.url,
+                    "relationship": rel.relationship_type,
+                    "source": "MITRE ATT&CK STIX framework relationship",
+                })
+        event_rows = []
+        ioc_rows = []
+        evidence_rows = []
+        for link in links:
+            event = events_by_id.get(link.event_id) if link.event_id else None
+            ioc = iocs_by_id.get(link.ioc_id) if link.ioc_id else None
+            if event:
+                event_rows.append({
+                    "id": event.id, "title": event.title, "source": event.source_name,
+                    "url": event.url, "published_at": event.published_at,
+                })
+            if ioc:
+                ioc_rows.append({
+                    "id": ioc.id, "value": ioc.ioc_value, "type": ioc.ioc_type,
+                    "source": ioc.source_name, "malware": ioc.malware,
+                    "reputation": ioc.reputation_score, "reference": ioc.reference,
+                })
+            evidence_rows.append({
+                "correlation_id": link.id,
+                "correlation_type": link.correlation_type,
+                "recorded_confidence": link.confidence,
+                "evidence": (link.evidence or "")[:1600],
+                "event_id": link.event_id, "ioc_id": link.ioc_id,
+                "event_title": event.title if event else None,
+                "ioc_value": ioc.ioc_value if ioc else None,
+                "semantics": "Stored CyberPulse correlation; confidence is a heuristic evidence-strength value, not probability.",
+            })
+        searchable = " ".join([campaign.name, campaign.description or "", campaign.external_id or ""] +
+                              [row["name"] for row in related])
+        if q and q.casefold() not in searchable.casefold():
+            continue
+        status = campaign_assessment_status(links, rels)
+        recorded_scores = [int(link.confidence) for link in links if link.confidence is not None]
+        output.append({
+            "stix_id": campaign.stix_id, "external_id": campaign.external_id,
+            "name": campaign.name, "description": (campaign.description or "")[:3000],
+            "url": campaign.url, "modified_at": campaign.modified_at,
+            "assessment_status": status,
+            "recorded_confidence_max": max(recorded_scores) if recorded_scores else None,
+            "telemetry_link_count": len(links),
+            "event_count": len({row["id"] for row in event_rows}),
+            "ioc_count": len({row["id"] for row in ioc_rows}),
+            "events": list({row["id"]: row for row in event_rows}.values())[:30],
+            "iocs": list({row["id"]: row for row in ioc_rows}.values())[:30],
+            "evidence": evidence_rows[:50],
+            "documented_relationships": related[:50],
+            "assessment": (
+                "Stored event/IOC correlations provide telemetry context for analyst review; no actor attribution is asserted."
+                if status == "telemetry_linked" else
+                "Only published ATT&CK framework relationships are available; no campaign-specific telemetry link is currently stored."
+                if status == "framework_context_only" else
+                "No campaign-specific telemetry or framework relationship is currently available in the collected dataset."
+            ),
+            "limitations": [
+                "Campaign-to-actor relationships from ATT&CK describe published framework knowledge, not attribution of observed events.",
+                "Stored correlation confidence is heuristic, not a statistical probability.",
+                "Missing links reflect current data coverage, not proof of no campaign activity.",
+            ],
+        })
+    output.sort(key=lambda item: (
+        item["assessment_status"] == "telemetry_linked",
+        item["telemetry_link_count"],
+        item["recorded_confidence_max"] if item["recorded_confidence_max"] is not None else -1,
+        item["name"].casefold(),
+    ), reverse=True)
+    return {
+        "generated_at": datetime.now(timezone.utc),
+        "total": len(output),
+        "items": output[offset:offset + limit],
+        "method": "MITRE ATT&CK campaign objects enriched only with persisted CyberPulse campaign-to-event/IOC correlations and separately reported framework relationships.",
     }
