@@ -68,11 +68,11 @@ def assess_alert_priority(category, severity, title, message, evidence=None):
 
     reputation = _first_numeric(items, "reputation_score", "reputation")
     if reputation is None:
-        match = re.search(r"reputation(?:_score)?\s*[:=]\s*(\\d+(?:\\.\\d+)?)", blob)
+        match = re.search(r"reputation(?:_score)?\s*[:=]\s*(\d+(?:\.\d+)?)", blob)
         reputation = _number(match.group(1)) if match else None
     confidence = _first_numeric(items, "confidence_score", "confidence")
     if confidence is None:
-        match = re.search(r"confidence(?:_score)?\s*[:=]\s*(\\d+(?:\\.\\d+)?)", blob)
+        match = re.search(r"confidence(?:_score)?\s*[:=]\s*(\d+(?:\.\d+)?)", blob)
         confidence = _number(match.group(1)) if match else None
     if reputation is not None and 0 <= reputation <= 100:
         bonus = min(8.0, reputation * 0.08)
