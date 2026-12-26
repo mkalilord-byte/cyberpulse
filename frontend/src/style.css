@@ -600,3 +600,10 @@ html,body,#root{width:100%;min-height:100%;margin:0}
  .entityWarningMain>div b{font-size:12px}
  .entityWarningMeta{gap:7px 10px}
 }
+
+.entityWarningEvidence{margin:10px 0 4px;padding-top:9px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.entityWarningEvidence>b{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.entityWarningEvidence>div{display:flex;flex-direction:column;gap:3px}
+.entityWarningEvidence span{font-size:10px;color:var(--muted)}
+.entityWarningEvidence a,.entityWarningEvidence strong{font-size:12px;color:var(--text);font-weight:500;overflow-wrap:anywhere}
+.entityWarningEvidence a{text-decoration:underline;text-underline-offset:2px}
