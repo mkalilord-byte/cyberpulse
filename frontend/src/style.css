@@ -517,3 +517,26 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .advancedThreatRelations>b{color:#82c9c4;font:9px 'DM Mono',monospace;text-transform:uppercase}
 .advancedThreatRelations span{color:#a7b8c9;font-size:9px}
 @media(max-width:760px){.advancedThreatIntel{padding:12px}.advancedThreatStats{grid-template-columns:repeat(2,minmax(0,1fr))}.advancedThreatMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.advancedThreatCardHead{flex-direction:column}.threatEvidence{max-width:100%;text-align:left}.advancedThreatSearch{max-width:none}}
+
+/* Phase 7 — unified proactive alert workspace */
+.alertFilters{display:grid;grid-template-columns:minmax(180px,1fr) minmax(130px,190px) minmax(150px,220px) auto;gap:8px;margin:12px 0}
+.alertFilters input,.alertFilters select,.alertFilters button{min-width:0;background:#101f31;color:#d9e7f4;border:1px solid #36516c;border-radius:6px;padding:9px 10px;font-size:11px;font-family:inherit}
+.alertFilters button{cursor:pointer;background:#14263a}
+@media(max-width:760px){.alertFilters{grid-template-columns:1fr 1fr}.alertFilters input{grid-column:1/-1}}
+
+/* Phase 7 — strategic risk delta movement */
+.riskDeltaPanel{margin:14px 0}
+.riskDeltaIntro{font-size:11px;color:#91a5ba;margin:4px 0 12px}
+.riskDeltaList{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px}
+.riskDeltaList article{background:#101f31;border:1px solid #2c435b;border-radius:8px;padding:11px;min-width:0}
+.riskDeltaDirection{font-size:9px;letter-spacing:.08em;font-weight:700}
+.risk-increased{color:#ff9b83}.risk-decreased{color:#81d6a5}.risk-stable{color:#a7bacd}.risk-baseline{color:#8eabc5}
+.riskDeltaList article small{display:block;color:#8da3b8;font-size:10px;margin-top:7px}
+.riskDeltaList details{margin-top:8px;font-size:10px;color:#b9c9d8}
+
+
+/* Phase 7 — evidence-aware alert intelligence */
+.alertPriority{display:inline-flex;align-items:center;border:1px solid #47627e;border-radius:20px;padding:3px 7px;font-size:9px;font-weight:700;letter-spacing:.04em;color:#d4e4f3}
+.priority-critical{border-color:#a94e4e;color:#ffaaa0}.priority-high{border-color:#a66a42;color:#ffc18f}
+.priority-medium{border-color:#557c9c;color:#b8d7f0}.priority-low{border-color:#496657;color:#a8d4b8}
+.alertCorrelationMeta{display:block;color:#8da3b8;font-size:10px;margin:4px 0}
