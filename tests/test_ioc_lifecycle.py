@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta, timezone
 
-from backend.app.ioc_lifecycle import classify_ioc_lifecycle
+from app.ioc_lifecycle import classify_ioc_lifecycle
 
 
 NOW = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
