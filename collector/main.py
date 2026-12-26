@@ -5,6 +5,9 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float
+from alert_rules import assess_vulnerability_alert, format_alert_message
+from risk_delta import risk_entities, assess_risk_delta
+from alert_intelligence import assess_alert_priority, alert_correlation_key
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -118,6 +121,14 @@ class AlertEvent(Base):
     message:Mapped[str]=mapped_column(Text,default="")
     hypothesis_id:Mapped[str|None]=mapped_column(String(160),nullable=True,index=True)
     evidence:Mapped[str]=mapped_column(Text,default="[]")
+    correlation_key:Mapped[str]=mapped_column(String(512),default="",index=True)
+    priority_score:Mapped[float]=mapped_column(Float,default=0)
+    priority_band:Mapped[str]=mapped_column(String(24),default="low",index=True)
+    priority_reasons:Mapped[str]=mapped_column(Text,default="[]")
+    occurrences:Mapped[int]=mapped_column(Integer,default=1)
+    first_seen_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    last_seen_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
 
 class AlertChannelDelivery(Base):
@@ -130,6 +141,22 @@ class AlertChannelDelivery(Base):
     last_attempt_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     delivered_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     last_error:Mapped[str|None]=mapped_column(Text,nullable=True)
+
+class RiskDeltaState(Base):
+    __tablename__="risk_delta_states"
+    entity_key:Mapped[str]=mapped_column(String(180),primary_key=True)
+    entity_type:Mapped[str]=mapped_column(String(32),index=True)
+    entity_name:Mapped[str]=mapped_column(String(500))
+    previous_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    current_score:Mapped[float]=mapped_column(Float)
+    delta:Mapped[float]=mapped_column(Float,default=0)
+    direction:Mapped[str]=mapped_column(String(24),default="baseline",index=True)
+    coverage:Mapped[float]=mapped_column(Float,default=0)
+    last_alerted_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    last_alerted_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    evidence:Mapped[str]=mapped_column(Text,default="{}")
+    history:Mapped[str]=mapped_column(Text,default="[]")
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
 
 class CollectorRun(Base):
     __tablename__="collector_runs"
@@ -171,6 +198,19 @@ def initialize_database():
                 for col,typ in [("cvss_score","DOUBLE PRECISION"),("cvss_severity","VARCHAR(24)"),("epss_score","DOUBLE PRECISION"),("epss_percentile","DOUBLE PRECISION"),("enrichment_checked_at","TIMESTAMP WITH TIME ZONE")]:
                     conn.execute(text(f"ALTER TABLE events ADD COLUMN IF NOT EXISTS {col} {typ}"))
                 conn.execute(text("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'"))
+                for col,typ in [
+                    ("correlation_key","VARCHAR(512) NOT NULL DEFAULT ''"),
+                    ("priority_score","DOUBLE PRECISION NOT NULL DEFAULT 0"),
+                    ("priority_band","VARCHAR(24) NOT NULL DEFAULT 'low'"),
+                    ("priority_reasons","TEXT NOT NULL DEFAULT '[]'"),
+                    ("occurrences","INTEGER NOT NULL DEFAULT 1"),
+                    ("first_seen_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
+                    ("last_seen_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
+                    ("updated_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
+                ]:
+                    conn.execute(text(f"ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS {col} {typ}"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_correlation_key ON alert_events(correlation_key)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_priority_score ON alert_events(priority_score DESC)"))
             logging.info("Collector database initialization completed.")
             return
         except Exception as exc:
@@ -215,66 +255,103 @@ def store(session, **data):
         obj=Event(**data); session.add(obj); session.commit()
         logging.info("New event: %s",obj.title[:100]); notify(obj); return True
     finally: session.close()
-def dispatch_alert(fingerprint, category, title, detail, reference):
-    if os.getenv("ALERTS_ENABLED","false").lower()!="true": return False
-    key=hashlib.sha256((category+":"+fingerprint).encode()).hexdigest()
+def dispatch_alert(fingerprint, category, title, detail, reference, severity="medium"):
+    """Persist every alert in the shared event ledger and use the common channel retry pipeline."""
+    if os.getenv("ALERTS_ENABLED","false").lower()!="true":
+        return False
+    # Preserve successful legacy deliveries during the transition to the shared ledger.
+    legacy_category="priority vulnerability" if category in {
+        "known exploited vulnerability","public exploit reference","priority vulnerability"
+    } else category
+    legacy_key=hashlib.sha256((legacy_category+":"+fingerprint).encode()).hexdigest()
     with Session() as session:
-        if session.query(AlertDelivery).filter_by(fingerprint=key).first(): return False
-    message="CyberPulse | "+category.upper()+"\n"+title+"\n"+detail+"\n"+(reference or "")
-    delivered=[]
-    token=os.getenv("TELEGRAM_BOT_TOKEN"); chat=os.getenv("TELEGRAM_CHAT_ID")
-    if token and chat:
-        try:
-            response=requests.post("https://api.telegram.org/bot"+token+"/sendMessage",json={"chat_id":chat,"text":message},timeout=10)
-            response.raise_for_status(); delivered.append("telegram")
-        except Exception as exc: logging.warning("Telegram alert failed: %s",exc)
-    host=os.getenv("SMTP_HOST"); recipient=os.getenv("ALERT_EMAIL_TO")
-    if host and recipient:
-        try:
-            msg=EmailMessage(); msg["Subject"]="CyberPulse "+category+" alert"; msg["From"]=os.getenv("SMTP_FROM"); msg["To"]=recipient; msg.set_content(message)
-            with smtplib.SMTP(host,int(os.getenv("SMTP_PORT","587")),timeout=15) as smtp:
-                smtp.starttls(); user=os.getenv("SMTP_USER"); password=os.getenv("SMTP_PASSWORD")
-                if user: smtp.login(user,password)
-                smtp.send_message(msg)
-            delivered.append("email")
-        except Exception as exc: logging.warning("Email alert failed: %s",exc)
-    if delivered:
-        with Session() as session:
-            session.add(AlertDelivery(fingerprint=key,category=category,title=title[:500],channels=",".join(delivered))); session.commit()
-        return True
-    return False
+        if session.query(AlertDelivery).filter_by(fingerprint=legacy_key).first():
+            return False
+    evidence=[{
+        "label":category,
+        "detail":detail[:4000],
+        "source":"CyberPulse collector",
+        "url":reference,
+        "identity":fingerprint,
+    }]
+    return _persist_campaign_alert(
+        category,severity,title,detail,None,evidence,fingerprint
+    )
+
 
 def notify(event):
-    if event.category!="vulnerability": return
-    if event.published_at:
-        published=event.published_at if event.published_at.tzinfo else event.published_at.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc)-published).total_seconds()>172800:return
-    is_kev="cisa kev" in (event.source_name or "").lower()
-    min_cvss=float(os.getenv("ALERT_MIN_CVSS","9.0")); min_epss=float(os.getenv("ALERT_MIN_EPSS","0.50"))
-    cvss=event.cvss_score; epss=event.epss_score
-    if not is_kev and not ((cvss is not None and float(cvss)>=min_cvss) or (epss is not None and float(epss)>=min_epss)):return
-    reasons=["CISA KEV"] if is_kev else []
-    if cvss is not None and float(cvss)>=min_cvss:reasons.append("CVSS %.1f" % float(cvss))
-    if epss is not None and float(epss)>=min_epss:reasons.append("EPSS %.1f%%" % (float(epss)*100))
-    dispatch_alert("event:"+str(event.id),"priority vulnerability",event.title,"Triggers: "+", ".join(reasons),event.url)
+    if event.category!="vulnerability":
+        return
+    observed=event.collected_at or event.published_at
+    if observed:
+        observed=observed if observed.tzinfo else observed.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc)-observed).total_seconds()>172800:
+            return
+    assessment=assess_vulnerability_alert(
+        event,
+        min_cvss=float(os.getenv("ALERT_MIN_CVSS","9.0")),
+        min_epss=float(os.getenv("ALERT_MIN_EPSS","0.50")),
+    )
+    if not assessment:
+        return
+    detail="Triggers: "+"; ".join(assessment["reasons"])
+    if assessment.get("cve"):
+        detail+="\nCVE: "+str(assessment["cve"])
+    detail+="\n"+assessment["methodology"]
+    dispatch_alert(
+        "event:"+str(event.id),
+        assessment["category"],
+        event.title,
+        detail,
+        event.url,
+        severity=assessment["severity"],
+    )
+
 
 def evaluate_vulnerability_alerts():
+    # collected_at is used instead of publication time: a newly ingested KEV or
+    # exploit reference can legitimately refer to an older publication date.
     cutoff=datetime.now(timezone.utc)-timedelta(hours=48)
     with Session() as session:
-        rows=session.query(Event).filter(Event.category=="vulnerability",Event.published_at>=cutoff).order_by(Event.published_at.desc()).limit(1000).all()
-        for event in rows: notify(event)
-        logging.info("Priority vulnerability alert evaluation checked %d recent records",len(rows))
+        rows=session.query(Event).filter(
+            Event.category=="vulnerability",
+            Event.collected_at>=cutoff,
+        ).order_by(Event.collected_at.desc()).limit(1000).all()
+        for event in rows:
+            notify(event)
+        logging.info("Priority vulnerability alert evaluation checked %d recently collected records",len(rows))
+
 
 def evaluate_intelligence_alerts():
     now=datetime.now(timezone.utc)
-    reputation_min=float(os.getenv("ALERT_IOC_REPUTATION_MIN","90")); confidence_min=float(os.getenv("ALERT_IOC_CONFIDENCE_MIN","70"))
+    reputation_min=float(os.getenv("ALERT_IOC_REPUTATION_MIN","90"))
+    confidence_min=float(os.getenv("ALERT_IOC_CONFIDENCE_MIN","70"))
     with Session() as session:
-        indicators=session.query(IOC).filter(IOC.updated_at>=now-timedelta(hours=24),IOC.reputation_score>=reputation_min,IOC.confidence_score>=confidence_min).order_by(IOC.reputation_score.desc()).limit(100).all()
-        campaigns=session.query(AttackObject).filter(AttackObject.object_type=="campaign",AttackObject.modified_at>=now-timedelta(hours=24),AttackObject.revoked.is_(False),AttackObject.deprecated.is_(False)).limit(50).all()
+        indicators=session.query(IOC).filter(
+            IOC.updated_at>=now-timedelta(hours=24),
+            IOC.reputation_score>=reputation_min,
+            IOC.confidence_score>=confidence_min,
+        ).order_by(IOC.reputation_score.desc()).limit(100).all()
+        campaigns=session.query(AttackObject).filter(
+            AttackObject.object_type=="campaign",
+            AttackObject.modified_at>=now-timedelta(hours=24),
+            AttackObject.revoked.is_(False),
+            AttackObject.deprecated.is_(False),
+        ).limit(50).all()
         for item in indicators:
-            dispatch_alert("ioc:"+str(item.id),"high-confidence IOC",item.ioc_value,"Type: %s; reputation: %s; confidence: %s; sources: %s" % (item.ioc_type,item.reputation_score,item.confidence_score,item.source_name),item.reference)
+            detail="Type: %s; reputation: %s; confidence: %s; sources: %s" % (
+                item.ioc_type,item.reputation_score,item.confidence_score,item.source_name
+            )
+            dispatch_alert(
+                "ioc:"+str(item.id),"high-confidence IOC",item.ioc_value,
+                detail,item.reference,severity="high"
+            )
         if os.getenv("ALERT_CAMPAIGNS_ENABLED","false").lower()=="true":
-            for item in campaigns: dispatch_alert("campaign:"+item.stix_id,"new campaign intelligence",item.name,(item.description or "")[:1200],item.url)
+            for item in campaigns:
+                dispatch_alert(
+                    "campaign:"+item.stix_id,"new campaign intelligence",item.name,
+                    (item.description or "")[:1200],item.url,severity="medium"
+                )
 
 def _campaign_json(value, fallback):
     try:return json.loads(value or "")
@@ -294,24 +371,77 @@ def _campaign_match(item, records):
     return best
 
 def _persist_campaign_alert(category,severity,title,message,hypothesis_id,evidence,identity):
-    if os.getenv("ALERTS_ENABLED","false").lower()!="true":return
+    """Persist or enrich a correlated alert group; only material escalations re-notify."""
+    if os.getenv("ALERTS_ENABLED","false").lower()!="true":return False
+    evidence=evidence if isinstance(evidence,list) else []
     fingerprint=hashlib.sha256((category+":"+identity).encode()).hexdigest()
+    assessment=assess_alert_priority(category,severity,title,message,evidence)
+    correlation_key=alert_correlation_key(category,title,message,hypothesis_id,evidence,identity)
+    now=datetime.now(timezone.utc)
+    window_hours=max(1,min(168,int(os.getenv("ALERT_CORRELATION_WINDOW_HOURS","24"))))
+    severity_rank={"info":0,"low":1,"medium":2,"high":3,"critical":4}
     with Session() as session:
-        event=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
-        if event:return
-        event=AlertEvent(fingerprint=fingerprint,category=category,severity=severity,title=title[:500],
-            message=message[:12000],hypothesis_id=hypothesis_id,evidence=json.dumps(evidence[:40],ensure_ascii=False))
-        session.add(event);session.flush()
-        channels=[]
-        if os.getenv("ALERT_CHANNEL_DASHBOARD","true").lower()=="true":channels.append("dashboard")
-        if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
-        if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
-        if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
-        for channel in channels:
-            session.add(AlertChannelDelivery(event_id=event.id,channel=channel,status="delivered" if channel=="dashboard" else "pending",
-                attempts=0,delivered_at=datetime.now(timezone.utc) if channel=="dashboard" else None))
-        session.commit()
+        duplicate=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
+        if duplicate:return False
+        cutoff=now-timedelta(hours=window_hours)
+        grouped=session.query(AlertEvent).filter(
+            AlertEvent.correlation_key==correlation_key,
+            AlertEvent.last_seen_at>=cutoff,
+        ).order_by(AlertEvent.last_seen_at.desc()).with_for_update().first()
+        if grouped:
+            previous_severity=grouped.severity or "info"
+            escalated=severity_rank.get(severity,0)>severity_rank.get(previous_severity,0)
+            stored=_campaign_json(grouped.evidence,[])
+            known={json.dumps(item,sort_keys=True,ensure_ascii=False) for item in stored if isinstance(item,dict)}
+            for item in evidence:
+                if isinstance(item,dict):
+                    encoded=json.dumps(item,sort_keys=True,ensure_ascii=False)
+                    if encoded not in known:
+                        stored.append(item);known.add(encoded)
+            grouped.evidence=json.dumps(stored[-40:],ensure_ascii=False)
+            if message and message not in (grouped.message or ""):
+                grouped.message=((grouped.message or "")+"\n\nCorrelated signal: "+message)[:12000]
+            grouped.occurrences=(grouped.occurrences or 1)+1
+            grouped.last_seen_at=now
+            grouped.updated_at=now
+            if assessment["priority_score"]>float(grouped.priority_score or 0):
+                grouped.priority_score=assessment["priority_score"]
+                grouped.priority_band=assessment["priority_band"]
+            reasons=_campaign_json(grouped.priority_reasons,[])
+            grouped.priority_reasons=json.dumps(list(dict.fromkeys(reasons+assessment["priority_reasons"]))[:20])
+            if escalated:grouped.severity=severity
+            if hypothesis_id and not grouped.hypothesis_id:grouped.hypothesis_id=hypothesis_id
+            if escalated:
+                channels=[]
+                if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
+                if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+                if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
+                for channel in channels:
+                    session.add(AlertChannelDelivery(event_id=grouped.id,channel=channel,status="pending"))
+            session.commit()
+        else:
+            event=AlertEvent(
+                fingerprint=fingerprint,category=category,severity=severity,title=title[:500],
+                message=message[:12000],hypothesis_id=hypothesis_id,
+                evidence=json.dumps(evidence[:40],ensure_ascii=False),
+                correlation_key=correlation_key,
+                priority_score=assessment["priority_score"],
+                priority_band=assessment["priority_band"],
+                priority_reasons=json.dumps(assessment["priority_reasons"],ensure_ascii=False),
+                occurrences=1,first_seen_at=now,last_seen_at=now,updated_at=now,
+            )
+            session.add(event);session.flush()
+            channels=[]
+            if os.getenv("ALERT_CHANNEL_DASHBOARD","true").lower()=="true":channels.append("dashboard")
+            if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
+            if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+            if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
+            for channel in channels:
+                session.add(AlertChannelDelivery(event_id=event.id,channel=channel,status="delivered" if channel=="dashboard" else "pending",
+                    attempts=0,delivered_at=now if channel=="dashboard" else None))
+            session.commit()
     retry_pending_alert_deliveries()
+    return True
 
 def retry_pending_alert_deliveries():
     if os.getenv("ALERTS_ENABLED","false").lower()!="true":return
@@ -329,11 +459,12 @@ def retry_pending_alert_deliveries():
         try:
             if channel=="telegram":
                 response=requests.post("https://api.telegram.org/bot"+os.getenv("TELEGRAM_BOT_TOKEN","")+"/sendMessage",
-                    json={"chat_id":os.getenv("TELEGRAM_CHAT_ID"),"text":("CyberPulse | "+severity.upper()+"\n"+title+"\n"+message)[:3900]},timeout=15)
+                    json={"chat_id":os.getenv("TELEGRAM_CHAT_ID"),
+                          "text":format_alert_message(severity,title,message,evidence,3900)},timeout=15)
                 response.raise_for_status();ok=True
             elif channel=="email":
                 msg=EmailMessage();msg["Subject"]="[CyberPulse]["+severity.upper()+"] "+title[:180]
-                msg["From"]=os.getenv("SMTP_FROM");msg["To"]=os.getenv("ALERT_EMAIL_TO");msg.set_content(message)
+                msg["From"]=os.getenv("SMTP_FROM");msg["To"]=os.getenv("ALERT_EMAIL_TO");msg.set_content(format_alert_message(severity,title,message,evidence,12000))
                 host=os.getenv("SMTP_HOST");port=int(os.getenv("SMTP_PORT","587"))
                 if os.getenv("SMTP_USE_SSL","false").lower()=="true":
                     with smtplib.SMTP_SSL(host,port,timeout=20) as smtp:
@@ -957,6 +1088,106 @@ def collect_taxii():
     logging.info("TAXII 2.1 imported %d STIX objects and %d relationships from %d collections",total_objects,total_relationships,len(collections))
     return True
 
+def evaluate_risk_deltas(payload):
+    """Persist score movement against the last successful snapshot and alert material changes."""
+    if os.getenv("RISK_DELTA_ENABLED","true").lower()!="true":
+        return False
+    threshold=max(0.0,float(os.getenv("RISK_DELTA_THRESHOLD","8.0")))
+    min_coverage=max(0.0,min(100.0,float(os.getenv("RISK_DELTA_MIN_COVERAGE","20"))))
+    alert_decreases=os.getenv("RISK_DELTA_ALERT_DECREASES","false").lower()=="true"
+    entities=risk_entities(payload)
+    now=datetime.now(timezone.utc)
+    alerts_created=0
+    with Session() as session:
+        for key,item in entities.items():
+            state=session.get(RiskDeltaState,key)
+            if state is None:
+                state=RiskDeltaState(
+                    entity_key=key,entity_type=item["entity_type"],entity_name=item["entity_name"],
+                    previous_score=None,current_score=item["score"],delta=0,
+                    direction="baseline",coverage=item["coverage"],
+                    last_alerted_score=item["score"],evidence=json.dumps(item,ensure_ascii=False),
+                    history=json.dumps([{"at":now.isoformat(),"score":item["score"],
+                        "delta":None,"direction":"baseline","coverage":item["coverage"]}])
+                )
+                session.add(state)
+                continue
+
+            previous_score=state.current_score
+            previous_coverage=state.coverage
+            assessed=assess_risk_delta(
+                previous_score,item["score"],state.last_alerted_score,
+                previous_coverage,item["coverage"],threshold,min_coverage,alert_decreases
+            )
+            state.previous_score=previous_score
+            state.current_score=item["score"]
+            state.delta=assessed["delta"] or 0
+            state.direction=assessed["direction"]
+            state.coverage=item["coverage"]
+            state.entity_type=item["entity_type"]
+            state.entity_name=item["entity_name"]
+            state.evidence=json.dumps(item,ensure_ascii=False)
+            history=_campaign_json(state.history,[])
+            history.append({"at":now.isoformat(),"score":item["score"],
+                "delta":assessed["delta"],"alert_delta":assessed["alert_delta"],
+                "direction":assessed["direction"],"coverage":item["coverage"]})
+            state.history=json.dumps(history[-20:],ensure_ascii=False)
+            state.updated_at=now
+
+            if not assessed["alert"]:
+                continue
+            alert_delta=assessed["alert_delta"]
+            rising=alert_delta is not None and alert_delta>0
+            if not rising and not alert_decreases:
+                continue
+            sign="+" if alert_delta>=0 else ""
+            direction="increased" if rising else "improved"
+            severity=("critical" if item["score"]>=85 and rising else
+                      "high" if rising and (item["score"]>=70 or alert_delta>=15) else
+                      "medium" if rising else "low")
+            title="Risk "+direction+": "+item["entity_name"]+" ("+sign+str(alert_delta)+" points)"
+            detail=(
+                "Strategic risk index movement: "+str(previous_score)+"/100 → "+
+                str(item["score"])+"/100. Change since last alert: "+sign+
+                str(alert_delta)+" index points; latest cycle movement: "+
+                str(assessed["delta"])+" points. Coverage: "+
+                str(previous_coverage)+"% → "+str(item["coverage"])+"%. "
+                "This is a heuristic public-source index movement, not a probability, "
+                "confirmed compromise or loss forecast."
+            )
+            evidence=[{
+                "label":"Strategic risk delta",
+                "detail":detail,
+                "source":"CyberPulse Strategic Risk Engine",
+                "identity":key,
+                "previous_score":previous_score,
+                "current_score":item["score"],
+                "delta":assessed["delta"],
+                "alert_delta":alert_delta,
+                "coverage":item["coverage"],
+                "risk_signal_events":item["risk_signal_events"],
+                "event_count":item["event_count"],
+            }]
+            identity=key+":"+str(state.last_alerted_score)+":"+str(item["score"])
+            fingerprint=hashlib.sha256(("strategic_risk_delta:"+identity).encode()).hexdigest()
+            existing=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
+            if existing:
+                # Recover safely if a process stopped after alert persistence but before state commit.
+                state.last_alerted_score=item["score"]
+                state.last_alerted_at=existing.created_at
+                continue
+            if _persist_campaign_alert(
+                "strategic_risk_delta",severity,title,detail,None,evidence,identity
+            ):
+                state.last_alerted_score=item["score"]
+                state.last_alerted_at=now
+                alerts_created+=1
+        session.commit()
+    logging.info("Strategic risk delta evaluation: entities=%d alerts=%d threshold=%.1f coverage>=%.1f%%",
+        len(entities),alerts_created,threshold,min_coverage)
+    return True
+
+
 def capture_strategic_risk_snapshot():
     """Persist one executive risk snapshot after the intelligence refresh cycle."""
     base=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
@@ -972,6 +1203,7 @@ def capture_strategic_risk_snapshot():
             (SELECT id FROM strategic_risk_snapshots ORDER BY generated_at DESC LIMIT 1000)"""))
     logging.info("Strategic risk snapshot persisted: global score=%s, organizations=%d, countries=%d",
         payload.get("global",{}).get("score"),len(payload.get("organizations",[])),len(payload.get("countries",[])))
+    evaluate_risk_deltas(payload)
     if os.getenv("STRATEGIC_RISK_REPORTS_ENABLED","true").lower()=="true":
         frequency=os.getenv("STRATEGIC_RISK_REPORT_FREQUENCY","daily").lower()
         now=datetime.now(timezone.utc)
@@ -1019,7 +1251,7 @@ def run_cycle():
         ("MalwareBazaar",collect_malwarebazaar,IOC),
         ("IOC reputation scoring",update_ioc_reputation,IOC),
         ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation),
-        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertDelivery),
+        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertEvent),
         ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent),
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
         ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event),
