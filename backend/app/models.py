@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, DateTime, Integer, Float, Index
+from sqlalchemy import String, Text, DateTime, Integer, Float, Index, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -59,6 +59,22 @@ class IOC(Base):
     scoring_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class IOCSourceObservation(Base):
+    __tablename__ = "ioc_source_observations"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ioc_id: Mapped[int] = mapped_column(Integer, ForeignKey("iocs.id", ondelete="CASCADE"), index=True)
+    source_name: Mapped[str] = mapped_column(String(160), index=True)
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    first_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reference: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+Index("uq_ioc_source_observation", IOCSourceObservation.ioc_id, IOCSourceObservation.source_name, unique=True)
 
 class IntelligenceCorrelation(Base):
     __tablename__ = "intelligence_correlations"

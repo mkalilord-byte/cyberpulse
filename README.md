@@ -402,3 +402,11 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - `GET /api/intelligence/source-reliability?window_days=30` summarizes observed collector success/failure, skipped runs, median duration and collector-reported item counters over a bounded 5,000-run window. This measures execution telemetry only, not source accuracy or completeness.
 - `GET /api/intelligence/iocs/quality-review` provides a read-only, bounded queue of IOC records with weak/missing evidence (low confidence/reputation, single-source observation or old/missing timestamps). It does not declare false positives and never suppresses, deletes or changes indicators.
 - Data-quality reporting distinguishes missing scores, unknown source ratings, malformed scoring evidence and dangling correlation references. Heuristic evidence must be reviewed before operational decisions.
+
+
+## Sprint C — IOC Source Provenance & Corroboration
+- Individual IOC source observations are persisted in `ioc_source_observations`, keyed by IOC and feed. Each record retains per-source confidence, first/last seen, reference, feed metadata and observation time.
+- The migration backfills legacy aggregated source names conservatively; fields unavailable in historical records remain unknown. The collector writes and updates source observations on subsequent feed ingestions.
+- IOC reputation corroboration now counts distinct persisted source observations instead of parsing the width-limited legacy `iocs.source_name` summary. The scoring evidence includes each source observation and explicitly identifies whether the score used persisted provenance or a legacy fallback.
+- `GET /api/iocs/{id}/sources` exposes the evidence trail for an individual indicator. `/api/intelligence/data-quality` reports source-observation coverage.
+- Independent feed names do not necessarily imply independent upstream collection: providers may share upstream datasets. Corroboration is therefore evidence of multiple reporting sources, not proof of independent confirmation or maliciousness.

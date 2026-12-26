@@ -79,6 +79,17 @@ class IOC(Base):
     scoring_updated_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
     updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+class IOCSourceObservation(Base):
+    __tablename__="ioc_source_observations"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    ioc_id:Mapped[int]=mapped_column(Integer,index=True)
+    source_name:Mapped[str]=mapped_column(String(160),index=True)
+    confidence:Mapped[float|None]=mapped_column(Float,nullable=True)
+    first_seen:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    last_seen:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    reference:Mapped[str|None]=mapped_column(String(2048),nullable=True)
+    metadata_json:Mapped[str]=mapped_column(Text,default="{}")
+    observed_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
 class IntelligenceCorrelation(Base):
     __tablename__="intelligence_correlations"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -228,7 +239,7 @@ def initialize_database():
         "collector_runs","collector_runtime_status","campaign_lifecycle_states",
         "alert_deliveries","alert_events","alert_channel_deliveries",
         "strategic_risk_snapshots","risk_delta_states",
-        "early_warning_snapshots","early_warning_entity_states",
+        "early_warning_snapshots","early_warning_entity_states","ioc_source_observations",
     }
     while True:
         attempt+=1
@@ -745,7 +756,9 @@ def upsert_ioc(session, value, source, declared_type=None, threat_type="unknown"
     row=session.query(IOC).filter_by(ioc_value=normalized).first()
     now=datetime.now(timezone.utc)
     if row:
-        sources=set(row.source_name.split(" | "));sources.add(source);row.source_name=" | ".join(sorted(sources))[:80]
+        legacy_sources={x.strip() for x in (row.source_name or "").split(" | ") if x.strip()}
+        legacy_sources.add(source)
+        row.source_name=" | ".join(sorted(legacy_sources))[:80]
         if confidence is not None:row.confidence=max(row.confidence or 0,int(confidence))
         if malware and not row.malware:row.malware=str(malware)[:240]
         if threat_type and row.threat_type=="unknown":row.threat_type=str(threat_type)[:120]
@@ -756,11 +769,44 @@ def upsert_ioc(session, value, source, declared_type=None, threat_type="unknown"
         if reporter and not row.reporter:row.reporter=str(reporter)[:160]
         row.updated_at=now
     else:
-        session.add(IOC(ioc_value=normalized,ioc_type=kind,source_name=source,
+        row=IOC(ioc_value=normalized,ioc_type=kind,source_name=source[:80],
             threat_type=str(threat_type or "unknown")[:120],malware=str(malware)[:240] if malware else None,
             confidence=int(confidence) if confidence is not None else None,first_seen=first_seen,last_seen=last_seen,
             reference=str(reference)[:2048] if reference else None,tags=json.dumps(sorted(set(tags or []))[:100]),
-            reporter=str(reporter)[:160] if reporter else None,updated_at=now))
+            reporter=str(reporter)[:160] if reporter else None,updated_at=now)
+        session.add(row)
+        session.flush()
+    observation=session.query(IOCSourceObservation).filter_by(ioc_id=row.id,source_name=source[:160]).first()
+    observation_metadata={"threat_type":str(threat_type or "unknown")[:120],
+        "malware":str(malware)[:240] if malware else None,
+        "tags":sorted(set(str(x)[:120] for x in (tags or []) if x))[:100],
+        "reporter":str(reporter)[:160] if reporter else None}
+    if observation:
+        if confidence is not None:
+            observation.confidence=max(observation.confidence or 0,float(confidence))
+        if first_seen and (observation.first_seen is None or first_seen<observation.first_seen):
+            observation.first_seen=first_seen
+        if last_seen and (observation.last_seen is None or last_seen>observation.last_seen):
+            observation.last_seen=last_seen
+        if reference:observation.reference=str(reference)[:2048]
+        try:
+            old_meta=json.loads(observation.metadata_json or "{}")
+        except (TypeError,ValueError):
+            old_meta={}
+        old_tags=set(old_meta.get("tags") or [])
+        old_tags.update(observation_metadata["tags"])
+        old_meta.update({k:v for k,v in observation_metadata.items() if v is not None})
+        old_meta["tags"]=sorted(old_tags)[:100]
+        observation.metadata_json=json.dumps(old_meta,ensure_ascii=False)
+        observation.observed_at=now
+    else:
+        session.add(IOCSourceObservation(ioc_id=row.id,source_name=source[:160],
+            confidence=float(confidence) if confidence is not None else None,
+            first_seen=first_seen,last_seen=last_seen,
+            reference=str(reference)[:2048] if reference else None,
+            metadata_json=json.dumps(observation_metadata,ensure_ascii=False),observed_at=now))
+    # Keep the legacy summary field readable, but do not use it as the source
+    # of truth for corroboration: it is intentionally width-limited.
     return True
 
 def collect_threatfox():
@@ -847,14 +893,27 @@ def update_ioc_reputation():
     with Session() as session:
         rows=session.query(IOC).all()
         for row in rows:
-            sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
+            observations=session.query(IOCSourceObservation).filter_by(ioc_id=row.id).order_by(IOCSourceObservation.source_name.asc()).all()
+            sources=[item.source_name for item in observations]
+            if not sources:
+                sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
+            source_confidences=[float(item.confidence) for item in observations if item.confidence is not None]
+            feed_confidence=max(source_confidences) if source_confidences else row.confidence
             observed=row.last_seen or row.first_seen or row.updated_at
-            result=score_ioc_reputation(sources,row.confidence,observed,now=now)
+            result=score_ioc_reputation(sources,feed_confidence,observed,now=now)
             row.reputation_score=result["reputation_score"]
             row.confidence_score=result["confidence_score"]
             row.freshness_score=result["freshness_score"]
-            row.source_count=result["source_count"]
-            row.scoring_evidence=json.dumps(result["evidence"])
+            row.source_count=len({x.casefold() for x in sources})
+            evidence=dict(result["evidence"])
+            evidence["source_observations"]=[{
+                "source":item.source_name,"confidence":item.confidence,
+                "first_seen":item.first_seen.isoformat() if item.first_seen else None,
+                "last_seen":item.last_seen.isoformat() if item.last_seen else None,
+                "reference":item.reference,"observed_at":item.observed_at.isoformat() if item.observed_at else None
+            } for item in observations]
+            evidence["source_count_basis"]="distinct_persisted_source_observations" if observations else "legacy_source_name_fallback"
+            row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
             row.scoring_updated_at=now
         session.commit()
     logging.info("IOC reputation scoring updated for %d indicators",len(rows))

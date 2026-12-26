@@ -7,12 +7,12 @@ from zoneinfo import ZoneInfo
 import re
 import json
 import os
-from fastapi import FastAPI, Depends, Query, Request
+from fastapi import FastAPI, Depends, Query, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import Session
 from .db import SessionLocal
-from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
+from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IOCSourceObservation, IntelligenceCorrelation
 from .ioc_lifecycle import classify_ioc_lifecycle
 from .intelligence import router as intelligence_router
 from .fusion import router as fusion_router
@@ -350,7 +350,13 @@ def ioc_list(q: str | None = Query(None, max_length=300), ioc_type: str | None =
              db: Session = Depends(get_db)):
     stmt = select(IOC)
     if ioc_type and ioc_type != "all": stmt = stmt.where(IOC.ioc_type == ioc_type)
-    if source: stmt = stmt.where(IOC.source_name == source)
+    if source:
+        stmt = stmt.where(or_(
+            IOC.source_name == source,
+            IOC.id.in_(select(IOCSourceObservation.ioc_id).where(
+                IOCSourceObservation.source_name == source
+            ))
+        ))
     if malware: stmt = stmt.where(IOC.malware.ilike(f"%{malware}%"))
     if q:
         pattern = f"%{q.strip()}%"
@@ -665,6 +671,34 @@ def attack_technique_detail(external_id: str, db: Session = Depends(get_db)):
          "target": attack_object_payload(by_id[r.target_ref]) if r.target_ref in by_id else None}
         for r in relations
     ]}
+
+
+@app.get("/api/iocs/{ioc_id}/sources")
+def ioc_source_observations(ioc_id: int, db: Session = Depends(get_db)):
+    """Return individual source evidence for one IOC, preserving source-level provenance."""
+    item = db.get(IOC, ioc_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="IOC not found")
+    rows = db.scalars(select(IOCSourceObservation).where(
+        IOCSourceObservation.ioc_id == ioc_id
+    ).order_by(IOCSourceObservation.source_name.asc())).all()
+    return {
+        "ioc_id": ioc_id,
+        "ioc": item.ioc_value,
+        "source_count": len(rows) if rows else (item.source_count or 1),
+        "sources": [{
+            "source": row.source_name,
+            "confidence": row.confidence,
+            "first_seen": row.first_seen,
+            "last_seen": row.last_seen,
+            "reference": row.reference,
+            "metadata": json.loads(row.metadata_json or "{}"),
+            "observed_at": row.observed_at,
+            "provenance_level": "persisted_source_observation",
+        } for row in rows],
+        "provenance_complete": bool(rows),
+        "note": "A source row records that this feed independently reported the indicator; it is not proof of independent underlying collection if feeds share upstream data."
+    }
 
 
 @app.get("/api/iocs/lifecycle/summary")
