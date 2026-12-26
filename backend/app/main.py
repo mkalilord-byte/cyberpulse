@@ -350,7 +350,13 @@ def ioc_list(q: str | None = Query(None, max_length=300), ioc_type: str | None =
              db: Session = Depends(get_db)):
     stmt = select(IOC)
     if ioc_type and ioc_type != "all": stmt = stmt.where(IOC.ioc_type == ioc_type)
-    if source: stmt = stmt.where(IOC.source_name == source)
+    if source:
+        stmt = stmt.where(or_(
+            IOC.source_name == source,
+            IOC.id.in_(select(IOCSourceObservation.ioc_id).where(
+                IOCSourceObservation.source_name == source
+            ))
+        ))
     if malware: stmt = stmt.where(IOC.malware.ilike(f"%{malware}%"))
     if q:
         pattern = f"%{q.strip()}%"
