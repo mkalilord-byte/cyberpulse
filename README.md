@@ -13,6 +13,9 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - API responses expose component scores, age, source count and scoring evidence; `/api/iocs/reputation/summary` provides aggregate metrics.
 - Scores are heuristic prioritization aids, not probabilities, verdicts or proof that an indicator is active. Missing feed confidence is treated as neutral (50), not zero.
 
+- IOC reputation scoring is implemented as a pure, unit-tested helper. Known feed reliability values are explicit and case-insensitive; unknown feeds use a provisional neutral 60/100 and are listed in scoring evidence rather than presented as assessed.
+- Scoring evidence includes assessed/unknown source counts, source-reliability coverage, freshness basis and component values. Missing observation timestamps use a disclosed neutral freshness value; non-finite feed confidence is normalized to neutral.
+
 ## Organization & Country Intelligence
 - A dedicated workspace builds organization and country profiles from the public event corpus.
 - Organization matching uses a curated, explicit company/brand alias catalogue plus vendor names supplied by CISA KEV records. Profiles now show field-level evidence excerpts and offsets, heuristic roles (structured CISA vendor, vendor/product context, potentially affected entity, publisher/researcher or contextual mention), confidence labels, CVE references, and stored IOC / ATT&CK correlations across the full matched event set. Ambiguous short aliases are gated on cybersecurity context to reduce false positives.
@@ -56,7 +59,7 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 
 ### IOC lifecycle and freshness
 - `GET /api/iocs/lifecycle/summary` reports aggregate IOC freshness states: fresh (0–7 days), aging (8–30), stale (31–90), expired (over 90) and unknown (no usable observation timestamp).
-- `GET /api/iocs/lifecycle?status=stale&limit=100` returns bounded IOC records with the selected timestamp, age in days and the timestamp basis used. Optional filters: `status`, `ioc_type` and `q`.
+- `GET /api/iocs/lifecycle?status=stale&limit=100` returns bounded IOC records with the selected timestamp, age in days and the timestamp basis used. Optional filters: `status`, `ioc_type` and `q`. The response reports scanned rows and whether its 2,000-record scan cap was reached.
 - Timestamp precedence is `last_seen`, then `first_seen`, then `updated_at`. Future timestamps are clamped to age zero; missing timestamps remain unknown.
 - The list endpoint scans at most 2,000 matching records per request and reports when that scan cap is reached.
 - Freshness is an observation-age classification only. An expired or stale IOC is not necessarily benign, and a fresh IOC is not proof of current malicious activity. Validate indicators before operational blocking.
