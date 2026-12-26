@@ -60,6 +60,13 @@ with TestClient(app) as client:
     quality_report = client.get("/api/intelligence/data-quality")
     assert quality_report.status_code == 200, quality_report.text
     assert quality_report.json()["ioc_scoring"]["scored"] >= 0
+    source_reliability = client.get("/api/intelligence/source-reliability?window_days=30")
+    assert source_reliability.status_code == 200, source_reliability.text
+    assert source_reliability.json()["window_days"] == 30
+    assert isinstance(source_reliability.json()["sources"], list)
+    review = client.get("/api/intelligence/iocs/quality-review")
+    assert review.status_code == 200, review.text
+    assert review.json()["warning"].startswith("No IOC is suppressed")
 
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
