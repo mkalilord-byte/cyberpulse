@@ -97,3 +97,29 @@ def compare_risk_snapshots(previous, current, threshold=8.0, min_coverage=20.0,
     return sorted(changes, key=lambda x: (
         x["alert"], abs(x["delta"] or 0), x["score"]
     ), reverse=True)
+
+
+def assess_risk_delta(previous_score, current_score, last_alerted_score,
+                      previous_coverage=100, current_coverage=100,
+                      threshold=8.0, min_coverage=20.0,
+                      alert_decreases=False):
+    """Assess one persisted entity state; alert movement accumulates since last alert."""
+    previous = _number(previous_score)
+    current = _number(current_score)
+    baseline = _number(last_alerted_score)
+    if previous is None or current is None or baseline is None:
+        return {"delta": None, "alert_delta": None, "direction": "baseline",
+                "coverage_eligible": False, "alert": False}
+    delta = round(current - previous, 1)
+    alert_delta = round(current - baseline, 1)
+    eligible = min(_coverage(previous_coverage), _coverage(current_coverage)) >= float(min_coverage)
+    threshold = max(0.0, float(threshold))
+    return {
+        "delta": delta,
+        "alert_delta": alert_delta,
+        "direction": "increased" if delta > 0 else "decreased" if delta < 0 else "stable",
+        "coverage_eligible": eligible,
+        "alert": bool(eligible and (
+            alert_delta >= threshold or (alert_decreases and alert_delta <= -threshold)
+        )),
+    }
