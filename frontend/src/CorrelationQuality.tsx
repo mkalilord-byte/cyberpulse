@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 
 type QualityItem={
- id:string;family:string;type:string;source:string;target:string;confidence:number|null;
+ id:string;family:string;type:string;source:string;target:string;confidence:number|null;observation_ids:string[];
  evidence:string;provenance:string;recorded_at:string|null;observation_count:number;
  source_entity:{id:string;kind:string;name:string};target_entity:{id:string;kind:string;name:string};
  quality:{score:number|null;band:string;assessed:boolean;components?:Record<string,number>;reasons:string[];interpretation?:string};
