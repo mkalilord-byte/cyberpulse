@@ -37,12 +37,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt -r collector/requirements.txt pytest
       - name: Compile all Python modules
-        run: python -m compileall -q backend/app collector
+        run: python -m compileall -q backend/app backend/migrations collector
       - name: Run strategic risk unit tests
         run: pytest -q
 
   postgres-integration:
-    name: PostgreSQL startup and API smoke test
+    name: PostgreSQL migration and collector integration
     runs-on: ubuntu-latest
     services:
       postgres:
