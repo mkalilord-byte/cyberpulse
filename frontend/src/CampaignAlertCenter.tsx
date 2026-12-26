@@ -3,15 +3,17 @@ import {useEffect,useState} from 'react';
 type Delivery={channel:string;status:string;attempts:number;delivered_at:string|null;last_error:string|null};
 type AlertItem={id:number;category:string;severity:string;title:string;message:string;hypothesis_id:string|null;evidence:any[];created_at:string;deliveries:Delivery[]};
 type Lifecycle={hypothesis_id:string;label:string;status:string;confidence_score:number;risk_score:number|null;signal_count:number;first_seen_at:string;last_seen_at:string;missed_checks:number;history:any[]};
+type RiskDelta={entity_key:string;entity_type:string;entity_name:string;previous_score:number|null;current_score:number;delta:number;direction:string;coverage:number;last_alerted_score:number|null;last_alerted_at:string|null;history:any[]};
 export default function CampaignAlertCenter(){
  const [alerts,setAlerts]=useState<AlertItem[]>([]),[lifecycle,setLifecycle]=useState<Lifecycle[]>([]);
+ const [riskDeltas,setRiskDeltas]=useState<RiskDelta[]>([]),[riskSummary,setRiskSummary]=useState<any>(null);
  const [summary,setSummary]=useState<any>(null),[error,setError]=useState('');
  const [query,setQuery]=useState(''),[severityFilter,setSeverityFilter]=useState('all'),[categoryFilter,setCategoryFilter]=useState('all');
  const load=async()=>{try{
-  const responses=await Promise.all([fetch('/api/fusion/alert-events?limit=100'),fetch('/api/fusion/alert-summary'),fetch('/api/fusion/campaign-lifecycle?limit=100')]);
+  const responses=await Promise.all([fetch('/api/fusion/alert-events?limit=100'),fetch('/api/fusion/alert-summary'),fetch('/api/fusion/campaign-lifecycle?limit=100'),fetch('/api/fusion/risk-deltas?limit=100')]);
   if(responses.some(x=>!x.ok))throw new Error('alert api');
-  const [a,s,l]=await Promise.all(responses.map(x=>x.json()));
-  setAlerts(a.items||[]);setSummary(s);setLifecycle(l.items||[]);setError('');
+  const [a,s,l,r]=await Promise.all(responses.map(x=>x.json()));
+  setAlerts(a.items||[]);setSummary(s);setLifecycle(l.items||[]);setRiskDeltas(r.items||[]);setRiskSummary(r);setError('');
  }catch{setError('Alert Center API non disponibile. Lo storico sarà visibile quando il collector avrà creato le tabelle e completato un ciclo.')}};
  useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[]);
  const pending=alerts.reduce((n,a)=>n+(a.deliveries||[]).filter(d=>d.status==='pending'||d.status==='failed').length,0);
@@ -35,6 +37,16 @@ export default function CampaignAlertCenter(){
   </div>
   <div className="alertChannelLegend"><span>Dashboard · persistent</span><span>Telegram · immediate</span><span>Email · detailed</span><span>Webhook · integrations</span></div>
   {summary?.deliveries?.length>0&&<div className="alertDeliveryList">{summary.deliveries.map((d:any,i:number)=><span key={d.channel+i}>{d.channel}: {d.status} · {d.count}</span>)}</div>}
+  <div className="intelBlock riskDeltaPanel">
+   <div className="intelHeading"><h4>Strategic Risk Movement</h4><span>{riskSummary?.increased??0} rising · {riskSummary?.decreased??0} improving</span></div>
+   <p className="riskDeltaIntro">Movement in the evidence-weighted index between successful collection snapshots. Alerts accumulate material changes since the last emitted notification.</p>
+   {riskDeltas.length===0?<p className="intelEmpty">Risk movement baselines will appear after the first successful strategic snapshot.</p>:<div className="riskDeltaList">{riskDeltas.slice(0,40).map(x=><article key={x.entity_key}>
+    <div className="intelItemHead"><b>{x.entity_name}</b><span className={'riskDeltaDirection risk-'+x.direction}>{x.direction==='increased'?'RISING':x.direction==='decreased'?'IMPROVING':x.direction.toUpperCase()}</span></div>
+    <div className="intelPills"><span>{x.entity_type.replaceAll('_',' ')}</span><span>{x.current_score.toFixed(1)}/100</span><span>{x.delta>0?'+':''}{x.delta.toFixed(1)} points latest cycle</span><span>Coverage {x.coverage.toFixed(0)}%</span></div>
+    <small>{x.previous_score===null?'Baseline established':'Previous '+x.previous_score.toFixed(1)+' · last alert baseline '+(x.last_alerted_score===null?'—':x.last_alerted_score.toFixed(1))}{x.last_alerted_at?' · alerted '+new Date(x.last_alerted_at).toLocaleString():''}</small>
+    {x.history?.length>1&&<details><summary>Movement history ({x.history.length})</summary>{x.history.slice(-6).reverse().map((h:any,i:number)=><p key={i}>{h.direction} · {h.score}/100 · {h.delta===null?'baseline':(h.delta>0?'+':'')+h.delta+' points'} · {new Date(h.at).toLocaleString()}</p>)}</details>}
+   </article>)}</div>}
+  </div>
   <div className="alertCenterGrid">
    <div className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{visibleAlerts.length} shown · {alerts.length} total</span></div>
     {visibleAlerts.length===0?<p className="intelEmpty">No alerts match the current filters. Monitoring runs in the collector, independently of this page.</p>:<div className="alertEventList">{visibleAlerts.map(a=><article key={a.id}>
