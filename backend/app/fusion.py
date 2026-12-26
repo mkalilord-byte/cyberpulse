@@ -526,7 +526,8 @@ def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
     where = "WHERE (CAST(:severity AS VARCHAR(24)) IS NULL OR e.severity = CAST(:severity AS VARCHAR(24)))"
     rows = db.execute(text("""
         SELECT e.id,e.fingerprint,e.category,e.severity,e.title,e.message,e.hypothesis_id,
-               e.evidence,e.created_at,
+               e.evidence,e.correlation_key,e.priority_score,e.priority_band,e.priority_reasons,
+               e.occurrences,e.first_seen_at,e.last_seen_at,e.updated_at,e.created_at,
                COALESCE(json_agg(json_build_object(
                    'channel',d.channel,'status',d.status,'attempts',d.attempts,
                    'last_attempt_at',d.last_attempt_at,'delivered_at',d.delivered_at,
@@ -535,12 +536,12 @@ def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
         FROM alert_events e
         LEFT JOIN alert_channel_deliveries d ON d.event_id=e.id
         """ + where + """
-        GROUP BY e.id ORDER BY e.created_at DESC LIMIT :limit
+        GROUP BY e.id ORDER BY e.priority_score DESC,e.last_seen_at DESC LIMIT :limit
     """), {"severity": severity, "limit": limit}).mappings().all()
     items=[]
     for row in rows:
         item=dict(row)
-        for key in ("evidence","deliveries"):
+        for key in ("evidence","deliveries","priority_reasons"):
             value=item.get(key)
             if isinstance(value,str):
                 try:item[key]=json.loads(value)
