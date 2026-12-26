@@ -13,6 +13,7 @@ from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import Session
 from .db import SessionLocal
 from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
+from .ioc_lifecycle import classify_ioc_lifecycle
 from .intelligence import router as intelligence_router
 from .fusion import router as fusion_router
 from .org_intel import router as org_intel_router
@@ -664,3 +665,73 @@ def attack_technique_detail(external_id: str, db: Session = Depends(get_db)):
          "target": attack_object_payload(by_id[r.target_ref]) if r.target_ref in by_id else None}
         for r in relations
     ]}
+
+
+@app.get("/api/iocs/lifecycle/summary")
+def ioc_lifecycle_summary(db: Session = Depends(get_db)):
+    """Aggregate IOC freshness states; these labels describe observation age only."""
+    now = datetime.now(timezone.utc)
+    fresh_cutoff = now - timedelta(days=7)
+    aging_cutoff = now - timedelta(days=30)
+    stale_cutoff = now - timedelta(days=90)
+    observed = func.coalesce(IOC.last_seen, IOC.first_seen, IOC.updated_at)
+    counts = {
+        "fresh": db.scalar(select(func.count(IOC.id)).where(observed >= fresh_cutoff)) or 0,
+        "aging": db.scalar(select(func.count(IOC.id)).where(observed < fresh_cutoff, observed >= aging_cutoff)) or 0,
+        "stale": db.scalar(select(func.count(IOC.id)).where(observed < aging_cutoff, observed >= stale_cutoff)) or 0,
+        "expired": db.scalar(select(func.count(IOC.id)).where(observed < stale_cutoff)) or 0,
+        "unknown": db.scalar(select(func.count(IOC.id)).where(observed.is_(None))) or 0,
+    }
+    return {
+        "generated_at": now,
+        "total": sum(counts.values()),
+        "states": counts,
+        "threshold_days": {"fresh": 7, "aging": 30, "stale": 90},
+        "method": "last_seen, then first_seen, then updated_at; age-based observation freshness only",
+        "warning": "Lifecycle is not a verdict that an IOC is benign, malicious, or currently active.",
+    }
+
+
+@app.get("/api/iocs/lifecycle")
+def ioc_lifecycle_list(
+    status: str | None = Query(None, pattern="^(fresh|aging|stale|expired|unknown)$"),
+    ioc_type: str | None = None,
+    q: str | None = Query(None, max_length=300),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Return bounded IOC records with their deterministic freshness assessment."""
+    stmt = select(IOC)
+    if ioc_type and ioc_type != "all":
+        stmt = stmt.where(IOC.ioc_type == ioc_type)
+    if q:
+        pattern = "%" + q.strip() + "%"
+        stmt = stmt.where(or_(IOC.ioc_value.ilike(pattern), IOC.malware.ilike(pattern),
+                              IOC.threat_type.ilike(pattern), IOC.tags.ilike(pattern)))
+    rows = db.scalars(stmt.order_by(
+        func.coalesce(IOC.last_seen, IOC.first_seen, IOC.updated_at).desc().nullslast(),
+        IOC.id.desc()).limit(2000).all()
+    results = []
+    now = datetime.now(timezone.utc)
+    for item in rows:
+        lifecycle = classify_ioc_lifecycle(item.first_seen, item.last_seen, item.updated_at, now)
+        if status and lifecycle["status"] != status:
+            continue
+        results.append({
+            "id": item.id,
+            "ioc": item.ioc_value,
+            "type": item.ioc_type,
+            "source": item.source_name,
+            "threat_type": item.threat_type,
+            "malware": item.malware,
+            "confidence": item.confidence,
+            "reputation_score": item.reputation_score,
+            "source_count": item.source_count or 1,
+            "lifecycle": lifecycle,
+            "reference": item.reference,
+        })
+    total = len(results)
+    return {"items": results[offset:offset + limit], "total": total,
+            "limit": limit, "offset": offset,
+            "note": "The endpoint assesses observation freshness, not current maliciousness."}
