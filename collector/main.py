@@ -1324,7 +1324,8 @@ def evaluate_early_warning():
         previous=session.query(EarlyWarningSnapshot).order_by(EarlyWarningSnapshot.created_at.desc()).first()
         previous_score=float(previous.score) if previous else 0.0
         band_rank={"watch":0,"elevated":1,"high":2,"critical":3}
-        crossed=assessment["score"]>=alert_threshold and (previous is None or previous_score<alert_threshold)
+        crossed=assessment["score"]>=alert_threshold and (
+            previous is None or previous_score<alert_threshold or not previous.alert_triggered)
         escalated=assessment["score"]>=alert_threshold and previous is not None and (
             assessment["score"]>=previous_score+10 or
             band_rank.get(assessment["band"],0)>band_rank.get(previous.band,0))
