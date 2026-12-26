@@ -275,6 +275,13 @@ docker-compose.yml
 - Unassessed scores, entities missing from a bounded snapshot and low-coverage comparisons are never converted into zero or treated as proof of risk reduction. Only entities with a current measurable score are updated; absent entities retain their last assessed state and timestamp.
 - The delta is measured in heuristic index points, not percent change, probability, confirmed compromise or loss forecast. Organization and country matching retain the Strategic Risk Engine's public-source and text-mention limitations.
 
+
+### Alert Intelligence & Prioritization
+- Each alert receives a transparent 0–100 triage priority score and a priority band, derived from severity plus available evidence such as CISA KEV, public exploit references, CVSS, EPSS, IOC reputation/confidence, source corroboration and strategic risk movement. Missing metrics add no bonus and are never treated as negative evidence.
+- Stable correlation keys group repeated observations for the same CVE, IOC, campaign hypothesis or strategic-risk entity within `ALERT_CORRELATION_WINDOW_HOURS` (default 24; bounded to 1–168 hours). New evidence enriches the existing alert, increments its observation count and refreshes its last-seen timestamp instead of creating another alert row.
+- A correlated observation that raises severity can enqueue a fresh notification to configured external channels; ordinary evidence enrichment updates the persistent dashboard record without sending repetitive messages.
+- The Proactive Alert Center sorts by priority, displays the priority rationale, correlated observation count and first/last-seen times. The priority index is an analyst triage aid, not a probability, incident confirmation or automatic response instruction.
+
 ## Collector Runtime & Data Quality
 - The collector now initializes PostgreSQL with automatic retries and exponential backoff (the delay grows to a 60-second cap and retries continue until the database is reachable). A database outage during startup is logged explicitly; the collector does not silently exit before the first source run.
 - A persistent singleton row in `collector_runtime_status` records process start, heartbeat, current/last cycle timestamps, next scheduled cycle, cycle duration, consecutive unexpected failures and per-cycle success/failure/skip counts.
