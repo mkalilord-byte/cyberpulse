@@ -180,11 +180,20 @@ docker-compose.yml
 
 ## Alerting Engine
 - All notifications remain disabled unless `ALERTS_ENABLED=true` and at least one delivery channel is configured.
-- Vulnerability alerts: CISA KEV override, or CVSS >= `ALERT_MIN_CVSS` (9.0 default), or EPSS >= `ALERT_MIN_EPSS` (0.50 default).
+- Vulnerability alerts: CISA KEV is critical known-exploitation evidence; a public Exploit-DB reference triggers a high-priority alert but is explicitly not treated as proof of in-the-wild exploitation; CVSS >= `ALERT_MIN_CVSS` (9.0 default) or EPSS >= `ALERT_MIN_EPSS` (0.50 default) also trigger prioritization.
 - IOC alerts: `ALERT_IOC_REPUTATION_MIN` (90 default) and `ALERT_IOC_CONFIDENCE_MIN` (70 default); evaluated after IOC reputation scoring.
 - Campaign alerts are opt-in separately with `ALERT_CAMPAIGNS_ENABLED=true`; newly modified campaign objects are considered in a rolling 24-hour window.
-- A persistent unique fingerprint in the `alert_deliveries` table prevents duplicate successful deliveries across collector restarts. A fingerprint is recorded only when at least one configured channel succeeds. Failed deliveries can be retried on later cycles.
+- Vulnerability, IOC and campaign notifications are persisted in the shared `alert_events` ledger and delivered through `alert_channel_deliveries`. A stable category/identity fingerprint prevents duplicate alert creation across collector restarts.
+- Each channel has independent delivery status and bounded exponential retry. Successful dashboard persistence does not hide a failed Telegram, email or webhook delivery. The legacy `alert_deliveries` table is retained for compatibility with earlier collector deployments.
 - Alerting is prioritization support, not incident detection or attribution. Thresholds should be tuned to source coverage and notification volume.
+
+## Phase 7 — Unified Proactive Alert Engine
+- The collector routes priority vulnerabilities, public exploit references, high-confidence IOCs, opt-in ATT&CK campaign updates and detected campaign hypotheses into the same persistent alert event ledger.
+- Alert severity is evidence-aware: CISA KEV is critical known-exploitation evidence; a public Exploit-DB reference is high priority but does not prove exploitation in the wild; CVSS and EPSS remain distinct signals.
+- Alert evaluation uses collector observation time for the 48-hour vulnerability review window, so a newly ingested record with an older source publication date is not silently missed.
+- All alert categories use the existing dashboard, Telegram, email and webhook delivery pipeline, with per-channel delivery telemetry and bounded retries.
+- The Proactive Alert Center provides searchable alert history and severity/category filters. Advanced Threat Intelligence and Alert Center are reachable from the main workspace navigation.
+- Alerting remains opt-in: `ALERTS_ENABLED=false` by default. Thresholds are transparent prioritization rules, not incident confirmation, probability or attribution.
 
 ## AI Analyst
 - `GET /api/intelligence/analyst?query=...` assembles relevant events, IOCs, ATT&CK objects and recorded correlations into an evidence bundle.
@@ -252,10 +261,26 @@ docker-compose.yml
 - Channel switches: ALERT_CHANNEL_DASHBOARD, ALERT_CHANNEL_TELEGRAM, ALERT_CHANNEL_EMAIL and ALERT_CHANNEL_WEBHOOK (all default true when the master switch is enabled). Telegram requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. Email requires SMTP_HOST, SMTP_PORT, SMTP_FROM, ALERT_EMAIL_TO and optional SMTP credentials. STARTTLS is the default; SMTP_USE_SSL=true enables implicit TLS.
 - Webhooks: ALERT_WEBHOOK_URLS is a comma-separated list of HTTPS endpoints. Optional ALERT_WEBHOOK_SECRET is sent as a Bearer token. HTTP is rejected unless ALERT_WEBHOOK_ALLOW_HTTP=true, intended only for isolated trusted testing. Configure only endpoints you control or trust; the collector makes outbound POST requests to these destinations.
 - Campaign thresholds: CAMPAIGN_ALERTING_ENABLED=true, CAMPAIGN_DETECTION_WINDOW_DAYS=30, CAMPAIGN_ALERT_MIN_CONFIDENCE=50, CAMPAIGN_ALERT_CONFIDENCE_DELTA=10, CAMPAIGN_ALERT_MIN_RISK=90, CAMPAIGN_ALERT_MIN_IOC_REPUTATION=90.
+- Risk delta thresholds: RISK_DELTA_ENABLED=true, RISK_DELTA_THRESHOLD=8, RISK_DELTA_MIN_COVERAGE=20, RISK_DELTA_ALERT_DECREASES=false. Risk movement notifications also require ALERTS_ENABLED=true.
 - CYBERPULSE_API_URL defaults to the internal Compose service http://api:8000. The collector waits for API service startup and retries failed evaluations in the next collection cycle. API endpoints remain read-only; state changes are written only by the collector.
 - The browser-local Campaign Lifecycle view remains an analyst-local convenience. The server-side lifecycle and alert history are authoritative for autonomous early warning; they are not synchronized into the local casebook.
 - The collector records dashboard alert history only when ALERTS_ENABLED=true. No notification is sent by default. Keep tokens, SMTP credentials, webhook URLs and secrets in the untracked .env; never commit them.
 
+
+### Strategic Risk Delta Engine
+- The collector compares the global, curated organization, country-mention and sector indices after each successful strategic snapshot. It stores a stable per-entity baseline and the latest movement in `risk_delta_states`; the read-only dashboard endpoint is `GET /api/fusion/risk-deltas`.
+- First observation establishes a baseline and never generates a risk-increase alert. Subsequent snapshots record the latest cycle delta; alert thresholds accumulate from the last successfully emitted risk-delta alert so several smaller movements can still produce one material notification.
+- Default trigger: `RISK_DELTA_THRESHOLD=8` index points and `RISK_DELTA_MIN_COVERAGE=20` percent coverage on both compared snapshots. `RISK_DELTA_ENABLED=true` enables state tracking. Decrease/improvement notifications are opt-in with `RISK_DELTA_ALERT_DECREASES=true`; by default the engine records improvements without notifying.
+- Risk delta alerts use the shared persistent alert ledger and per-channel delivery/retry pipeline. `ALERTS_ENABLED=true` is still required for notifications; risk movement state and dashboard history are tracked independently.
+- Unassessed scores, entities missing from a bounded snapshot and low-coverage comparisons are never converted into zero or treated as proof of risk reduction. Only entities with a current measurable score are updated; absent entities retain their last assessed state and timestamp.
+- The delta is measured in heuristic index points, not percent change, probability, confirmed compromise or loss forecast. Organization and country matching retain the Strategic Risk Engine's public-source and text-mention limitations.
+
+
+### Alert Intelligence & Prioritization
+- Each alert receives a transparent 0–100 triage priority score and a priority band, derived from severity plus available evidence such as CISA KEV, public exploit references, CVSS, EPSS, IOC reputation/confidence, source corroboration and strategic risk movement. Missing metrics add no bonus and are never treated as negative evidence.
+- Stable correlation keys group repeated observations for the same CVE, IOC, campaign hypothesis or strategic-risk entity within `ALERT_CORRELATION_WINDOW_HOURS` (default 24; bounded to 1–168 hours). New evidence enriches the existing alert, increments its observation count and refreshes its last-seen timestamp instead of creating another alert row.
+- A correlated observation that raises severity can enqueue a fresh notification to configured external channels; ordinary evidence enrichment updates the persistent dashboard record without sending repetitive messages.
+- The Proactive Alert Center sorts by priority, displays the priority rationale, correlated observation count and first/last-seen times. The priority index is an analyst triage aid, not a probability, incident confirmation or automatic response instruction.
 
 ## Collector Runtime & Data Quality
 - The collector now initializes PostgreSQL with automatic retries and exponential backoff (the delay grows to a 60-second cap and retries continue until the database is reachable). A database outage during startup is logged explicitly; the collector does not silently exit before the first source run.
