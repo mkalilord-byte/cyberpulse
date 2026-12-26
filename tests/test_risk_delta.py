@@ -1,4 +1,4 @@
-from risk_delta import compare_risk_snapshots, risk_entities
+from risk_delta import assess_risk_delta, compare_risk_snapshots, risk_entities
 
 
 def snapshot(global_score=50, global_coverage=80, organizations=None, countries=None, sectors=None):
@@ -74,3 +74,19 @@ def test_new_entities_are_baselines_not_risk_increases():
 def test_invalid_scores_are_ignored():
     assert risk_entities(snapshot(global_score=float("nan"))) == {}
     assert risk_entities(snapshot(global_score=101)) == {}
+
+
+def test_subthreshold_changes_accumulate_from_last_alert_baseline():
+    first = assess_risk_delta(50, 54, 50, threshold=8)
+    second = assess_risk_delta(54, 59, 50, threshold=8)
+    assert first["alert"] is False
+    assert second["delta"] == 5
+    assert second["alert_delta"] == 9
+    assert second["alert"] is True
+
+
+def test_cumulative_decrease_alert_is_opt_in():
+    disabled = assess_risk_delta(60, 49, 60, threshold=8)
+    enabled = assess_risk_delta(60, 49, 60, threshold=8, alert_decreases=True)
+    assert disabled["alert"] is False
+    assert enabled["alert"] is True
