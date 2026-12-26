@@ -47,6 +47,12 @@ with TestClient(app) as client:
                        first_seen=now - timedelta(days=40), last_seen=now - timedelta(days=2)),
             models.IOC(ioc_value="ci-stale.example", ioc_type="domain", source_name="URLhaus",
                        first_seen=now - timedelta(days=120), last_seen=now - timedelta(days=45)),
+            models.CollectorRun(source_name="CI feed", status="success",
+                started_at=now - timedelta(minutes=3), finished_at=now - timedelta(minutes=2),
+                items_before=10, items_after=12),
+            models.CollectorRun(source_name="CI feed", status="failed",
+                started_at=now - timedelta(minutes=1), finished_at=now,
+                items_before=12, items_after=12, error="synthetic test failure"),
         ])
         db.commit()
     lifecycle_summary = client.get("/api/iocs/lifecycle/summary")
@@ -64,9 +70,14 @@ with TestClient(app) as client:
     assert source_reliability.status_code == 200, source_reliability.text
     assert source_reliability.json()["window_days"] == 30
     assert isinstance(source_reliability.json()["sources"], list)
+    ci_source = next(item for item in source_reliability.json()["sources"] if item["source"] == "CI feed")
+    assert ci_source["runs"] == 2, ci_source
+    assert ci_source["success_rate_percent"] == 50.0, ci_source
     review = client.get("/api/intelligence/iocs/quality-review")
     assert review.status_code == 200, review.text
+    assert review.json()["returned"] >= 2, review.json()
     assert review.json()["warning"].startswith("No IOC is suppressed")
+    assert all(item["disposition"] == "human_review_required" for item in review.json()["items"])
 
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
