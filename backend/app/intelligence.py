@@ -13,7 +13,7 @@ from sqlalchemy import select, func, or_
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation, CollectorRun
+from .models import Event, IOC, IOCSourceObservation, AttackObject, AttackRelationship, IntelligenceCorrelation, CollectorRun
 
 router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -127,6 +127,10 @@ def intelligence_data_quality(db: Session = Depends(get_db)):
         "iocs_out_of_range_reputation_score": db.scalar(select(func.count(IOC.id)).where(
             or_(IOC.reputation_score < 0, IOC.reputation_score > 100))) or 0,
     }
+    observation_count = db.scalar(select(func.count(IOCSourceObservation.id))) or 0
+    observed_ioc_ids = set(db.scalars(select(IOCSourceObservation.ioc_id).distinct()).all())
+    checks["ioc_source_observations"] = observation_count
+    checks["iocs_without_source_observation"] = max(0, ioc_count - len(observed_ioc_ids))
     ioc_rows = db.scalars(select(IOC)).all()
     unassessed_sources = 0
     malformed_scoring_evidence = 0
