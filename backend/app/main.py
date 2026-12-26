@@ -1,4 +1,7 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
+from alembic import command
+from alembic.config import Config
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 import re
@@ -8,7 +11,7 @@ from fastapi import FastAPI, Depends, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import Session
-from .db import Base, engine, SessionLocal
+from .db import SessionLocal
 from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IntelligenceCorrelation
 from .intelligence import router as intelligence_router
 from .fusion import router as fusion_router
@@ -23,72 +26,13 @@ CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    with engine.begin() as conn:
-        conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS cvss_score DOUBLE PRECISION")
-        conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS cvss_severity VARCHAR(24)")
-        conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS epss_score DOUBLE PRECISION")
-        conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS epss_percentile DOUBLE PRECISION")
-        conn.exec_driver_sql("ALTER TABLE events ADD COLUMN IF NOT EXISTS enrichment_checked_at TIMESTAMP WITH TIME ZONE")
-        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS reputation_score DOUBLE PRECISION")
-        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS confidence_score DOUBLE PRECISION")
-        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS freshness_score DOUBLE PRECISION")
-        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS source_count INTEGER DEFAULT 1")
-        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_evidence TEXT DEFAULT '{}' ")
-        conn.exec_driver_sql("ALTER TABLE iocs ADD COLUMN IF NOT EXISTS scoring_updated_at TIMESTAMP WITH TIME ZONE")
-        conn.exec_driver_sql("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'")
-        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS campaign_lifecycle_states (
-            hypothesis_id VARCHAR(160) PRIMARY KEY, label VARCHAR(500) NOT NULL,
-            status VARCHAR(40) NOT NULL, confidence_score INTEGER NOT NULL DEFAULT 0,
-            risk_score DOUBLE PRECISION NULL, signal_count INTEGER NOT NULL DEFAULT 0,
-            entity_ids TEXT NOT NULL DEFAULT '[]', first_seen_at TIMESTAMPTZ NOT NULL,
-            last_seen_at TIMESTAMPTZ NOT NULL, missed_checks INTEGER NOT NULL DEFAULT 0,
-            history TEXT NOT NULL DEFAULT '[]', updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )""")
-        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_events (
-            id BIGSERIAL PRIMARY KEY, fingerprint VARCHAR(64) NOT NULL UNIQUE,
-            category VARCHAR(64) NOT NULL, severity VARCHAR(24) NOT NULL,
-            title VARCHAR(500) NOT NULL, message TEXT NOT NULL DEFAULT '',
-            hypothesis_id VARCHAR(160) NULL, evidence TEXT NOT NULL DEFAULT '[]',
-            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )""")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS correlation_key VARCHAR(512) NOT NULL DEFAULT ''")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_score DOUBLE PRECISION NOT NULL DEFAULT 0")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_band VARCHAR(24) NOT NULL DEFAULT 'low'")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_reasons TEXT NOT NULL DEFAULT '[]'")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS occurrences INTEGER NOT NULL DEFAULT 1")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
-        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_correlation_key ON alert_events(correlation_key)")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_priority_score ON alert_events(priority_score DESC)")
-        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_channel_deliveries (
-            id BIGSERIAL PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES alert_events(id) ON DELETE CASCADE,
-            channel VARCHAR(32) NOT NULL, status VARCHAR(24) NOT NULL DEFAULT 'pending',
-            attempts INTEGER NOT NULL DEFAULT 0, last_attempt_at TIMESTAMPTZ NULL,
-            delivered_at TIMESTAMPTZ NULL, last_error TEXT NULL
-        )""")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_created_at ON alert_events(created_at DESC)")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_deliveries_event_channel ON alert_channel_deliveries(event_id,channel)")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_campaign_lifecycle_updated_at ON campaign_lifecycle_states(updated_at DESC)")
-        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS strategic_risk_snapshots (
-            id BIGSERIAL PRIMARY KEY, generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-            payload JSONB NOT NULL
-        )""")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_strategic_risk_snapshots_generated_at ON strategic_risk_snapshots(generated_at DESC)")
-        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS risk_delta_states (
-            entity_key VARCHAR(180) PRIMARY KEY, entity_type VARCHAR(32) NOT NULL,
-            entity_name VARCHAR(500) NOT NULL, previous_score DOUBLE PRECISION NULL,
-            current_score DOUBLE PRECISION NOT NULL, delta DOUBLE PRECISION NOT NULL DEFAULT 0,
-            direction VARCHAR(24) NOT NULL DEFAULT 'baseline', coverage DOUBLE PRECISION NOT NULL DEFAULT 0,
-            last_alerted_score DOUBLE PRECISION NULL, last_alerted_at TIMESTAMPTZ NULL,
-            evidence TEXT NOT NULL DEFAULT '{}', history TEXT NOT NULL DEFAULT '[]',
-            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        )""")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_updated_at ON risk_delta_states(updated_at DESC)")
-        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_direction ON risk_delta_states(direction)")
+    # All schema changes are versioned and executed by one migration owner (the API).
+    # The collector waits for API health and only validates the resulting schema.
+    backend_dir = Path(__file__).resolve().parents[1]
+    migration_config = Config(str(backend_dir / "alembic.ini"))
+    migration_config.set_main_option("script_location", str(backend_dir / "migrations"))
+    command.upgrade(migration_config, "head")
     yield
-
 
 app = FastAPI(title="CyberPulse API", version="0.5.0", lifespan=lifespan)
 app.include_router(intelligence_router)
