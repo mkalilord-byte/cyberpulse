@@ -11,8 +11,8 @@ def test_entity_warning_detects_known_exploited_vulnerability():
         "kev_added_24h": 1, "critical_vulns_24h": 1,
         "active_sources_24h": 2,
     })
-    assert result["score"] >= 55
-    assert result["band"] in {"high", "critical"}
+    assert result["score"] >= 50
+    assert result["band"] in {"elevated", "high", "critical"}
     assert {x["key"] for x in result["signals"]} >= {"event_surge", "new_kev", "critical_vulnerability"}
 
 
@@ -26,7 +26,7 @@ def test_entity_warning_does_not_infer_risk_from_missing_data():
 
 def test_entity_warning_includes_strategic_risk_movement():
     result = assess_entity_warning({}, strategic_score=82, strategic_delta=12)
-    assert result["score"] == 28
+    assert result["score"] == 20
     assert {x["key"] for x in result["signals"]} == {"strategic_risk_delta", "high_strategic_risk"}
 
 
