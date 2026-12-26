@@ -36,9 +36,9 @@ def upgrade() -> None:
     # source rows; unknown per-source details remain NULL rather than fabricated.
     op.execute("""
         INSERT INTO ioc_source_observations
-            (ioc_id, source_name, confidence, first_seen, last_seen, reference, observed_at)
+            (ioc_id, source_name, confidence, first_seen, last_seen, reference, metadata_json, observed_at)
         SELECT i.id, trim(src), i.confidence, i.first_seen, i.last_seen, i.reference,
-               COALESCE(i.updated_at, NOW())
+               '{}'::text, COALESCE(i.updated_at, NOW())
         FROM iocs i
         CROSS JOIN LATERAL unnest(string_to_array(COALESCE(i.source_name, ''), ' | ')) AS src
         WHERE trim(src) <> ''
