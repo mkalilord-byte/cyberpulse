@@ -325,3 +325,59 @@ def analysis_entity(kind: str, entity_id: int, db: Session = Depends(_db)):
         related.append({"entity": nodes[other], "relationship": edge})
     return {"entity": node, "relationships": related[:200], "coverage": coverage,
         "note": "Neighboring relationships are shown with their evidence class and provenance; no attribution is inferred."}
+
+
+# Sprint D: quality-scored, deduplicated correlation review
+from .correlation_quality import assess_correlation_quality, deduplicate_correlation_edges
+
+
+@router.get("/quality")
+def analysis_correlation_quality(limit: int = Query(100, ge=1, le=500),
+                                  band: str | None = Query(None, max_length=32),
+                                  db: Session = Depends(_db)):
+    """Read-only quality review of deduplicated graph edges."""
+    nodes, edges, _, coverage = _cached_graph(db)
+    unique_edges = deduplicate_correlation_edges(edges)
+    items = []
+    for edge in unique_edges:
+        assessment = assess_correlation_quality(edge)
+        source = nodes.get(edge["source"], {})
+        target = nodes.get(edge["target"], {})
+        item = {
+            **edge,
+            "source_entity": {"id": source.get("id"), "kind": source.get("kind"), "name": source.get("name")},
+            "target_entity": {"id": target.get("id"), "kind": target.get("kind"), "name": target.get("name")},
+            "quality": assessment,
+        }
+        if band and assessment["band"] != band:
+            continue
+        items.append(item)
+    items.sort(key=lambda item: (
+        item["quality"]["score"] is None,
+        item["quality"]["score"] if item["quality"]["score"] is not None else -1,
+        item["observation_count"],
+    ), reverse=True)
+    assessed = [item for item in items if item["quality"]["assessed"]]
+    weak = [item for item in items if item["quality"]["band"] == "weak_review_candidate"]
+    contextual = [item for item in items if not item["quality"]["assessed"]]
+    return {
+        "items": items[:limit],
+        "total": len(items),
+        "deduplicated_edges": len(unique_edges),
+        "raw_edges": len(edges),
+        "duplicate_observations_collapsed": max(0, len(edges) - len(unique_edges)),
+        "quality_summary": {
+            "assessed_correlations": len(assessed),
+            "weak_review_candidates": len(weak),
+            "context_only_edges": len(contextual),
+            "average_quality_score": round(sum(item["quality"]["score"] for item in assessed) / len(assessed), 1) if assessed else None,
+        },
+        "coverage": coverage,
+        "method": "Deduplication by unordered endpoint pair, evidence family and relationship type; stored CyberPulse correlations receive an explainable quality ranking.",
+        "caveats": [
+            "The quality score ranks evidence completeness and recency; it is not a probability or confirmation.",
+            "ATT&CK knowledge, explicit CVE mentions and malware-label overlaps remain context-only and unscored.",
+            "Different feed labels may share upstream datasets and do not prove independent corroboration.",
+            "Weak links are surfaced for review, never automatically deleted or suppressed.",
+        ],
+    }
