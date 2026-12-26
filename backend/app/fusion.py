@@ -660,8 +660,8 @@ def fusion_early_warning_entities(
         SELECT entity_key,entity_type,entity_name,score,band,confidence,coverage,
                strategic_score,strategic_delta,metrics,signals,evidence,history,updated_at
         FROM early_warning_entity_states
-        WHERE (:entity_type IS NULL OR entity_type=:entity_type)
-          AND (:q IS NULL OR entity_name ILIKE '%' || :q || '%')
+        WHERE (CAST(:entity_type AS VARCHAR) IS NULL OR entity_type=CAST(:entity_type AS VARCHAR))
+          AND (CAST(:q AS VARCHAR) IS NULL OR entity_name ILIKE '%' || CAST(:q AS VARCHAR) || '%')
         ORDER BY score DESC, ABS(COALESCE(strategic_delta,0)) DESC, updated_at DESC
         LIMIT :limit
     """),{"entity_type":entity_type,"q":q,"limit":limit}).mappings().all()
