@@ -7,6 +7,7 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float
 from alert_rules import assess_vulnerability_alert, format_alert_message
 from risk_delta import risk_entities, assess_risk_delta
+from alert_intelligence import assess_alert_priority, alert_correlation_key
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -189,6 +190,19 @@ def initialize_database():
                 for col,typ in [("cvss_score","DOUBLE PRECISION"),("cvss_severity","VARCHAR(24)"),("epss_score","DOUBLE PRECISION"),("epss_percentile","DOUBLE PRECISION"),("enrichment_checked_at","TIMESTAMP WITH TIME ZONE")]:
                     conn.execute(text(f"ALTER TABLE events ADD COLUMN IF NOT EXISTS {col} {typ}"))
                 conn.execute(text("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'"))
+                for col,typ in [
+                    ("correlation_key","VARCHAR(512) NOT NULL DEFAULT ''"),
+                    ("priority_score","DOUBLE PRECISION NOT NULL DEFAULT 0"),
+                    ("priority_band","VARCHAR(24) NOT NULL DEFAULT 'low'"),
+                    ("priority_reasons","TEXT NOT NULL DEFAULT '[]'"),
+                    ("occurrences","INTEGER NOT NULL DEFAULT 1"),
+                    ("first_seen_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
+                    ("last_seen_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
+                    ("updated_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
+                ]:
+                    conn.execute(text(f"ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS {col} {typ}"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_correlation_key ON alert_events(correlation_key)"))
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_priority_score ON alert_events(priority_score DESC)"))
             logging.info("Collector database initialization completed.")
             return
         except Exception as exc:
@@ -349,23 +363,75 @@ def _campaign_match(item, records):
     return best
 
 def _persist_campaign_alert(category,severity,title,message,hypothesis_id,evidence,identity):
+    """Persist or enrich a correlated alert group; only material escalations re-notify."""
     if os.getenv("ALERTS_ENABLED","false").lower()!="true":return False
+    evidence=evidence if isinstance(evidence,list) else []
     fingerprint=hashlib.sha256((category+":"+identity).encode()).hexdigest()
+    assessment=assess_alert_priority(category,severity,title,message,evidence)
+    correlation_key=alert_correlation_key(category,title,message,hypothesis_id,evidence,identity)
+    now=datetime.now(timezone.utc)
+    window_hours=max(1,min(168,int(os.getenv("ALERT_CORRELATION_WINDOW_HOURS","24"))))
+    severity_rank={"info":0,"low":1,"medium":2,"high":3,"critical":4}
     with Session() as session:
-        event=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
-        if event:return False
-        event=AlertEvent(fingerprint=fingerprint,category=category,severity=severity,title=title[:500],
-            message=message[:12000],hypothesis_id=hypothesis_id,evidence=json.dumps(evidence[:40],ensure_ascii=False))
-        session.add(event);session.flush()
-        channels=[]
-        if os.getenv("ALERT_CHANNEL_DASHBOARD","true").lower()=="true":channels.append("dashboard")
-        if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
-        if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
-        if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
-        for channel in channels:
-            session.add(AlertChannelDelivery(event_id=event.id,channel=channel,status="delivered" if channel=="dashboard" else "pending",
-                attempts=0,delivered_at=datetime.now(timezone.utc) if channel=="dashboard" else None))
-        session.commit()
+        duplicate=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
+        if duplicate:return False
+        cutoff=now-timedelta(hours=window_hours)
+        grouped=session.query(AlertEvent).filter(
+            AlertEvent.correlation_key==correlation_key,
+            AlertEvent.last_seen_at>=cutoff,
+        ).order_by(AlertEvent.last_seen_at.desc()).with_for_update().first()
+        if grouped:
+            previous_severity=grouped.severity or "info"
+            escalated=severity_rank.get(severity,0)>severity_rank.get(previous_severity,0)
+            stored=_campaign_json(grouped.evidence,[])
+            known={json.dumps(item,sort_keys=True,ensure_ascii=False) for item in stored if isinstance(item,dict)}
+            for item in evidence:
+                if isinstance(item,dict):
+                    encoded=json.dumps(item,sort_keys=True,ensure_ascii=False)
+                    if encoded not in known:
+                        stored.append(item);known.add(encoded)
+            grouped.evidence=json.dumps(stored[-40:],ensure_ascii=False)
+            if message and message not in (grouped.message or ""):
+                grouped.message=((grouped.message or "")+"\n\nCorrelated signal: "+message)[:12000]
+            grouped.occurrences=(grouped.occurrences or 1)+1
+            grouped.last_seen_at=now
+            grouped.updated_at=now
+            if assessment["priority_score"]>float(grouped.priority_score or 0):
+                grouped.priority_score=assessment["priority_score"]
+                grouped.priority_band=assessment["priority_band"]
+            reasons=_campaign_json(grouped.priority_reasons,[])
+            grouped.priority_reasons=json.dumps(list(dict.fromkeys(reasons+assessment["priority_reasons"]))[:20])
+            if escalated:grouped.severity=severity
+            if hypothesis_id and not grouped.hypothesis_id:grouped.hypothesis_id=hypothesis_id
+            if escalated:
+                channels=[]
+                if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
+                if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+                if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
+                for channel in channels:
+                    session.add(AlertChannelDelivery(event_id=grouped.id,channel=channel,status="pending"))
+            session.commit()
+        else:
+            event=AlertEvent(
+                fingerprint=fingerprint,category=category,severity=severity,title=title[:500],
+                message=message[:12000],hypothesis_id=hypothesis_id,
+                evidence=json.dumps(evidence[:40],ensure_ascii=False),
+                correlation_key=correlation_key,
+                priority_score=assessment["priority_score"],
+                priority_band=assessment["priority_band"],
+                priority_reasons=json.dumps(assessment["priority_reasons"],ensure_ascii=False),
+                occurrences=1,first_seen_at=now,last_seen_at=now,updated_at=now,
+            )
+            session.add(event);session.flush()
+            channels=[]
+            if os.getenv("ALERT_CHANNEL_DASHBOARD","true").lower()=="true":channels.append("dashboard")
+            if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
+            if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+            if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
+            for channel in channels:
+                session.add(AlertChannelDelivery(event_id=event.id,channel=channel,status="delivered" if channel=="dashboard" else "pending",
+                    attempts=0,delivered_at=now if channel=="dashboard" else None))
+            session.commit()
     retry_pending_alert_deliveries()
     return True
 
