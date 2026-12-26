@@ -756,6 +756,9 @@ def upsert_ioc(session, value, source, declared_type=None, threat_type="unknown"
     row=session.query(IOC).filter_by(ioc_value=normalized).first()
     now=datetime.now(timezone.utc)
     if row:
+        legacy_sources={x.strip() for x in (row.source_name or "").split(" | ") if x.strip()}
+        legacy_sources.add(source)
+        row.source_name=" | ".join(sorted(legacy_sources))[:80]
         if confidence is not None:row.confidence=max(row.confidence or 0,int(confidence))
         if malware and not row.malware:row.malware=str(malware)[:240]
         if threat_type and row.threat_type=="unknown":row.threat_type=str(threat_type)[:120]
@@ -890,14 +893,27 @@ def update_ioc_reputation():
     with Session() as session:
         rows=session.query(IOC).all()
         for row in rows:
-            sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
+            observations=session.query(IOCSourceObservation).filter_by(ioc_id=row.id).order_by(IOCSourceObservation.source_name.asc()).all()
+            sources=[item.source_name for item in observations]
+            if not sources:
+                sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
+            source_confidences=[float(item.confidence) for item in observations if item.confidence is not None]
+            feed_confidence=max(source_confidences) if source_confidences else row.confidence
             observed=row.last_seen or row.first_seen or row.updated_at
-            result=score_ioc_reputation(sources,row.confidence,observed,now=now)
+            result=score_ioc_reputation(sources,feed_confidence,observed,now=now)
             row.reputation_score=result["reputation_score"]
             row.confidence_score=result["confidence_score"]
             row.freshness_score=result["freshness_score"]
-            row.source_count=result["source_count"]
-            row.scoring_evidence=json.dumps(result["evidence"])
+            row.source_count=len({x.casefold() for x in sources})
+            evidence=dict(result["evidence"])
+            evidence["source_observations"]=[{
+                "source":item.source_name,"confidence":item.confidence,
+                "first_seen":item.first_seen.isoformat() if item.first_seen else None,
+                "last_seen":item.last_seen.isoformat() if item.last_seen else None,
+                "reference":item.reference,"observed_at":item.observed_at.isoformat() if item.observed_at else None
+            } for item in observations]
+            evidence["source_count_basis"]="distinct_persisted_source_observations" if observations else "legacy_source_name_fallback"
+            row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
             row.scoring_updated_at=now
         session.commit()
     logging.info("IOC reputation scoring updated for %d indicators",len(rows))
