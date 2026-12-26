@@ -86,6 +86,10 @@ jobs:
               response = client.get("/api/health")
               assert response.status_code == 200, response.text
               assert response.json().get("database") == "connected", response.json()
+              delta = client.get("/api/strategic-risk/delta")
+              assert delta.status_code == 200, delta.text
+              assert delta.json().get("comparison_available") is False, delta.json()
+              assert delta.json().get("available_snapshots") == 0, delta.json()
               tables = set(inspect(engine).get_table_names())
               required = {
                   "events", "iocs", "attack_objects", "attack_relationships",
