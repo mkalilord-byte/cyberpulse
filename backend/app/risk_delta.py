@@ -65,9 +65,10 @@ def _entity_delta(kind, before, after):
     after_assessed = bool(after) and _assessed(after)
 
     if before is None:
-        status = "newly_observed" if after_assessed else "newly_observed_unassessed"
+        # Snapshot lists may be capped; absence is not proof an entity disappeared.
+        status = "newly_listed" if after_assessed else "newly_listed_unassessed"
     elif after is None:
-        status = "no_longer_observed"
+        status = "not_in_current_snapshot"
     elif not before_assessed and after_assessed:
         status = "newly_assessed"
     elif before_assessed and not after_assessed:
@@ -84,15 +85,15 @@ def _entity_delta(kind, before, after):
         else "stable" if delta == 0
         else "not_comparable"
     )
-    before_events = (before or {}).get("event_count", (before or {}).get("mention_count"))
-    after_events = (after or {}).get("event_count", (after or {}).get("mention_count"))
+    before_events = (before or {}).get("event_count", (before or {}).get("mention_count", (before or {}).get("total_events")))
+    after_events = (after or {}).get("event_count", (after or {}).get("mention_count", (after or {}).get("total_events")))
     try:
         event_delta = int(after_events) - int(before_events) if before_events is not None and after_events is not None else None
     except (TypeError, ValueError):
         event_delta = None
 
     return {
-        "entity_type": kind[:-1],
+        "entity_type": {"organizations": "organization", "countries": "country", "sectors": "sector", "global": "global"}.get(kind, kind),
         "name": (after or before).get("name"),
         "identity": _identity(kind, after or before),
         "status": status,
@@ -155,18 +156,22 @@ def compare_snapshots(previous, current, limit=10):
             "entities_decreased": len(decreases),
             "entities_unchanged": sum(1 for item in comparable if item["score_delta"] == 0),
             "assessment_transitions": len(transitions),
+            "newly_listed": sum(1 for item in changes if item["status"] in {"newly_listed", "newly_listed_unassessed"}),
+            "not_in_current_snapshot": sum(1 for item in changes if item["status"] == "not_in_current_snapshot"),
             "newly_assessed": sum(1 for item in changes if item["status"] == "newly_assessed"),
             "no_longer_assessed": sum(1 for item in changes if item["status"] == "no_longer_assessed"),
             "unassessed_entities_are_not_scored_as_zero": True,
+            "snapshot_list_absence_is_not_treated_as_entity_disappearance": True,
         },
         "largest_increases": increases[:limit],
         "largest_decreases": decreases[:limit],
         "assessment_transitions": transitions[:limit],
         "methodology": (
             "Score deltas are calculated only when both snapshots contain a finite 0–100 assessed score. "
-            "New, missing, or insufficient-evidence entities are reported as assessment-state transitions; "
-            "they are never treated as zero-risk. Changes are heuristic public-intelligence signals, not "
-            "confirmed incidents, probabilities, or proof of compromise."
+            "Newly listed or absent entities are reported as snapshot-list transitions (lists may be capped), "
+            "not as proof of real-world appearance or disappearance. Insufficient-evidence scores are never "
+            "treated as zero-risk. Changes are heuristic public-intelligence signals, not confirmed incidents, "
+            "probabilities, or proof of compromise."
         ),
     }
 
