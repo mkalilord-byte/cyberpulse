@@ -10,6 +10,7 @@ from risk_delta import risk_entities, assess_risk_delta
 from alert_intelligence import assess_alert_priority, alert_correlation_key
 from early_warning import assess_early_warning
 from early_warning_entities import assess_entity_warning, technology_mentions
+from ioc_scoring import score_ioc_reputation
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -841,34 +842,22 @@ def collect_urlhaus():
 
 
 def update_ioc_reputation():
-    """Transparent heuristic using feed confidence, source corroboration and recency."""
+    """Update IOC scores using pure, evidence-producing scoring helpers."""
     now=datetime.now(timezone.utc)
-    source_quality={"ThreatFox":88.0,"URLhaus":82.0,"MalwareBazaar":90.0}
     with Session() as session:
         rows=session.query(IOC).all()
         for row in rows:
             sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
-            source_count=max(1,len(sources))
-            feed_confidence=max(0.0,min(100.0,float(row.confidence) if row.confidence is not None else 50.0))
-            reliability=sum(source_quality.get(x,60.0) for x in sources)/source_count
-            seen=row.last_seen or row.first_seen or row.updated_at or now
-            if seen.tzinfo is None: seen=seen.replace(tzinfo=timezone.utc)
-            age_days=max(0.0,(now-seen).total_seconds()/86400.0)
-            freshness=100.0*pow(0.5,age_days/30.0)
-            corroboration=min(100.0,55.0+20.0*(source_count-1))
-            reputation=0.45*feed_confidence+0.25*reliability+0.20*freshness+0.10*corroboration
-            row.reputation_score=round(max(0.0,min(100.0,reputation)),1)
-            row.confidence_score=round(0.70*feed_confidence+0.30*reliability,1)
-            row.freshness_score=round(freshness,1)
-            row.source_count=source_count
-            row.scoring_evidence=json.dumps({"feed_confidence":round(feed_confidence,1),
-                "source_reliability":round(reliability,1),"freshness":round(freshness,1),
-                "corroboration":round(corroboration,1),"age_days":round(age_days,1),
-                "source_count":source_count,"formula":"45% feed confidence + 25% source reliability + 20% freshness + 10% corroboration"})
+            observed=row.last_seen or row.first_seen or row.updated_at
+            result=score_ioc_reputation(sources,row.confidence,observed,now=now)
+            row.reputation_score=result["reputation_score"]
+            row.confidence_score=result["confidence_score"]
+            row.freshness_score=result["freshness_score"]
+            row.source_count=result["source_count"]
+            row.scoring_evidence=json.dumps(result["evidence"])
             row.scoring_updated_at=now
         session.commit()
     logging.info("IOC reputation scoring updated for %d indicators",len(rows))
-
 
 # Curated public CERT, government and vendor research feeds. These are additive
 # to operator-configured RSS_FEEDS, with URL-level deduplication.

@@ -13,6 +13,9 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - API responses expose component scores, age, source count and scoring evidence; `/api/iocs/reputation/summary` provides aggregate metrics.
 - Scores are heuristic prioritization aids, not probabilities, verdicts or proof that an indicator is active. Missing feed confidence is treated as neutral (50), not zero.
 
+- IOC reputation scoring is implemented as a pure, unit-tested helper. Known feed reliability values are explicit and case-insensitive; unknown feeds use a provisional neutral 60/100 and are listed in scoring evidence rather than presented as assessed.
+- Scoring evidence includes assessed/unknown source counts, source-reliability coverage, freshness basis and component values. Missing observation timestamps use a disclosed neutral freshness value; non-finite feed confidence is normalized to neutral.
+
 ## Organization & Country Intelligence
 - A dedicated workspace builds organization and country profiles from the public event corpus.
 - Organization matching uses a curated, explicit company/brand alias catalogue plus vendor names supplied by CISA KEV records. Profiles now show field-level evidence excerpts and offsets, heuristic roles (structured CISA vendor, vendor/product context, potentially affected entity, publisher/researcher or contextual mention), confidence labels, CVE references, and stored IOC / ATT&CK correlations across the full matched event set. Ambiguous short aliases are gated on cybersecurity context to reduce false positives.
@@ -53,6 +56,13 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - To configure: create/sign in to an abuse.ch account, generate an Auth-Key in the account portal, then set the three variables in the untracked local `.env` file. Do not paste keys into GitHub, source files, screenshots or chat. Restart/recreate the collector after editing `.env` with `docker compose up -d --force-recreate collector`, then inspect `docker compose logs --tail=100 collector` for successful ingestion. A zero-record response can still be valid when the feed has no new matching records.
 - The community APIs are free under abuse.ch fair-use terms; companies, networks or individuals using them for commercial/for-profit purposes may need the enhanced commercial API. Review the [ThreatFox](https://threatfox.abuse.ch/api/), [URLhaus](https://urlhaus.abuse.ch/api/) and [MalwareBazaar](https://bazaar.abuse.ch/api/) terms before commercial deployment.
 - IOC presence is an intelligence observation, not proof that an indicator is currently malicious or active. Validate before blocking or taking action.
+
+### IOC lifecycle and freshness
+- `GET /api/iocs/lifecycle/summary` reports aggregate IOC freshness states: fresh (0–7 days), aging (8–30), stale (31–90), expired (over 90) and unknown (no usable observation timestamp).
+- `GET /api/iocs/lifecycle?status=stale&limit=100` returns bounded IOC records with the selected timestamp, age in days and the timestamp basis used. Optional filters: `status`, `ioc_type` and `q`. The response reports scanned rows and whether its 2,000-record scan cap was reached.
+- Timestamp precedence is `last_seen`, then `first_seen`, then `updated_at`. Future timestamps are clamped to age zero; missing timestamps remain unknown.
+- The list endpoint scans at most 2,000 matching records per request and reports when that scan cap is reached.
+- Freshness is an observation-age classification only. An expired or stale IOC is not necessarily benign, and a fresh IOC is not proof of current malicious activity. Validate indicators before operational blocking.
 
 ## MITRE ATT&CK integration
 - Enterprise ATT&CK dataset ingested from the official MITRE ATT&CK STIX data repository.
@@ -103,6 +113,7 @@ CI exercises both an empty PostgreSQL database and a representative pre-migratio
 Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or Telegram variables in `.env`. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
 
 ## Data quality
+- `GET /api/intelligence/data-quality` reports IOC scoring coverage, missing/out-of-range scores, malformed evidence and indicators whose source reliability includes unassessed feeds. Provisional neutral source values are explicitly separated from known feed ratings.
 - RSS stories are classified as `news` and are not proof that an incident is ongoing or confirmed.
 - CISA KEV entries are vulnerabilities known to be exploited in the wild; `dateAdded` is the catalog addition date, not necessarily first exploitation.
 - CVSS is the NVD severity score; EPSS is a probability estimate of exploitation activity in the next 30 days. They are different measures and neither replaces the CISA KEV exploitation flag.

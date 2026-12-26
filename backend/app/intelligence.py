@@ -121,7 +121,24 @@ def intelligence_data_quality(db: Session = Depends(get_db)):
         "iocs_missing_observation_date": db.scalar(select(func.count(IOC.id)).where(
             IOC.last_seen.is_(None), IOC.first_seen.is_(None), IOC.updated_at.is_(None))) or 0,
         "iocs_older_than_90_days": db.scalar(select(func.count(IOC.id)).where(
-            func.coalesce(IOC.last_seen, IOC.first_seen, IOC.updated_at) < cutoff)) or 0}
+            func.coalesce(IOC.last_seen, IOC.first_seen, IOC.updated_at) < cutoff)) or 0,
+        "iocs_missing_reputation_score": db.scalar(select(func.count(IOC.id)).where(
+            IOC.reputation_score.is_(None))) or 0,
+        "iocs_out_of_range_reputation_score": db.scalar(select(func.count(IOC.id)).where(
+            or_(IOC.reputation_score < 0, IOC.reputation_score > 100))) or 0,
+    }
+    ioc_rows = db.scalars(select(IOC)).all()
+    unassessed_sources = 0
+    malformed_scoring_evidence = 0
+    for item in ioc_rows:
+        try:
+            evidence = json.loads(item.scoring_evidence or "{}")
+            if evidence.get("unknown_sources"):
+                unassessed_sources += 1
+        except (TypeError, ValueError, AttributeError):
+            malformed_scoring_evidence += 1
+    checks["iocs_with_unassessed_sources"] = unassessed_sources
+    checks["iocs_with_malformed_scoring_evidence"] = malformed_scoring_evidence
     ioc_ids = set(db.scalars(select(IOC.id)).all())
     event_ids = set(db.scalars(select(Event.id)).all())
     attack_ids = set(db.scalars(select(AttackObject.id)).all())
@@ -139,9 +156,17 @@ def intelligence_data_quality(db: Session = Depends(get_db)):
                 "error": (run.error or "")[:500]}
     return {"generated_at": now, "counts": {"events": event_count, "iocs": ioc_count,
         "attack_objects": db.scalar(select(func.count(AttackObject.id))) or 0,
-        "correlations": correlation_count}, "checks": checks, "sources": source_status,
+        "correlations": correlation_count},
+        "ioc_scoring": {
+            "scored": max(0, ioc_count - checks["iocs_missing_reputation_score"]),
+            "coverage_percent": round(100 * (ioc_count - checks["iocs_missing_reputation_score"]) / ioc_count, 1) if ioc_count else None,
+            "with_unassessed_sources": unassessed_sources,
+            "malformed_evidence": malformed_scoring_evidence,
+        },
+        "checks": checks, "sources": source_status,
         "notes": ["Missing timestamps and identifiers reflect source coverage, not necessarily invalid records.",
             "IOC age is measured from last_seen, then first_seen, then updated_at.",
+            "IOC source reliability coverage distinguishes known feed ratings from provisional neutral values.",
             "Correlation checks detect missing referenced rows; they do not validate semantic correctness."]}
 
 
