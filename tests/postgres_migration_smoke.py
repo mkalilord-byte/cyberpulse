@@ -42,17 +42,27 @@ with TestClient(app) as client:
     # Exercise IOC lifecycle API against real PostgreSQL rows and date boundaries.
     now = datetime.now(timezone.utc)
     with SessionLocal() as db:
+        fresh_ioc = models.IOC(ioc_value="ci-fresh.example", ioc_type="domain", source_name="ThreatFox",
+                       first_seen=now - timedelta(days=40), last_seen=now - timedelta(days=2))
+        stale_ioc = models.IOC(ioc_value="ci-stale.example", ioc_type="domain", source_name="URLhaus",
+                       first_seen=now - timedelta(days=120), last_seen=now - timedelta(days=45))
         db.add_all([
-            models.IOC(ioc_value="ci-fresh.example", ioc_type="domain", source_name="ThreatFox",
-                       first_seen=now - timedelta(days=40), last_seen=now - timedelta(days=2)),
-            models.IOC(ioc_value="ci-stale.example", ioc_type="domain", source_name="URLhaus",
-                       first_seen=now - timedelta(days=120), last_seen=now - timedelta(days=45)),
+            fresh_ioc, stale_ioc,
             models.CollectorRun(source_name="CI feed", status="success",
                 started_at=now - timedelta(minutes=3), finished_at=now - timedelta(minutes=2),
                 items_before=10, items_after=12),
             models.CollectorRun(source_name="CI feed", status="failed",
                 started_at=now - timedelta(minutes=1), finished_at=now,
                 items_before=12, items_after=12, error="synthetic test failure"),
+        ])
+        db.flush()
+        db.add_all([
+            models.IOCSourceObservation(ioc_id=fresh_ioc.id, source_name="ThreatFox",
+                confidence=85, first_seen=now - timedelta(days=40), last_seen=now - timedelta(days=2),
+                reference="https://threatfox.abuse.ch/", metadata_json='{"feed":"ThreatFox"}'),
+            models.IOCSourceObservation(ioc_id=fresh_ioc.id, source_name="URLhaus",
+                confidence=75, first_seen=now - timedelta(days=5), last_seen=now - timedelta(days=1),
+                reference="https://urlhaus.abuse.ch/", metadata_json='{"feed":"URLhaus"}'),
         ])
         db.commit()
     lifecycle_summary = client.get("/api/iocs/lifecycle/summary")
@@ -63,6 +73,12 @@ with TestClient(app) as client:
     assert fresh_iocs.status_code == 200, fresh_iocs.text
     assert fresh_iocs.json()["total"] == 1, fresh_iocs.json()
     assert fresh_iocs.json()["items"][0]["ioc"] == "ci-fresh.example"
+    fresh_id = fresh_iocs.json()["items"][0]["id"]
+    source_evidence = client.get(f"/api/iocs/{fresh_id}/sources")
+    assert source_evidence.status_code == 200, source_evidence.text
+    assert source_evidence.json()["source_count"] == 2, source_evidence.json()
+    assert {x["source"] for x in source_evidence.json()["sources"]} == {"ThreatFox", "URLhaus"}
+    assert source_evidence.json()["provenance_complete"] is True
     quality_report = client.get("/api/intelligence/data-quality")
     assert quality_report.status_code == 200, quality_report.text
     assert quality_report.json()["ioc_scoring"]["scored"] >= 0
@@ -82,14 +98,14 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261226_0002", revision
+    assert revision == "20261226_0003", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
         "intelligence_correlations", "collector_runs", "collector_runtime_status",
         "campaign_lifecycle_states", "alert_deliveries", "alert_events",
         "alert_channel_deliveries", "strategic_risk_snapshots", "risk_delta_states",
-        "early_warning_snapshots", "early_warning_entity_states",
+        "early_warning_snapshots", "early_warning_entity_states", "ioc_source_observations",
     }
     assert expected <= tables, sorted(expected - tables)
 
