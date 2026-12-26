@@ -70,9 +70,9 @@ with legacy_engine.begin() as connection:
     ))
     connection.execute(text("ALTER TABLE attack_objects DROP COLUMN aliases"))
     connection.execute(text(
-        "INSERT INTO events (source_key, source_name, category, title, summary, url, severity, confidence) "
+        "INSERT INTO events (source_key, source_name, category, title, summary, url, severity, confidence, collected_at) "
         "VALUES ('legacy-preserved-event', 'Legacy feed', 'news', 'Legacy event survives migration', '', "
-        "'https://example.invalid/legacy', 'info', 'high')"
+        "'https://example.invalid/legacy', 'info', 'high', NOW())"
     ))
     connection.execute(text("""
         CREATE TABLE alert_events (
