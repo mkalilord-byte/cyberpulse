@@ -93,6 +93,12 @@ def assess_alert_priority(category, severity, title, message, evidence=None):
         score += bonus
         reasons.append("Independent source corroboration (+%.1f)" % bonus)
 
+    early_warning_score = _first_numeric(items, "early_warning_score")
+    if early_warning_score is not None and "early_warning" in category_text and 0 <= early_warning_score <= 100:
+        bonus = min(20.0, early_warning_score * 0.2)
+        score += bonus
+        reasons.append("Early-warning convergence index %.1f (+%.1f)" % (early_warning_score, bonus))
+
     risk_delta = _first_numeric(items, "alert_delta", "delta")
     if risk_delta is not None and "strategic_risk_delta" in category_text:
         bonus = min(8.0, abs(risk_delta) * 0.5)
