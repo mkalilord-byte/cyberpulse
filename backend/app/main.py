@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import re
 import json
 import os
-from fastapi import FastAPI, Depends, Query, Request
+from fastapi import FastAPI, Depends, Query, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import Session
@@ -672,7 +672,7 @@ def ioc_source_observations(ioc_id: int, db: Session = Depends(get_db)):
     """Return individual source evidence for one IOC, preserving source-level provenance."""
     item = db.get(IOC, ioc_id)
     if item is None:
-        return {"error": "IOC not found", "ioc_id": ioc_id}
+        raise HTTPException(status_code=404, detail="IOC not found")
     rows = db.scalars(select(IOCSourceObservation).where(
         IOCSourceObservation.ioc_id == ioc_id
     ).order_by(IOCSourceObservation.source_name.asc())).all()
