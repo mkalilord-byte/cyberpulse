@@ -10,7 +10,7 @@ type GlobalResponse={latest:Snapshot|null;items:Snapshot[];total:number;last_24h
 type Entity={
  entity_key:string;entity_type:string;entity_name:string;score:number;band:string;
  confidence:number;coverage:number;strategic_score:number|null;strategic_delta:number|null;
- metrics:Record<string,any>;signals:Signal[];history:{at:string;score:number;band:string}[];updated_at:string;
+ metrics:Record<string,any>;signals:Signal[];evidence:{title:string;source:string;category:string;url:string|null;collected_at:string|null;severity:string;cvss_score:number|null}[];history:{at:string;score:number;band:string}[];updated_at:string;
 };
 type EntityResponse={items:Entity[];total:number;counts:{entity_type:string;total:number;elevated:number;peak_score:number}[];methodology:string};
 
@@ -112,6 +112,10 @@ export default function EarlyWarningCenter(){
        </div>
        {item.signals.length>0?<div className="entityWarningSignals">{item.signals.map(signal=><span key={signal.key} title={signal.detail}>{signal.label} +{signal.points.toFixed(0)}</span>)}</div>:
         <p className="intelEmpty">No active acceleration signal; strategic profile is retained for context.</p>}
+       {item.evidence?.length>0&&<div className="entityWarningEvidence"><b>Recent supporting records</b>{item.evidence.map((evidence,index)=><div key={index}>
+        <span>{evidence.source||'Public source'} · {evidence.category||'event'}{evidence.cvss_score!==null&&evidence.cvss_score!==undefined?' · CVSS '+evidence.cvss_score:''}</span>
+        {evidence.url?<a href={evidence.url} target="_blank" rel="noreferrer">{evidence.title}</a>:<strong>{evidence.title}</strong>}
+       </div>)}</div>}
        <small className="entityWarningUpdated">Updated {dateLabel(item.updated_at)} · {item.metrics?.matched_event_count_7d??0} matched events / 7d</small>
       </article>)}</div>}
      <p className="attackFoot">{entities?.methodology||'Entity matching is conservative and based on explicit public-event text mentions. It does not establish compromise or attribution.'}</p>
