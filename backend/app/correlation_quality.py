@@ -118,3 +118,33 @@ def deduplicate_correlation_edges(edges):
     result = list(grouped.values())
     result.sort(key=lambda item: (-item["observation_count"], str(item.get("source")), str(item.get("target"))))
     return result
+
+
+def summarize_campaign_evidence(edges):
+    """Summarize evidence quality for a connected investigative lead."""
+    unique_edges = deduplicate_correlation_edges(edges)
+    assessments = [assess_correlation_quality(edge) for edge in unique_edges]
+    assessed = [item for item in assessments if item["assessed"]]
+    scores = [item["score"] for item in assessed if item["score"] is not None]
+    weak = sum(1 for item in assessed if item["band"] == "weak_review_candidate")
+    contextual = len(assessments) - len(assessed)
+    average = round(sum(scores) / len(scores), 1) if scores else None
+    if not scores:
+        classification = "context_only"
+    elif average >= 75 and weak == 0:
+        classification = "stronger_evidence_review"
+    elif average >= 55:
+        classification = "mixed_evidence_review"
+    else:
+        classification = "weak_evidence_review"
+    return {
+        "classification": classification,
+        "raw_edge_count": len(edges),
+        "unique_edge_count": len(unique_edges),
+        "duplicate_observations_collapsed": max(0, len(edges) - len(unique_edges)),
+        "assessed_correlation_count": len(assessed),
+        "weak_correlation_count": weak,
+        "context_only_edge_count": contextual,
+        "average_quality_score": average,
+        "interpretation": "Evidence-quality summary for an investigative lead; it does not confirm a campaign, incident, common operator or attribution.",
+    }
