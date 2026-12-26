@@ -2,6 +2,7 @@
 import os
 import sys
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
 
 from alembic import command
 from alembic.config import Config
@@ -19,7 +20,7 @@ legacy_database = "cyberpulse_legacy_ci"
 legacy_url = base_url.set(database=legacy_database).render_as_string(hide_password=False)
 admin_url = base_url.set(drivername="postgresql", database="postgres").render_as_string(hide_password=False)
 
-from app.db import Base  # noqa: E402
+from app.db import Base, SessionLocal  # noqa: E402
 from app import models  # noqa: F401,E402
 from app.main import app  # noqa: E402
 
@@ -37,6 +38,25 @@ with TestClient(app) as client:
     assert early_warning.json().get("latest") is None, early_warning.json()
     entity_warning = client.get("/api/fusion/early-warning/entities")
     assert entity_warning.status_code == 200, entity_warning.text
+
+    # Exercise IOC lifecycle API against real PostgreSQL rows and date boundaries.
+    now = datetime.now(timezone.utc)
+    with SessionLocal() as db:
+        db.add_all([
+            models.IOC(ioc_value="ci-fresh.example", ioc_type="domain", source_name="ThreatFox",
+                       first_seen=now - timedelta(days=40), last_seen=now - timedelta(days=2)),
+            models.IOC(ioc_value="ci-stale.example", ioc_type="domain", source_name="URLhaus",
+                       first_seen=now - timedelta(days=120), last_seen=now - timedelta(days=45)),
+        ])
+        db.commit()
+    lifecycle_summary = client.get("/api/iocs/lifecycle/summary")
+    assert lifecycle_summary.status_code == 200, lifecycle_summary.text
+    assert lifecycle_summary.json()["states"]["fresh"] == 1, lifecycle_summary.json()
+    assert lifecycle_summary.json()["states"]["stale"] == 1, lifecycle_summary.json()
+    fresh_iocs = client.get("/api/iocs/lifecycle?status=fresh")
+    assert fresh_iocs.status_code == 200, fresh_iocs.text
+    assert fresh_iocs.json()["total"] == 1, fresh_iocs.json()
+    assert fresh_iocs.json()["items"][0]["ioc"] == "ci-fresh.example"
 
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
