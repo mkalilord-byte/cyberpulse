@@ -1424,6 +1424,23 @@ def evaluate_entity_early_warnings():
         for product,matched in technology_events.items():
             candidates[("technology","technology:"+re.sub(r"[^a-z0-9]+","-",product.casefold()).strip("-"))]={
                 "name":product,"strategic_score":None,"strategic_delta":None,"events":matched}
+        recent_event_ids=[event.id for event in events if event.collected_at and event.collected_at>=cutoff]
+        correlation_rows=session.query(IntelligenceCorrelation).filter(
+            IntelligenceCorrelation.event_id.in_(recent_event_ids),
+            IntelligenceCorrelation.ioc_id.isnot(None)
+        ).all() if recent_event_ids else []
+        ioc_ids_by_event={}
+        all_ioc_ids=set()
+        for link in correlation_rows:
+            if link.ioc_id:
+                ioc_ids_by_event.setdefault(link.event_id,set()).add(link.ioc_id)
+                all_ioc_ids.add(link.ioc_id)
+        iocs_by_id={ioc.id:ioc for ioc in session.query(IOC).filter(IOC.id.in_(all_ioc_ids)).all()} if all_ioc_ids else {}
+        campaign_rows=session.query(CampaignLifecycleState).filter(
+            CampaignLifecycleState.status.in_(["emerging","strengthening"]),
+            CampaignLifecycleState.updated_at>=cutoff
+        ).all()
+        reputation_threshold=float(os.getenv("EARLY_WARNING_IOC_REPUTATION_MIN","90"))
         updated=0
         for (entity_type,key),candidate in candidates.items():
             matched=candidate["events"]
@@ -1432,17 +1449,9 @@ def evaluate_entity_early_warnings():
             if not matched and not candidate.get("strategic_delta"):
                 continue
             event_ids=[event.id for event in recent]
-            correlations=session.query(IntelligenceCorrelation).filter(
-                IntelligenceCorrelation.event_id.in_(event_ids),
-                IntelligenceCorrelation.ioc_id.isnot(None)
-            ).all() if event_ids else []
-            ioc_ids={row.ioc_id for row in correlations if row.ioc_id}
-            iocs=session.query(IOC).filter(IOC.id.in_(ioc_ids)).all() if ioc_ids else []
-            high_iocs=sum(1 for ioc in iocs if (ioc.reputation_score or 0)>=float(os.getenv("EARLY_WARNING_IOC_REPUTATION_MIN","90")))
-            campaign_rows=session.query(CampaignLifecycleState).filter(
-                CampaignLifecycleState.status.in_(["emerging","strengthening"]),
-                CampaignLifecycleState.updated_at>=cutoff
-            ).all()
+            related_ioc_ids=set().union(*(ioc_ids_by_event.get(event_id,set()) for event_id in event_ids)) if event_ids else set()
+            iocs=[iocs_by_id[ioc_id] for ioc_id in related_ioc_ids if ioc_id in iocs_by_id]
+            high_iocs=sum(1 for ioc in iocs if (ioc.reputation_score or 0)>=reputation_threshold)
             campaigns=sum(1 for item in campaign_rows if re.search(
                 r"(?<![A-Za-z0-9])"+re.escape(candidate["name"])+r"(?![A-Za-z0-9])",
                 item.label or "",re.I))
@@ -1454,7 +1463,6 @@ def evaluate_entity_early_warnings():
                 "critical_vulns_24h":sum(1 for event in recent if event.category=="vulnerability" and (event.cvss_score or 0)>=9),
                 "high_confidence_iocs_24h":high_iocs,"campaigns_24h":campaigns,
                 "active_sources_24h":len(sources),"matched_event_count_7d":len(matched),
-                "matched_event_ids_24h":event_ids[:100],
                 "matching_ioc_count":len(iocs)
             }
             assessment=assess_entity_warning(metrics,candidate.get("strategic_score"),candidate.get("strategic_delta"))
