@@ -353,7 +353,7 @@ def analysis_correlation_quality(limit: int = Query(100, ge=1, le=500),
             continue
         items.append(item)
     items.sort(key=lambda item: (
-        item["quality"]["score"] is None,
+        item["quality"]["score"] is not None,
         item["quality"]["score"] if item["quality"]["score"] is not None else -1,
         item["observation_count"],
     ), reverse=True)
