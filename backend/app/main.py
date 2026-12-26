@@ -733,5 +733,6 @@ def ioc_lifecycle_list(
         })
     total = len(results)
     return {"items": results[offset:offset + limit], "total": total,
+            "scanned": len(rows), "scan_cap": 2000, "scan_cap_reached": len(rows) == 2000,
             "limit": limit, "offset": offset,
             "note": "The endpoint assesses observation freshness, not current maliciousness."}
