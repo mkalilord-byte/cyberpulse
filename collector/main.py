@@ -4,10 +4,11 @@ from datetime import datetime, timezone, timedelta
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
-from sqlalchemy import String, Text, DateTime, Integer, Float
+from sqlalchemy import String, Text, DateTime, Integer, Float, Boolean
 from alert_rules import assess_vulnerability_alert, format_alert_message
 from risk_delta import risk_entities, assess_risk_delta
 from alert_intelligence import assess_alert_priority, alert_correlation_key
+from early_warning import assess_early_warning
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -157,6 +158,20 @@ class RiskDeltaState(Base):
     evidence:Mapped[str]=mapped_column(Text,default="{}")
     history:Mapped[str]=mapped_column(Text,default="[]")
     updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
+
+class EarlyWarningSnapshot(Base):
+    __tablename__="early_warning_snapshots"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
+    score:Mapped[float]=mapped_column(Float,default=0)
+    band:Mapped[str]=mapped_column(String(24),default="watch",index=True)
+    confidence:Mapped[float]=mapped_column(Float,default=0)
+    coverage:Mapped[float]=mapped_column(Float,default=0)
+    metrics:Mapped[str]=mapped_column(Text,default="{}")
+    signals:Mapped[str]=mapped_column(Text,default="[]")
+    alert_triggered:Mapped[bool]=mapped_column(Boolean,default=False)
+    baseline_mature:Mapped[bool]=mapped_column(Boolean,default=False)
+    method_version:Mapped[str]=mapped_column(String(32),default="early-warning-v1")
 
 class CollectorRun(Base):
     __tablename__="collector_runs"
@@ -1233,6 +1248,119 @@ def capture_strategic_risk_snapshot():
     return True
 
 
+def evaluate_early_warning():
+    """Assess 24h threat acceleration against a rolling six-day collection baseline."""
+    if os.getenv("EARLY_WARNING_ENABLED","true").lower()!="true":
+        return False
+    now=datetime.now(timezone.utc)
+    cutoff=now-timedelta(hours=24)
+    baseline_cutoff=now-timedelta(days=7)
+    high_ioc_threshold=max(50.0,min(100.0,float(os.getenv("EARLY_WARNING_IOC_REPUTATION_MIN","90"))))
+    alert_threshold=max(0.0,min(100.0,float(os.getenv("EARLY_WARNING_ALERT_THRESHOLD","65"))))
+    volume_multiplier=max(1.5,float(os.getenv("EARLY_WARNING_VOLUME_MULTIPLIER","2.5")))
+
+    with Session() as session:
+        event_count=int(session.query(func.count(Event.id)).filter(Event.collected_at>=cutoff).scalar() or 0)
+        previous_events=int(session.query(func.count(Event.id)).filter(
+            Event.collected_at>=baseline_cutoff,Event.collected_at<cutoff).scalar() or 0)
+        baseline_daily=round(previous_events/6.0,2)
+        kev_count=int(session.query(func.count(Event.id)).filter(
+            Event.source_name=="CISA KEV",Event.collected_at>=cutoff).scalar() or 0)
+        critical_count=int(session.query(func.count(Event.id)).filter(
+            Event.category=="vulnerability",Event.cvss_score>=9.0,
+            Event.collected_at>=cutoff).scalar() or 0)
+        high_ioc_count=int(session.query(func.count(IOC.id)).filter(
+            IOC.created_at>=cutoff,IOC.reputation_score>=high_ioc_threshold).scalar() or 0)
+        campaign_count=int(session.query(func.count(CampaignLifecycleState.hypothesis_id)).filter(
+            CampaignLifecycleState.status.in_(["emerging","strengthening"]),
+            CampaignLifecycleState.updated_at>=cutoff,
+            CampaignLifecycleState.confidence_score>=max(0,int(os.getenv("CAMPAIGN_ALERT_MIN_CONFIDENCE","50")))
+        ).scalar() or 0)
+
+        event_sources={row[0] for row in session.query(Event.source_name).filter(
+            Event.collected_at>=cutoff,Event.source_name.isnot(None)).distinct().all()}
+        ioc_sources={row[0] for row in session.query(IOC.source_name).filter(
+            IOC.created_at>=cutoff,IOC.source_name.isnot(None)).distinct().all()}
+        active_sources=len(event_sources|ioc_sources)
+        categories={row[0] for row in session.query(Event.category).filter(
+            Event.collected_at>=cutoff,Event.category.isnot(None)).distinct().all()}
+        families=set()
+        if "vulnerability" in categories:families.add("vulnerability")
+        if "news" in categories:families.add("threat-news")
+        if kev_count:families.add("known-exploited-vulnerability")
+        if high_ioc_count:families.add("high-reputation-ioc")
+        if campaign_count:families.add("campaign")
+        if ioc_sources:families.add("ioc-observation")
+
+        metrics={
+            "event_count_24h":event_count,
+            "baseline_events_daily":baseline_daily,
+            "baseline_events_previous_6d":previous_events,
+            "kev_added_24h":kev_count,
+            "critical_vulns_24h":critical_count,
+            "high_confidence_iocs_24h":high_ioc_count,
+            "active_campaigns_24h":campaign_count,
+            "active_sources_24h":active_sources,
+            "signal_families_24h":len(families),
+            "ioc_reputation_threshold":high_ioc_threshold,
+            "window_hours":24,
+            "baseline_days":6,
+        }
+        assessment=assess_early_warning(metrics,volume_multiplier,alert_threshold)
+        previous=session.query(EarlyWarningSnapshot).order_by(EarlyWarningSnapshot.created_at.desc()).first()
+        previous_score=float(previous.score) if previous else 0.0
+        band_rank={"watch":0,"elevated":1,"high":2,"critical":3}
+        crossed=assessment["score"]>=alert_threshold and (previous is None or previous_score<alert_threshold)
+        escalated=assessment["score"]>=alert_threshold and previous is not None and (
+            assessment["score"]>=previous_score+10 or
+            band_rank.get(assessment["band"],0)>band_rank.get(previous.band,0))
+        notify=(crossed or escalated) and os.getenv("EARLY_WARNING_ALERTS_ENABLED","false").lower()=="true" and os.getenv("ALERTS_ENABLED","false").lower()=="true"
+
+        snapshot=EarlyWarningSnapshot(
+            created_at=now,score=assessment["score"],band=assessment["band"],
+            confidence=assessment["confidence"],coverage=assessment["coverage"],
+            metrics=json.dumps(metrics,ensure_ascii=False),
+            signals=json.dumps(assessment["signals"],ensure_ascii=False),
+            alert_triggered=False,baseline_mature=assessment["baseline_mature"],
+            method_version=assessment["method_version"])
+        session.add(snapshot)
+        session.query(EarlyWarningSnapshot).filter(
+            EarlyWarningSnapshot.created_at<now-timedelta(days=90)).delete(synchronize_session=False)
+        session.commit()
+        snapshot_id=snapshot.id
+
+    alert_created=False
+    if notify:
+        labels="; ".join(signal["label"] for signal in assessment["signals"])
+        details=("CyberPulse detected converging public-source threat signals. Early-warning index: "+
+            str(assessment["score"])+"/100 ("+assessment["band"]+"); evidence confidence: "+
+            str(assessment["confidence"])+"/100. Signals: "+labels+". "+
+            "This is a heuristic triage warning, not a prediction, confirmed incident or attribution.")
+        evidence=[{
+            "label":signal["label"],"detail":signal["detail"],
+            "source":"CyberPulse Early Warning Engine","signal":signal["key"],
+            "source_count":metrics["active_sources_24h"],
+            "confidence_score":assessment["confidence"],
+        } for signal in assessment["signals"]]
+        identity="early-warning:"+now.strftime("%Y%m%dT%H%M%S")+":"+str(assessment["score"])
+        severity="critical" if assessment["band"]=="critical" else "high" if assessment["band"]=="high" else "medium"
+        alert_created=_persist_campaign_alert(
+            "early_warning_global",severity,
+            "Early warning: multi-signal threat activity increasing",
+            details,None,evidence,identity)
+        if alert_created:
+            with Session() as session:
+                stored=session.get(EarlyWarningSnapshot,snapshot_id)
+                if stored:
+                    stored.alert_triggered=True
+                    session.commit()
+
+    logging.info("Early warning assessment: score=%.1f band=%s confidence=%.1f coverage=%.1f signals=%d alert=%s",
+        assessment["score"],assessment["band"],assessment["confidence"],assessment["coverage"],
+        len(assessment["signals"]),alert_created)
+    return True
+
+
 def run_cycle():
     """Run collectors in dependency order and persist a cycle-level health summary."""
     started_at=datetime.now(timezone.utc)
@@ -1255,6 +1383,7 @@ def run_cycle():
         ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent),
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
         ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event),
+        ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot),
     ]
     outcomes=[]
     try:
