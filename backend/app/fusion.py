@@ -479,6 +479,45 @@ def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
                         "Published ATT&CK campaigns are contextual references, not inferred attribution."]}
 
 
+
+
+@router.get("/risk-deltas")
+def fusion_risk_deltas(limit: int = Query(100, ge=1, le=500),
+                       direction: str | None = Query(None, max_length=24),
+                       db: Session = Depends(get_db)):
+    """Read-only current risk movement by global, organization, country and sector."""
+    if direction not in {None, "baseline", "increased", "decreased", "stable"}:
+        direction = None
+    rows = db.execute(text("""
+        SELECT entity_key,entity_type,entity_name,previous_score,current_score,delta,
+               direction,coverage,last_alerted_score,last_alerted_at,evidence,history,updated_at
+        FROM risk_delta_states
+        WHERE (:direction IS NULL OR direction=:direction)
+        ORDER BY ABS(delta) DESC, updated_at DESC
+        LIMIT :limit
+    """), {"direction": direction, "limit": limit}).mappings().all()
+    items=[]
+    for row in rows:
+        item=dict(row)
+        for key in ("evidence","history"):
+            value=item.get(key)
+            if isinstance(value,str):
+                try:item[key]=json.loads(value)
+                except ValueError:item[key]=[] if key=="history" else {}
+        for key in ("last_alerted_at","updated_at"):
+            if item.get(key) is not None:item[key]=item[key].isoformat()
+        items.append(item)
+    counts=db.execute(text("""
+        SELECT COUNT(*) AS total,
+          COUNT(*) FILTER (WHERE direction='increased') AS increased,
+          COUNT(*) FILTER (WHERE direction='decreased') AS decreased,
+          COUNT(*) FILTER (WHERE direction='baseline') AS baseline
+        FROM risk_delta_states
+    """)).mappings().first()
+    return {"items":items,"total":counts["total"],"increased":counts["increased"],
+        "decreased":counts["decreased"],"baseline":counts["baseline"],
+        "methodology":"Deltas compare consecutive successful strategic snapshots. Alert thresholds accumulate from the last emitted alert. Unassessed or absent entities are not converted to zero; scores are heuristic index points, not probabilities."}
+
 @router.get("/alert-events")
 def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
                         severity: str | None = Query(None, max_length=24),
