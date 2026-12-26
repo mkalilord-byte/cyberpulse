@@ -204,6 +204,23 @@ with collector_main.Session() as session:
     assert session.query(collector_main.CollectorRun).filter_by(
         source_name="CI schema smoke"
     ).count() == 1
+    collector_main.upsert_ioc(session, "198.51.100.77", "CI Feed A", "ip",
+        "malware", "TestFamily", 80, now - timedelta(days=1), now,
+        "https://example.invalid/feed-a", ["ci"], "ci-runner")
+    collector_main.upsert_ioc(session, "198.51.100.77", "CI Feed B", "ip",
+        "malware", "TestFamily", 70, now - timedelta(days=2), now,
+        "https://example.invalid/feed-b", ["ci-second"], "ci-runner")
+    session.commit()
+    observed_ioc = session.query(collector_main.IOC).filter_by(ioc_value="198.51.100.77").one()
+    observations = session.query(collector_main.IOCSourceObservation).filter_by(ioc_id=observed_ioc.id).all()
+    assert {row.source_name for row in observations} == {"CI Feed A", "CI Feed B"}
+    assert len(observations) == 2
+    collector_main.update_ioc_reputation()
+    session.refresh(observed_ioc)
+    assert observed_ioc.source_count == 2
+    evidence = __import__("json").loads(observed_ioc.scoring_evidence)
+    assert evidence["source_count_basis"] == "distinct_persisted_source_observations"
+    assert len(evidence["source_observations"]) == 2
 
 clean_engine.dispose()
 print("PostgreSQL migration and collector smoke tests passed (fresh + legacy schemas).")
