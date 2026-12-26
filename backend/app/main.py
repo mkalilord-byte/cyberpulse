@@ -86,6 +86,21 @@ async def lifespan(app: FastAPI):
         )""")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_updated_at ON risk_delta_states(updated_at DESC)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_direction ON risk_delta_states(direction)")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS early_warning_snapshots (
+            id BIGSERIAL PRIMARY KEY,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            score DOUBLE PRECISION NOT NULL DEFAULT 0,
+            band VARCHAR(24) NOT NULL DEFAULT 'watch',
+            confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
+            coverage DOUBLE PRECISION NOT NULL DEFAULT 0,
+            metrics TEXT NOT NULL DEFAULT '{}',
+            signals TEXT NOT NULL DEFAULT '[]',
+            alert_triggered BOOLEAN NOT NULL DEFAULT FALSE,
+            baseline_mature BOOLEAN NOT NULL DEFAULT FALSE,
+            method_version VARCHAR(32) NOT NULL DEFAULT 'early-warning-v1'
+        )""")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_early_warning_created_at ON early_warning_snapshots(created_at DESC)")
+
     yield
 
 
