@@ -137,6 +137,11 @@ with legacy_engine.begin() as connection:
         "VALUES ('legacy-preserved-event', 'Legacy feed', 'news', 'Legacy event survives migration', '', "
         "'https://example.invalid/legacy', 'info', 'high', NOW())"
     ))
+    connection.execute(text(
+        "INSERT INTO iocs (ioc_value, ioc_type, source_name, threat_type, tags, first_seen, last_seen, created_at, updated_at) "
+        "VALUES ('legacy-multi-source.example', 'domain', 'ThreatFox | URLhaus', 'malware', '[]', "
+        "NOW() - INTERVAL '3 days', NOW() - INTERVAL '1 day', NOW(), NOW())"
+    ))
     connection.execute(text("""
         CREATE TABLE alert_events (
             id BIGSERIAL PRIMARY KEY,
@@ -168,6 +173,13 @@ with legacy_engine.connect() as connection:
     assert connection.execute(text(
         "SELECT title FROM alert_events WHERE fingerprint='legacy-alert-preserved'"
     )).scalar_one() == "Legacy alert survives migration"
+    legacy_ioc_id = connection.execute(text(
+        "SELECT id FROM iocs WHERE ioc_value='legacy-multi-source.example'"
+    )).scalar_one()
+    legacy_sources = set(connection.execute(text(
+        "SELECT source_name FROM ioc_source_observations WHERE ioc_id=:ioc_id"
+    ), {"ioc_id": legacy_ioc_id}).scalars().all())
+    assert legacy_sources == {"ThreatFox", "URLhaus"}, legacy_sources
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
     assert {"cvss_score", "cvss_severity", "epss_score", "epss_percentile", "enrichment_checked_at"} <= event_columns
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
