@@ -187,6 +187,7 @@ class EarlyWarningEntityState(Base):
     strategic_delta:Mapped[float|None]=mapped_column(Float,nullable=True)
     metrics:Mapped[str]=mapped_column(Text,default="{}")
     signals:Mapped[str]=mapped_column(Text,default="[]")
+    evidence:Mapped[str]=mapped_column(Text,default="[]")
     history:Mapped[str]=mapped_column(Text,default="[]")
     updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
 
@@ -1486,6 +1487,13 @@ def evaluate_entity_early_warnings():
             row.strategic_score=candidate.get("strategic_score");row.strategic_delta=candidate.get("strategic_delta")
             row.metrics=json.dumps(metrics,ensure_ascii=False)
             row.signals=json.dumps(assessment["signals"],ensure_ascii=False)
+            row.evidence=json.dumps([{
+                "title":event.title,"source":event.source_name,"category":event.category,
+                "url":event.url if (event.url or "").startswith(("https://","http://")) else None,
+                "collected_at":event.collected_at.isoformat() if event.collected_at else None,
+                "severity":event.cvss_severity or event.severity,
+                "cvss_score":event.cvss_score
+            } for event in sorted(recent,key=lambda item:item.collected_at or cutoff,reverse=True)[:5]],ensure_ascii=False)
             row.history=json.dumps(history[-30:],ensure_ascii=False);row.updated_at=now
             updated+=1
         session.commit()
