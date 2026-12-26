@@ -1095,6 +1095,13 @@ def evaluate_risk_deltas(payload):
                 "event_count":item["event_count"],
             }]
             identity=key+":"+str(state.last_alerted_score)+":"+str(item["score"])
+            fingerprint=hashlib.sha256(("strategic_risk_delta:"+identity).encode()).hexdigest()
+            existing=session.query(AlertEvent).filter_by(fingerprint=fingerprint).first()
+            if existing:
+                # Recover safely if a process stopped after alert persistence but before state commit.
+                state.last_alerted_score=item["score"]
+                state.last_alerted_at=existing.created_at
+                continue
             if _persist_campaign_alert(
                 "strategic_risk_delta",severity,title,detail,None,evidence,identity
             ):
