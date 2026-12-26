@@ -113,6 +113,7 @@ CI exercises both an empty PostgreSQL database and a representative pre-migratio
 Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or Telegram variables in `.env`. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
 
 ## Data quality
+- `GET /api/intelligence/data-quality` reports IOC scoring coverage, missing/out-of-range scores, malformed evidence and indicators whose source reliability includes unassessed feeds. Provisional neutral source values are explicitly separated from known feed ratings.
 - RSS stories are classified as `news` and are not proof that an incident is ongoing or confirmed.
 - CISA KEV entries are vulnerabilities known to be exploited in the wild; `dateAdded` is the catalog addition date, not necessarily first exploitation.
 - CVSS is the NVD severity score; EPSS is a probability estimate of exploitation activity in the next 30 days. They are different measures and neither replaces the CISA KEV exploitation flag.
