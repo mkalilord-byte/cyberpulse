@@ -50,3 +50,13 @@ def test_ioc_key_uses_normalized_indicator_not_database_row_id():
     first = alert_correlation_key("high-confidence IOC", "EXAMPLE.COM", "confidence 90", identity="ioc:1")
     second = alert_correlation_key("high-confidence IOC", "example.com", "confidence 95", identity="ioc:2")
     assert first == second == "ioc:example.com"
+
+
+def test_ioc_text_metrics_and_source_diversity_contribute_when_structured_fields_are_absent():
+    single = assess_alert_priority("high-confidence IOC", "high", "example.test",
+                                   "reputation: 95; confidence: 80; sources: ThreatFox")
+    corroborated = assess_alert_priority("high-confidence IOC", "high", "example.test",
+                                         "reputation: 95; confidence: 80; sources: ThreatFox | URLhaus")
+    assert corroborated["priority_score"] > single["priority_score"]
+    assert any("IOC reputation" in x for x in corroborated["priority_reasons"])
+    assert any("source corroboration" in x for x in corroborated["priority_reasons"])
