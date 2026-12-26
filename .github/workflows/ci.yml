@@ -41,6 +41,62 @@ jobs:
       - name: Run strategic risk unit tests
         run: pytest -q
 
+  postgres-integration:
+    name: PostgreSQL startup and API smoke test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cyberpulse
+          POSTGRES_PASSWORD: cyberpulse_ci_password
+          POSTGRES_DB: cyberpulse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cyberpulse -d cyberpulse"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://cyberpulse:cyberpulse_ci_password@localhost:5432/cyberpulse
+      PYTHONPATH: backend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend dependencies and test client
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt httpx
+      - name: Start API against PostgreSQL and verify schema
+        run: |
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from sqlalchemy import inspect
+          from app.db import engine
+          from app.main import app
+
+          with TestClient(app) as client:
+              response = client.get("/api/health")
+              assert response.status_code == 200, response.text
+              assert response.json().get("database") == "connected", response.json()
+              tables = set(inspect(engine).get_table_names())
+              required = {
+                  "events", "iocs", "attack_objects", "attack_relationships",
+                  "strategic_risk_snapshots", "alert_events",
+                  "alert_channel_deliveries", "campaign_lifecycle_states",
+              }
+              missing = sorted(required - tables)
+              assert not missing, f"Missing PostgreSQL tables: {missing}"
+              print(f"PostgreSQL API smoke test passed; {len(tables)} tables present.")
+          PY
+
   frontend:
     name: Frontend TypeScript and production build
     runs-on: ubuntu-latest
