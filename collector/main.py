@@ -406,10 +406,15 @@ def _persist_campaign_alert(category,severity,title,message,hypothesis_id,eviden
         if grouped:
             previous_severity=grouped.severity or "info"
             previous_priority=float(grouped.priority_score or 0)
-            escalated=(severity_rank.get(severity,0)>severity_rank.get(previous_severity,0) or
-                ("early_warning" in str(category).casefold() and
-                 assessment["priority_score"]>=previous_priority+10))
             stored=_campaign_json(grouped.evidence,[])
+            previous_warning_score=max([float(item.get("early_warning_score",0) or 0)
+                for item in stored if isinstance(item,dict)] or [0.0])
+            current_warning_score=max([float(item.get("early_warning_score",0) or 0)
+                for item in evidence if isinstance(item,dict)] or [0.0])
+            escalated=(severity_rank.get(severity,0)>severity_rank.get(previous_severity,0) or
+                ("early_warning" in str(category).casefold() and (
+                    assessment["priority_score"]>=previous_priority+10 or
+                    current_warning_score>=previous_warning_score+10)))
             known={json.dumps(item,sort_keys=True,ensure_ascii=False) for item in stored if isinstance(item,dict)}
             for item in evidence:
                 if isinstance(item,dict):
@@ -1346,6 +1351,8 @@ def evaluate_early_warning():
             "source":"CyberPulse Early Warning Engine","signal":signal["key"],
             "source_count":metrics["active_sources_24h"],
             "confidence_score":assessment["confidence"],
+            "early_warning_score":assessment["score"],
+            "early_warning_band":assessment["band"],
         } for signal in assessment["signals"]]
         identity="early-warning:"+now.strftime("%Y%m%dT%H%M%S")+":"+str(assessment["score"])
         severity="critical" if assessment["band"]=="critical" else "high" if assessment["band"]=="high" else "medium"
