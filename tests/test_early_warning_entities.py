@@ -1,3 +1,7 @@
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
 from early_warning_entities import assess_entity_warning, technology_mentions
 
 
