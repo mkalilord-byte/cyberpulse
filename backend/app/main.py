@@ -157,6 +157,7 @@ def collector_runtime_health(db: Session = Depends(get_db)):
         "ThreatFox", "URLhaus", "MalwareBazaar", "IOC reputation scoring",
         "Intelligence correlation rebuild", "IOC and campaign alert evaluation",
         "Campaign Alerting and Early Warning", "Alert channel retry",
+        "Cyber Threat Early Warning assessment", "Entity-level Threat Early Warning",
     ]
     source_rows = []
     for name in expected:

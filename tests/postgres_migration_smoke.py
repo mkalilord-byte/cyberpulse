@@ -32,17 +32,23 @@ with TestClient(app) as client:
     assert delta.status_code == 200, delta.text
     assert delta.json().get("comparison_available") is False, delta.json()
     assert delta.json().get("available_snapshots") == 0, delta.json()
+    early_warning = client.get("/api/fusion/early-warning")
+    assert early_warning.status_code == 200, early_warning.text
+    assert early_warning.json().get("latest") is None, early_warning.json()
+    entity_warning = client.get("/api/fusion/early-warning/entities")
+    assert entity_warning.status_code == 200, entity_warning.text
 
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261226_0001", revision
+    assert revision == "20261226_0002", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
         "intelligence_correlations", "collector_runs", "collector_runtime_status",
         "campaign_lifecycle_states", "alert_deliveries", "alert_events",
         "alert_channel_deliveries", "strategic_risk_snapshots", "risk_delta_states",
+        "early_warning_snapshots", "early_warning_entity_states",
     }
     assert expected <= tables, sorted(expected - tables)
 
