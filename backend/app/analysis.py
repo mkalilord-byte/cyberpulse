@@ -301,6 +301,7 @@ def analysis_hypotheses(limit: int = Query(40, ge=1, le=100),
             "entity_count": len(component), "entity_kinds": dict(kinds),
             "evidence_family_count": len(families), "evidence_families": families,
             "edge_count": len(component_edges), "entities": members, "evidence": evidence,
+            "campaign_evidence_quality": summarize_campaign_evidence(component_edges),
             "first_observed": timestamps[0] if timestamps else None,
             "last_observed": timestamps[-1] if timestamps else None,
             "assessment": "Multi-family evidence lead for analyst review; no incident, campaign or actor attribution is asserted.",
@@ -328,7 +329,7 @@ def analysis_entity(kind: str, entity_id: int, db: Session = Depends(_db)):
 
 
 # Sprint D: quality-scored, deduplicated correlation review
-from .correlation_quality import assess_correlation_quality, deduplicate_correlation_edges
+from .correlation_quality import assess_correlation_quality, deduplicate_correlation_edges, summarize_campaign_evidence
 
 
 @router.get("/quality")
