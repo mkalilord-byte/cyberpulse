@@ -9,6 +9,7 @@ from alert_rules import assess_vulnerability_alert, format_alert_message
 from risk_delta import risk_entities, assess_risk_delta
 from alert_intelligence import assess_alert_priority, alert_correlation_key
 from early_warning import assess_early_warning
+from early_warning_entities import assess_entity_warning, technology_mentions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -172,6 +173,22 @@ class EarlyWarningSnapshot(Base):
     alert_triggered:Mapped[bool]=mapped_column(Boolean,default=False)
     baseline_mature:Mapped[bool]=mapped_column(Boolean,default=False)
     method_version:Mapped[str]=mapped_column(String(32),default="early-warning-v1")
+
+class EarlyWarningEntityState(Base):
+    __tablename__="early_warning_entity_states"
+    entity_key:Mapped[str]=mapped_column(String(240),primary_key=True)
+    entity_type:Mapped[str]=mapped_column(String(32),index=True)
+    entity_name:Mapped[str]=mapped_column(String(500),index=True)
+    score:Mapped[float]=mapped_column(Float,default=0)
+    band:Mapped[str]=mapped_column(String(24),default="watch",index=True)
+    confidence:Mapped[float]=mapped_column(Float,default=0)
+    coverage:Mapped[float]=mapped_column(Float,default=0)
+    strategic_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    strategic_delta:Mapped[float|None]=mapped_column(Float,nullable=True)
+    metrics:Mapped[str]=mapped_column(Text,default="{}")
+    signals:Mapped[str]=mapped_column(Text,default="[]")
+    history:Mapped[str]=mapped_column(Text,default="[]")
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
 
 class CollectorRun(Base):
     __tablename__="collector_runs"
@@ -1380,6 +1397,90 @@ def evaluate_early_warning():
     return True
 
 
+def evaluate_entity_early_warnings():
+    """Persist per-entity early warnings for organizations, sectors, countries and technologies."""
+    if os.getenv("EARLY_WARNING_ENABLED","true").lower()!="true":
+        return False
+    now=datetime.now(timezone.utc); cutoff=now-timedelta(hours=24); baseline_cutoff=now-timedelta(days=7)
+    with Session() as session:
+        events=session.query(Event).filter(Event.collected_at>=baseline_cutoff).all()
+        states=session.query(RiskDeltaState).filter(
+            RiskDeltaState.entity_type.in_(["organization","sector","country"])
+        ).all()
+        candidates={}
+        for state in states:
+            candidates[(state.entity_type,state.entity_key)]={
+                "name":state.entity_name,"strategic_score":state.current_score,
+                "strategic_delta":state.delta if state.direction=="increased" else None,
+                "events":[event for event in events if re.search(
+                    r"(?<![A-Za-z0-9])"+re.escape(state.entity_name or "")+r"(?![A-Za-z0-9])",
+                    (event.title or "")+" "+(event.summary or ""),re.I)]
+            }
+        technology_events={}
+        for event in events:
+            if event.category!="vulnerability":continue
+            for product in technology_mentions((event.title or "")+" "+(event.summary or "")):
+                technology_events.setdefault(product,[]).append(event)
+        for product,matched in technology_events.items():
+            candidates[("technology","technology:"+re.sub(r"[^a-z0-9]+","-",product.casefold()).strip("-"))]={
+                "name":product,"strategic_score":None,"strategic_delta":None,"events":matched}
+        updated=0
+        for (entity_type,key),candidate in candidates.items():
+            matched=candidate["events"]
+            recent=[event for event in matched if event.collected_at and event.collected_at>=cutoff]
+            previous=[event for event in matched if event.collected_at and baseline_cutoff<=event.collected_at<cutoff]
+            if not matched and not candidate.get("strategic_delta"):
+                continue
+            event_ids=[event.id for event in recent]
+            correlations=session.query(IntelligenceCorrelation).filter(
+                IntelligenceCorrelation.event_id.in_(event_ids),
+                IntelligenceCorrelation.ioc_id.isnot(None)
+            ).all() if event_ids else []
+            ioc_ids={row.ioc_id for row in correlations if row.ioc_id}
+            iocs=session.query(IOC).filter(IOC.id.in_(ioc_ids)).all() if ioc_ids else []
+            high_iocs=sum(1 for ioc in iocs if (ioc.reputation_score or 0)>=float(os.getenv("EARLY_WARNING_IOC_REPUTATION_MIN","90")))
+            campaign_rows=session.query(CampaignLifecycleState).filter(
+                CampaignLifecycleState.status.in_(["emerging","strengthening"]),
+                CampaignLifecycleState.updated_at>=cutoff
+            ).all()
+            campaigns=sum(1 for item in campaign_rows if re.search(
+                r"(?<![A-Za-z0-9])"+re.escape(candidate["name"])+r"(?![A-Za-z0-9])",
+                item.label or "",re.I))
+            sources={event.source_name for event in recent if event.source_name}
+            sources.update(ioc.source_name for ioc in iocs if ioc.source_name)
+            metrics={
+                "event_count_24h":len(recent),"baseline_events_daily":round(len(previous)/6.0,2),
+                "kev_added_24h":sum(1 for event in recent if "cisa kev" in (event.source_name or "").casefold()),
+                "critical_vulns_24h":sum(1 for event in recent if event.category=="vulnerability" and (event.cvss_score or 0)>=9),
+                "high_confidence_iocs_24h":high_iocs,"campaigns_24h":campaigns,
+                "active_sources_24h":len(sources),"matched_event_count_7d":len(matched),
+                "matched_event_ids_24h":event_ids[:100],
+                "matching_ioc_count":len(iocs)
+            }
+            assessment=assess_entity_warning(metrics,candidate.get("strategic_score"),candidate.get("strategic_delta"))
+            row=session.get(EarlyWarningEntityState,key)
+            if row is None:
+                row=EarlyWarningEntityState(entity_key=key,entity_type=entity_type,entity_name=candidate["name"])
+                session.add(row)
+                history=[]
+            else:
+                try:history=json.loads(row.history or "[]")
+                except (TypeError,ValueError):history=[]
+            history.append({"at":now.isoformat(),"score":assessment["score"],"band":assessment["band"],
+                "confidence":assessment["confidence"],"coverage":assessment["coverage"]})
+            row.entity_type=entity_type;row.entity_name=candidate["name"]
+            row.score=assessment["score"];row.band=assessment["band"]
+            row.confidence=assessment["confidence"];row.coverage=assessment["coverage"]
+            row.strategic_score=candidate.get("strategic_score");row.strategic_delta=candidate.get("strategic_delta")
+            row.metrics=json.dumps(metrics,ensure_ascii=False)
+            row.signals=json.dumps(assessment["signals"],ensure_ascii=False)
+            row.history=json.dumps(history[-30:],ensure_ascii=False);row.updated_at=now
+            updated+=1
+        session.commit()
+    logging.info("Entity early-warning assessment updated %d organization/sector/country/technology profiles",updated)
+    return True
+
+
 def run_cycle():
     """Run collectors in dependency order and persist a cycle-level health summary."""
     started_at=datetime.now(timezone.utc)
@@ -1403,6 +1504,7 @@ def run_cycle():
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
         ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event),
         ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot),
+        ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState),
     ]
     outcomes=[]
     try:
