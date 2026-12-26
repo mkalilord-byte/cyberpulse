@@ -239,7 +239,7 @@ def initialize_database():
         "collector_runs","collector_runtime_status","campaign_lifecycle_states",
         "alert_deliveries","alert_events","alert_channel_deliveries",
         "strategic_risk_snapshots","risk_delta_states",
-        "early_warning_snapshots","early_warning_entity_states",
+        "early_warning_snapshots","early_warning_entity_states","ioc_source_observations",
     }
     while True:
         attempt+=1
