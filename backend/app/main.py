@@ -75,6 +75,7 @@ async def lifespan(app: FastAPI):
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )""")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_updated_at ON risk_delta_states(updated_at DESC)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_direction ON risk_delta_states(direction)")
     yield
 
 
