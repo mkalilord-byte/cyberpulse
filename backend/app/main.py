@@ -65,6 +65,16 @@ async def lifespan(app: FastAPI):
             payload JSONB NOT NULL
         )""")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_strategic_risk_snapshots_generated_at ON strategic_risk_snapshots(generated_at DESC)")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS risk_delta_states (
+            entity_key VARCHAR(180) PRIMARY KEY, entity_type VARCHAR(32) NOT NULL,
+            entity_name VARCHAR(500) NOT NULL, previous_score DOUBLE PRECISION NULL,
+            current_score DOUBLE PRECISION NOT NULL, delta DOUBLE PRECISION NOT NULL DEFAULT 0,
+            direction VARCHAR(24) NOT NULL DEFAULT 'baseline', coverage DOUBLE PRECISION NOT NULL DEFAULT 0,
+            last_alerted_score DOUBLE PRECISION NULL, last_alerted_at TIMESTAMPTZ NULL,
+            evidence TEXT NOT NULL DEFAULT '{}', history TEXT NOT NULL DEFAULT '[]',
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_updated_at ON risk_delta_states(updated_at DESC)")
     yield
 
 
