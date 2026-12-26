@@ -294,3 +294,38 @@ docker-compose.yml
 - The API process caches the expensive strategic snapshot for 90 seconds and shares it between the overview and executive-report endpoints. This reduces repeated full-corpus calculations while allowing new collector data to appear after the short cache window. The cache is process-local and is not a historical data store.
 - An executive brief can be generated from the dashboard or GET /api/strategic-risk/report. Automatic daily or weekly executive briefs can be delivered through the existing dashboard, Telegram, email and webhook channels. Telegram messages use real line breaks and distinguish assessed organization/country indices from unassessed text mentions. Configure STRATEGIC_RISK_REPORTS_ENABLED=true and STRATEGIC_RISK_REPORT_FREQUENCY=daily (or weekly). Delivery remains subject to ALERTS_ENABLED=true and the existing per-channel switches/credentials. The period key prevents repeated delivery within the same day/week.
 - Strategic reports are informational public-source intelligence, not an assessment of an organization's internal security posture. Keep all alert credentials in the untracked .env.
+
+
+## Advanced Threat Intelligence — Phase 6
+
+Phase 6 adds CVE-centric exploit evidence and enriched ATT&CK malware/software profiles.
+
+### Exploit Intelligence API
+
+- `GET /api/advanced-intel/exploits` — CVE aggregation with CVSS, EPSS, CISA KEV and Exploit-DB evidence.
+- `GET /api/advanced-intel/exploits?q=CVE-2026-12345` — search CVE identifiers, event titles, summaries and sources.
+- `GET /api/advanced-intel/exploits?status=known_exploited` — filter confirmed known-exploitation records from CISA KEV.
+- `GET /api/advanced-intel/exploits?status=public_exploit_reference` — filter public Exploit-DB references.
+- `GET /api/advanced-intel/coverage` — source and dataset coverage counters.
+
+Evidence semantics are intentionally distinct:
+- **CISA KEV** is treated as known exploitation in the wild.
+- **Exploit-DB** is treated as a public exploit reference; it does not prove exploitation in the wild.
+- Missing matches mean no evidence in the currently collected sources, not proof that no exploit exists.
+
+The vulnerability component of the Strategic Risk Engine now considers public Exploit-DB references alongside CVSS, EPSS and CISA KEV. Its internal vulnerability-component weights are CVSS 50%, EPSS 25%, CISA KEV 15% and public Exploit-DB reference 10% (the reference signal is capped at 75/100), renormalized over available evidence. The overall strategic index dimensions remain unchanged.
+
+### Malware Intelligence 2.0 API
+
+- `GET /api/advanced-intel/malware` — ATT&CK malware and tool profiles enriched with exact, case-insensitive IOC malware-family and alias matches.
+- `GET /api/advanced-intel/malware?q=LockBit` — search malware names and aliases.
+
+Profiles include IOC counts, source diversity, reputation summaries, observation recency and documented ATT&CK relationships. Exact malware labels and framework relationships are contextual leads only; they do not prove infection, sample execution or actor attribution.
+
+The dashboard exposes these capabilities under **Advanced Threat Intel**. All views are bounded and read-only; the existing collector remains responsible for source ingestion.
+
+- `GET /api/advanced-intel/attack-coverage` — aggregate explicit ATT&CK technique references and stored event-to-technique correlations by tactic, with source evidence and limitations.
+
+ATT&CK coverage is a measure of technique mapping in collected public intelligence, not the defensive detection coverage of an organization. Unmapped events are not treated as proof that no technique applies.
+
+- `GET /api/advanced-intel/campaigns` — ATT&CK campaign profiles with separately reported framework relationships and stored event/IOC correlation evidence. Assessment states distinguish `telemetry_linked`, `framework_context_only` and `unassessed`; no actor attribution is inferred.

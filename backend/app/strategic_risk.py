@@ -38,12 +38,15 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None, requir
         if event.category != "vulnerability":
             continue
         factors, factor_weights = [], []
+        source_name = (event.source_name or "").casefold()
         if event.cvss_score is not None:
-            factors.append(max(0.0, min(10.0, float(event.cvss_score))) * 10); factor_weights.append(0.55)
+            factors.append(max(0.0, min(10.0, float(event.cvss_score))) * 10); factor_weights.append(0.50)
         if event.epss_score is not None:
-            factors.append(max(0.0, min(1.0, float(event.epss_score))) * 100); factor_weights.append(0.30)
-        if "CISA KEV" in (event.source_name or ""):
+            factors.append(max(0.0, min(1.0, float(event.epss_score))) * 100); factor_weights.append(0.25)
+        if "cisa kev" in source_name:
             factors.append(100.0); factor_weights.append(0.15)
+        if "exploit-db" in source_name:
+            factors.append(75.0); factor_weights.append(0.10)
         if factors:
             vuln_scores.append(sum(v*w for v,w in zip(factors,factor_weights))/sum(factor_weights))
     if vuln_scores:
@@ -59,7 +62,7 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None, requir
         parts["critical_exposure"] = round(100.0*critical/len(events),1)
     signal_event_ids=set()
     for event in events:
-        if event.category=="vulnerability" and (event.cvss_score is not None or event.epss_score is not None or "CISA KEV" in (event.source_name or "")):
+        if event.category=="vulnerability" and (event.cvss_score is not None or event.epss_score is not None or "cisa kev" in (event.source_name or "").casefold() or "exploit-db" in (event.source_name or "").casefold()):
             signal_event_ids.add(event.id)
         if (iocs_by_event or {}).get(event.id) or (campaigns_by_event or {}).get(event.id) or (event.cvss_severity or event.severity or "").lower()=="critical":
             signal_event_ids.add(event.id)
@@ -74,7 +77,7 @@ def _risk_for_events(events, iocs_by_event=None, campaigns_by_event=None, requir
         "evidence":{"events":len(events),"vulnerability_events":sum(1 for e in events if e.category=="vulnerability"),
         "critical_events":critical,"linked_iocs":len(linked_iocs),"scored_iocs":len(scored_iocs),
         "campaign_links":campaign_count},
-        "method":"Weighted mean of available dimensions: vulnerability 45% (CVSS 55%, EPSS 30%, CISA KEV 15% within component); IOC reputation 25%; campaign-link density 20%; critical-event share 10%. Weights are renormalized over available dimensions. Heuristic index, not probability or confirmed compromise."}
+        "method":"Weighted mean of available dimensions: vulnerability 45% (CVSS 50%, EPSS 25%, CISA KEV 15%, public Exploit-DB reference 10% capped at 75/100 within component); IOC reputation 25%; campaign-link density 20%; critical-event share 10%. Weights are renormalized over available dimensions. Heuristic index, not probability or confirmed compromise."}
 
 
 def _event_match(text_value, aliases):

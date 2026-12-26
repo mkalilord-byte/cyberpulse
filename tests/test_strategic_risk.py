@@ -56,8 +56,8 @@ def test_vulnerability_component_uses_available_cvss_epss_and_kev():
     )
     result = _risk_for_events([event], require_signal=True)
 
-    assert result["score"] == 91.5
-    assert result["components"]["vulnerability"] == 91.5
+    assert result["score"] == 91.7
+    assert result["components"]["vulnerability"] == 91.7
     assert result["coverage"] == 45
 
 
@@ -74,3 +74,13 @@ def test_ioc_reputation_is_counted_as_risk_evidence():
     assert result["score"] == 95.0
     assert result["components"]["ioc_exposure"] == 95.0
     assert result["coverage"] == 25
+
+
+
+def test_public_exploit_reference_contributes_to_vulnerability_signal():
+    event = make_event(category="vulnerability", source_name="Exploit-DB")
+    result = _risk_for_events([event], require_signal=True)
+
+    assert result["score"] == 75.0
+    assert result["components"]["vulnerability"] == 75.0
+    assert result["risk_signal_events"] == 1

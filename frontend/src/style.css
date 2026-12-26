@@ -475,3 +475,45 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .strategicFoot>small{color:#71879d;font-size:8px;line-height:1.5}
 @media(max-width:900px){.strategicHero{grid-template-columns:1fr}.strategicGlobalStats{grid-template-columns:repeat(3,minmax(0,1fr))}.strategicGrid{grid-template-columns:1fr}}
 @media(max-width:560px){.strategicGlobalStats{grid-template-columns:repeat(2,minmax(0,1fr))}.strategicTable>article{grid-template-columns:22px minmax(0,1fr) 75px}.strategicCounts{display:none}.strategicVulns{grid-template-columns:1fr}.strategicTabs input{max-width:none;min-width:100%}.strategicHero strong{font-size:40px}}
+
+
+/* Phase 6 — Advanced Threat Intelligence */
+.advancedThreatIntel{margin:24px 0 32px;padding:20px;background:#0a1422;border:1px solid #1c3046;border-radius:12px}
+.advancedThreatIntel>.toolbar{margin:0 0 18px}
+.advancedThreatStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0 18px}
+.advancedThreatStats>div{background:#0d1a2a;border:1px solid #243b53;border-radius:8px;padding:13px;min-width:0}
+.advancedThreatStats b{display:block;color:#e8eef8;font-size:23px}
+.advancedThreatStats span{display:block;margin-top:5px;color:#8296ac;font:8px 'DM Mono',monospace;line-height:1.5}
+.advancedThreatToolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.advancedThreatToolbar .strategicTabs{margin:8px 0}
+.advancedThreatSearch{display:flex;gap:7px;min-width:min(100%,320px);flex:1;max-width:520px}
+.advancedThreatSearch input{min-width:0;flex:1;background:#0d1b2b;border:1px solid #30475f;border-radius:6px;color:#e4edf7;padding:9px 11px;font-size:11px}
+.advancedThreatSearch button{background:#12363b;border:1px solid #27676b;border-radius:6px;color:#c8e8e5;padding:8px 14px;cursor:pointer}
+.advancedThreatSearch button:disabled{opacity:.5;cursor:wait}
+.advancedThreatSummary{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;color:#91a4ba;font:9px 'DM Mono',monospace}
+.advancedThreatSummary span{padding:6px 9px;border:1px solid #263d54;border-radius:5px;background:#0d1a29}
+.advancedThreatList{display:grid;gap:10px;margin-top:12px}
+.advancedThreatList>article{background:#0d1928;border:1px solid #24384f;border-radius:9px;padding:14px;min-width:0}
+.advancedThreatCardHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.advancedThreatCardHead>div{min-width:0}
+.advancedThreatCardHead>div>b{color:#7dc8dc;font:10px 'DM Mono',monospace}
+.advancedThreatCardHead h4{margin:5px 0;color:#e4edf7;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.threatEvidence{flex-shrink:0;border:1px solid #38536b;border-radius:5px;padding:6px 8px;color:#a8c9df;font:8px 'DM Mono',monospace;max-width:48%;text-align:right}
+.threat-known_exploited{border-color:#96565c;color:#ffaaaa}
+.threat-public_exploit_reference{border-color:#8b7045;color:#f0cb8b}
+.threat-no_exploit_evidence{border-color:#38536b;color:#9bb2c8}
+.threat-context{border-color:#526c8d;color:#b9c9e6}
+.advancedThreatMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:10px 0}
+.advancedThreatMetrics>span{display:flex;justify-content:space-between;gap:6px;background:#101f30;border:1px solid #20364d;border-radius:5px;padding:8px;color:#849bb0;font:8px 'DM Mono',monospace}
+.advancedThreatMetrics b{color:#e1edf7;font-size:10px;text-align:right}
+.advancedThreatList article>p{color:#9aadc0;font-size:10px;line-height:1.55}
+.advancedThreatList details{margin-top:10px;border-top:1px solid #21354a;padding-top:9px}
+.advancedThreatList summary{cursor:pointer;color:#79b8d1;font-size:10px}
+.advancedThreatEvidence{display:grid;gap:4px;padding:9px 0;border-bottom:1px solid #1d3044}
+.advancedThreatEvidence b{color:#dce7f3;font-size:10px;overflow-wrap:anywhere}
+.advancedThreatEvidence span,.advancedThreatEvidence p{color:#8298ad;font:9px 'DM Mono',monospace;margin:0}
+.advancedThreatEvidence a,.advancedThreatList article>a{color:#79b8d1;font-size:9px}
+.advancedThreatRelations{display:grid;gap:5px;padding:10px;margin:9px 0;background:#101e2d;border:1px solid #263d54;border-radius:6px}
+.advancedThreatRelations>b{color:#82c9c4;font:9px 'DM Mono',monospace;text-transform:uppercase}
+.advancedThreatRelations span{color:#a7b8c9;font-size:9px}
+@media(max-width:760px){.advancedThreatIntel{padding:12px}.advancedThreatStats{grid-template-columns:repeat(2,minmax(0,1fr))}.advancedThreatMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.advancedThreatCardHead{flex-direction:column}.threatEvidence{max-width:100%;text-align:left}.advancedThreatSearch{max-width:none}}

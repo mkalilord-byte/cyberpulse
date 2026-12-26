@@ -15,6 +15,7 @@ from .fusion import router as fusion_router
 from .org_intel import router as org_intel_router
 from .analysis import router as analysis_router
 from .strategic_risk import router as strategic_risk_router
+from .advanced_intel import router as advanced_intel_router
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -73,6 +74,7 @@ app.include_router(fusion_router)
 app.include_router(org_intel_router)
 app.include_router(analysis_router)
 app.include_router(strategic_risk_router)
+app.include_router(advanced_intel_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
