@@ -57,6 +57,9 @@ with TestClient(app) as client:
     assert fresh_iocs.status_code == 200, fresh_iocs.text
     assert fresh_iocs.json()["total"] == 1, fresh_iocs.json()
     assert fresh_iocs.json()["items"][0]["ioc"] == "ci-fresh.example"
+    quality_report = client.get("/api/intelligence/data-quality")
+    assert quality_report.status_code == 200, quality_report.text
+    assert quality_report.json()["ioc_scoring"]["scored"] >= 0
 
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
