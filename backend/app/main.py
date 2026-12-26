@@ -112,11 +112,13 @@ async def lifespan(app: FastAPI):
             strategic_delta DOUBLE PRECISION NULL,
             metrics TEXT NOT NULL DEFAULT '{}',
             signals TEXT NOT NULL DEFAULT '[]',
+            evidence TEXT NOT NULL DEFAULT '[]',
             history TEXT NOT NULL DEFAULT '[]',
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )""")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_early_warning_entity_type_score ON early_warning_entity_states(entity_type,score DESC)")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_early_warning_entity_updated ON early_warning_entity_states(updated_at DESC)")
+        conn.exec_driver_sql("ALTER TABLE early_warning_entity_states ADD COLUMN IF NOT EXISTS evidence TEXT NOT NULL DEFAULT '[]'")
 
     yield
 
