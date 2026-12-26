@@ -658,7 +658,7 @@ def fusion_early_warning_entities(
         entity_type=None
     rows=db.execute(text("""
         SELECT entity_key,entity_type,entity_name,score,band,confidence,coverage,
-               strategic_score,strategic_delta,metrics,signals,history,updated_at
+               strategic_score,strategic_delta,metrics,signals,evidence,history,updated_at
         FROM early_warning_entity_states
         WHERE (:entity_type IS NULL OR entity_type=:entity_type)
           AND (:q IS NULL OR entity_name ILIKE '%' || :q || '%')
@@ -668,7 +668,7 @@ def fusion_early_warning_entities(
     items=[]
     for row in rows:
         item=dict(row)
-        for key,fallback in (("metrics",{}),("signals",[]),("history",[])):
+        for key,fallback in (("metrics",{}),("signals",[]),("evidence",[]),("history",[])):
             value=item.get(key)
             if isinstance(value,str):
                 try:item[key]=json.loads(value)
