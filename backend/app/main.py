@@ -711,7 +711,7 @@ def ioc_lifecycle_list(
                               IOC.threat_type.ilike(pattern), IOC.tags.ilike(pattern)))
     rows = db.scalars(stmt.order_by(
         func.coalesce(IOC.last_seen, IOC.first_seen, IOC.updated_at).desc().nullslast(),
-        IOC.id.desc()).limit(2000).all()
+        IOC.id.desc()).limit(2000)).all()
     results = []
     now = datetime.now(timezone.utc)
     for item in rows:
