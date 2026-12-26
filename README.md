@@ -87,6 +87,18 @@ The host ports are 18080 (dashboard) and 18000 (API), deliberately avoiding the 
 
 The collector runs immediately on startup, then repeats at `COLLECTOR_INTERVAL_SECONDS`. Initial defaults are 15 minutes. NVD enrichment is rate-limited conservatively when no API key is configured; the first enrichment pass can take several minutes.
 
+## Database migrations (Alembic)
+
+The API is the single owner of database schema upgrades. On startup it runs `alembic upgrade head` before becoming healthy; the collector waits for that API health check and verifies the recorded Alembic revision and required tables before writing data. The collector no longer creates or alters database tables independently.
+
+- Existing PostgreSQL volumes are adopted by an additive baseline migration. Existing tables and records are retained; missing columns, tables and indexes are added with idempotent PostgreSQL DDL.
+- New installations are created from the same migration history.
+- Migrations are packaged in the API image under `backend/migrations`; the Alembic configuration is `backend/alembic.ini`.
+- Back up the PostgreSQL volume before upgrading any production deployment and verify the backup can be restored.
+- The initial baseline intentionally has no destructive downgrade. Future schema changes must use reviewed forward migrations; do not delete the database volume to resolve a migration issue.
+
+CI exercises both an empty PostgreSQL database and a representative pre-migration schema containing existing event and alert records, then verifies that the collector can read and write against the migrated schema.
+
 ## Notifications
 Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or Telegram variables in `.env`. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
 
