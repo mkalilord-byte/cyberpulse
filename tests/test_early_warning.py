@@ -59,3 +59,10 @@ def test_more_independent_sources_improve_coverage_and_confidence():
                                  "signal_families_24h": 3})
     assert high["coverage"] > low["coverage"]
     assert high["confidence"] > low["confidence"]
+
+
+def test_multiple_rising_strategic_risk_entities_add_an_independent_signal():
+    baseline = assess_early_warning({"kev_added_24h": 1})
+    rising = assess_early_warning({"kev_added_24h": 1, "rising_risk_entities_24h": 3})
+    assert rising["score"] > baseline["score"]
+    assert any(x["key"] == "strategic_risk_acceleration" for x in rising["signals"])
