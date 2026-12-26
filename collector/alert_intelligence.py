@@ -67,7 +67,13 @@ def assess_alert_priority(category, severity, title, message, evidence=None):
         reasons.append("EPSS %.1f%% evidence (+%.1f)" % (epss * 100, bonus))
 
     reputation = _first_numeric(items, "reputation_score", "reputation")
+    if reputation is None:
+        match = re.search(r"reputation(?:_score)?\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)", blob)
+        reputation = _number(match.group(1)) if match else None
     confidence = _first_numeric(items, "confidence_score", "confidence")
+    if confidence is None:
+        match = re.search(r"confidence(?:_score)?\\s*[:=]\\s*(\\d+(?:\\.\\d+)?)", blob)
+        confidence = _number(match.group(1)) if match else None
     if reputation is not None and 0 <= reputation <= 100:
         bonus = min(8.0, reputation * 0.08)
         score += bonus
@@ -78,6 +84,10 @@ def assess_alert_priority(category, severity, title, message, evidence=None):
         reasons.append("Evidence confidence %.0f/100 (+%.1f)" % (confidence, bonus))
 
     source_count = _first_numeric(items, "source_count", "sources_count")
+    if source_count is None:
+        match = re.search(r"sources?\\s*[:=]\\s*([^;\\n]+)", blob)
+        if match:
+            source_count = len({part.strip() for part in re.split(r"\\s*[|,]\\s*", match.group(1)) if part.strip()})
     if source_count is not None and source_count > 1:
         bonus = min(5.0, (source_count - 1) * 2.0)
         score += bonus
