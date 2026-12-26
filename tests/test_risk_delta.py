@@ -1,96 +1,109 @@
-from pathlib import Path
-import sys
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
-from risk_delta import assess_risk_delta, compare_risk_snapshots, risk_entities
+from app.risk_delta import compare_snapshots
 
 
-def snapshot(global_score=50, global_coverage=80, organizations=None, countries=None, sectors=None):
+def snapshot(global_score=50, orgs=None, countries=None, sectors=None):
     return {
-        "global": {"score": global_score, "coverage": global_coverage, "level": "medium"},
-        "organizations": organizations or [],
+        "generated_at": "2026-12-25T00:00:00+00:00",
+        "global": {
+            "score": global_score,
+            "level": "moderate" if global_score is not None else "unassessed",
+            "coverage": 45 if global_score is not None else 0,
+            "assessment_status": "assessed" if global_score is not None else "insufficient_evidence",
+            "event_count": 10,
+        },
+        "organizations": orgs or [],
         "countries": countries or [],
         "sectors": sectors or [],
     }
 
 
-def test_first_snapshot_only_establishes_baseline():
-    changes = compare_risk_snapshots(None, snapshot())
-    assert len(changes) == 1
-    assert changes[0]["direction"] == "baseline"
-    assert changes[0]["alert"] is False
+def org(slug, name, score, status="assessed", events=4):
+    return {
+        "slug": slug,
+        "name": name,
+        "score": score,
+        "level": "high" if score is not None else "unassessed",
+        "assessment_status": status,
+        "coverage": 45 if score is not None else 0,
+        "event_count": events,
+        "risk_signal_events": 2 if score is not None else 0,
+    }
 
 
-def test_material_increase_and_decrease_are_detected():
-    before = snapshot(40)
-    after = snapshot(51)
-    increase = compare_risk_snapshots(before, after, threshold=8)[0]
-    decrease = compare_risk_snapshots(after, before, threshold=8, alert_decreases=True)[0]
-    assert increase["delta"] == 11
-    assert increase["direction"] == "increased"
-    assert increase["alert"] is True
-    assert decrease["direction"] == "decreased"
-    assert decrease["alert"] is True
+def test_global_delta_and_ranked_entity_changes_are_calculated():
+    previous = snapshot(40, orgs=[org("acme", "Acme", 30)])
+    current = snapshot(55, orgs=[org("acme", "Acme", 48, events=7)])
+    result = compare_snapshots(previous, current)
+
+    assert result["global"]["score_delta"] == 15
+    assert result["global"]["direction"] == "increased"
+    assert result["largest_increases"][0]["identity"] == "acme"
+    assert result["largest_increases"][0]["score_delta"] == 18
+    assert result["largest_increases"][0]["event_count_delta"] == 3
 
 
-def test_small_changes_and_low_coverage_do_not_alert():
-    before = snapshot(40, 80)
-    small = compare_risk_snapshots(before, snapshot(45, 80), threshold=8)[0]
-    low_coverage = compare_risk_snapshots(before, snapshot(60, 10), threshold=8)[0]
-    assert small["alert"] is False
-    assert low_coverage["alert"] is False
-    assert low_coverage["coverage_eligible"] is False
+def test_unassessed_entities_are_never_converted_to_zero():
+    previous = snapshot(orgs=[org("acme", "Acme", None, "insufficient_evidence")])
+    current = snapshot(orgs=[org("acme", "Acme", 35)])
+    result = compare_snapshots(previous, current)
+
+    item = result["assessment_transitions"][0]
+    assert item["status"] == "newly_assessed"
+    assert item["previous_score"] is None
+    assert item["current_score"] == 35
+    assert item["score_delta"] is None
+    assert result["summary"]["unassessed_entities_are_not_scored_as_zero"] is True
 
 
-def test_unassessed_entities_are_not_converted_to_zero():
-    before = snapshot(40, organizations=[
-        {"slug": "acme", "name": "Acme", "score": 70, "coverage": 60}
-    ])
-    after = snapshot(42, organizations=[
-        {"slug": "acme", "name": "Acme", "score": None, "coverage": 0}
-    ])
-    changes = compare_risk_snapshots(before, after, threshold=1)
-    assert [x["entity_key"] for x in changes] == ["global"]
-    assert risk_entities(after).get("organization:acme") is None
+def test_loss_of_assessment_is_a_transition_not_a_numeric_drop():
+    previous = snapshot(orgs=[org("acme", "Acme", 72)])
+    current = snapshot(orgs=[org("acme", "Acme", None, "insufficient_evidence")])
+    result = compare_snapshots(previous, current)
+
+    item = result["assessment_transitions"][0]
+    assert item["status"] == "no_longer_assessed"
+    assert item["score_delta"] is None
+    assert result["summary"]["no_longer_assessed"] == 1
 
 
-def test_entity_identity_is_stable_and_sector_country_are_included():
-    data = snapshot(
-        organizations=[{"slug": "acme-corp", "name": "Acme Corp", "score": 55, "coverage": 50}],
-        countries=[{"code": "IT", "name": "Italy", "score": 45, "coverage": 40}],
-        sectors=[{"name": "Technology", "score": 60, "coverage": 70}],
+def test_new_and_missing_entities_are_reported_without_fake_score_delta():
+    previous = snapshot(orgs=[org("old", "Old Corp", 60)])
+    current = snapshot(orgs=[org("new", "New Corp", 80)])
+    result = compare_snapshots(previous, current)
+
+    statuses = {item["name"]: item["status"] for item in result["assessment_transitions"]}
+    assert statuses == {
+        "New Corp": "newly_listed",
+        "Old Corp": "not_in_current_snapshot",
+    }
+    assert result["summary"]["entities_compared"] == 0
+
+
+def test_equal_scores_are_stable_and_invalid_scores_are_not_comparable():
+    previous = snapshot(50, orgs=[org("acme", "Acme", 50)])
+    current = snapshot(50, orgs=[org("acme", "Acme", 50)])
+    result = compare_snapshots(previous, current)
+
+    assert result["global"]["direction"] == "stable"
+    assert result["summary"]["entities_unchanged"] == 1
+
+    invalid = snapshot(float("nan"))
+    invalid_current = snapshot(60)
+    assert compare_snapshots(invalid, invalid_current)["global"]["score_delta"] is None
+
+
+def test_country_and_sector_entities_use_stable_keys():
+    previous = snapshot(
+        countries=[{"code": "IT", "name": "Italy", "score": 20, "assessment_status": "assessed"}],
+        sectors=[{"name": "Technology", "score": 30, "assessment_status": "assessed"}],
     )
-    keys = set(risk_entities(data))
-    assert {"global", "organization:acme-corp", "country:it", "sector:technology"} <= keys
+    current = snapshot(
+        countries=[{"code": "IT", "name": "Italy", "score": 25, "assessment_status": "assessed"}],
+        sectors=[{"name": "Technology", "score": 15, "assessment_status": "assessed"}],
+    )
+    result = compare_snapshots(previous, current)
 
-
-def test_new_entities_are_baselines_not_risk_increases():
-    before = snapshot()
-    after = snapshot(42, organizations=[
-        {"slug": "newco", "name": "NewCo", "score": 95, "coverage": 80}
-    ])
-    changes = compare_risk_snapshots(before, after, threshold=1)
-    org = next(x for x in changes if x["entity_type"] == "organization")
-    assert org["direction"] == "baseline"
-    assert org["alert"] is False
-
-
-def test_invalid_scores_are_ignored():
-    assert risk_entities(snapshot(global_score=float("nan"))) == {}
-    assert risk_entities(snapshot(global_score=101)) == {}
-
-
-def test_subthreshold_changes_accumulate_from_last_alert_baseline():
-    first = assess_risk_delta(50, 54, 50, threshold=8)
-    second = assess_risk_delta(54, 59, 50, threshold=8)
-    assert first["alert"] is False
-    assert second["delta"] == 5
-    assert second["alert_delta"] == 9
-    assert second["alert"] is True
-
-
-def test_cumulative_decrease_alert_is_opt_in():
-    disabled = assess_risk_delta(60, 49, 60, threshold=8)
-    enabled = assess_risk_delta(60, 49, 60, threshold=8, alert_decreases=True)
-    assert disabled["alert"] is False
-    assert enabled["alert"] is True
+    assert {x["entity_type"]: x["score_delta"] for x in result["largest_increases"] + result["largest_decreases"]} == {
+        "country": 5,
+        "sector": -15,
+    }
