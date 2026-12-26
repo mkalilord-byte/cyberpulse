@@ -5,6 +5,7 @@ collected event text are used. Technology attribution is limited to this small,
 reviewable product catalogue; no fuzzy vendor inference is performed.
 """
 import re
+import math
 
 TECHNOLOGY_CATALOG = {
     "Microsoft Exchange": ("Microsoft Exchange", "Exchange Server"),
@@ -52,7 +53,7 @@ def assess_entity_warning(metrics, strategic_score=None, strategic_delta=None):
     def number(key):
         try:
             value = float(m.get(key, 0) or 0)
-            return value if value >= 0 else 0.0
+            return value if math.isfinite(value) and value >= 0 else 0.0
         except (TypeError, ValueError):
             return 0.0
     events = number("event_count_24h")
@@ -95,7 +96,7 @@ def assess_entity_warning(metrics, strategic_score=None, strategic_delta=None):
             delta = float(strategic_delta)
     except (TypeError, ValueError):
         delta = None
-    if delta is not None and delta >= 8:
+    if delta is not None and math.isfinite(delta) and delta >= 8:
         points = min(20.0, 10.0 + (delta - 8.0) * 0.5)
         score += points
         signals.append({"key":"strategic_risk_delta","label":"Strategic risk index increasing","points":round(points,1),
@@ -104,7 +105,7 @@ def assess_entity_warning(metrics, strategic_score=None, strategic_delta=None):
         strategic = float(strategic_score) if strategic_score is not None else None
     except (TypeError, ValueError):
         strategic = None
-    if strategic is not None and strategic >= 75:
+    if strategic is not None and math.isfinite(strategic) and strategic >= 75:
         score += 8.0
         signals.append({"key":"high_strategic_risk","label":"High strategic risk index","points":8.0,
                         "detail":f"Latest strategic risk index is {strategic:.1f}/100."})
