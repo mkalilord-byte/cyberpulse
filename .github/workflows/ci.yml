@@ -38,6 +38,7 @@ jobs:
           pip install -r backend/requirements.txt -r collector/requirements.txt pytest
       - name: Compile all Python modules
         run: python -m compileall -q backend/app collector
+      # Includes Strategic Risk Delta transition and non-comparability tests.
       - name: Run strategic risk unit tests
         run: pytest -q
 
