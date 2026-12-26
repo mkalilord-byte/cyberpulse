@@ -561,3 +561,133 @@ def intelligence_timeline(q: str | None = Query(None, max_length=160),
     items.sort(key=lambda x: x["timestamp"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     return {"items": items[:limit], "total": len(items),
         "note": "Timeline timestamps are source publication/observation times; they do not establish causal order."}
+
+
+@router.get("/source-reliability")
+def source_reliability(window_days: int = Query(30, ge=1, le=180),
+                       db: Session = Depends(get_db)):
+    """Summarize observed collector execution health; not a feed-truth or quality verdict."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=window_days)
+    runs = db.scalars(select(CollectorRun).where(
+        CollectorRun.started_at >= cutoff
+    ).order_by(CollectorRun.started_at.desc()).limit(5000)).all()
+    grouped = {}
+    for run in runs:
+        name = (run.source_name or "Unknown source").strip() or "Unknown source"
+        item = grouped.setdefault(name, {
+            "runs": 0, "successes": 0, "failures": 0, "skipped": 0,
+            "durations": [], "items_before": 0, "items_after": 0,
+            "latest_started_at": None, "latest_finished_at": None,
+            "latest_status": None, "latest_error": None,
+        })
+        item["runs"] += 1
+        status = (run.status or "unknown").casefold()
+        if status in {"success", "succeeded", "completed"}:
+            item["successes"] += 1
+        elif status in {"failed", "error"}:
+            item["failures"] += 1
+        elif status in {"skipped", "disabled"}:
+            item["skipped"] += 1
+        if run.started_at and run.finished_at:
+            start = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=timezone.utc)
+            finish = run.finished_at if run.finished_at.tzinfo else run.finished_at.replace(tzinfo=timezone.utc)
+            seconds = (finish - start).total_seconds()
+            if 0 <= seconds <= 86400:
+                item["durations"].append(seconds)
+        item["items_before"] += max(0, int(run.items_before or 0))
+        item["items_after"] += max(0, int(run.items_after or 0))
+        if item["latest_started_at"] is None:
+            item["latest_started_at"] = stix_time(run.started_at)
+            item["latest_finished_at"] = stix_time(run.finished_at)
+            item["latest_status"] = run.status
+            item["latest_error"] = (run.error or "")[:500] or None
+    sources = []
+    for name, item in grouped.items():
+        attempted = item["successes"] + item["failures"]
+        durations = sorted(item["durations"])
+        median_duration = None
+        if durations:
+            mid = len(durations) // 2
+            median_duration = round(durations[mid] if len(durations) % 2 else
+                                    (durations[mid - 1] + durations[mid]) / 2, 2)
+        sources.append({
+            "source": name, "runs": item["runs"],
+            "successes": item["successes"], "failures": item["failures"],
+            "skipped": item["skipped"],
+            "success_rate_percent": round(100 * item["successes"] / attempted, 1) if attempted else None,
+            "median_duration_seconds": median_duration,
+            "items_before_total": item["items_before"],
+            "items_after_total": item["items_after"],
+            "latest_started_at": item["latest_started_at"],
+            "latest_finished_at": item["latest_finished_at"],
+            "latest_status": item["latest_status"],
+            "latest_error": item["latest_error"],
+            "assessment": "observed_execution_only",
+        })
+    sources.sort(key=lambda x: (
+        x["success_rate_percent"] is None,
+        x["success_rate_percent"] if x["success_rate_percent"] is not None else 0,
+        x["source"].casefold()
+    ))
+    return {
+        "generated_at": now, "window_days": window_days,
+        "runs_analyzed": len(runs), "scan_cap": 5000,
+        "scan_cap_reached": len(runs) == 5000,
+        "sources": sources,
+        "method": "Success rate uses completed success/failed runs only; skipped runs are excluded. Median duration uses valid non-negative run durations.",
+        "limitations": [
+            "Collector execution health is not a measure of source accuracy, completeness, timeliness or maliciousness.",
+            "A source with no recent run is absent from this observed-run report, not proven offline.",
+            "Item counters are collector-reported run counters and are not deduplicated event totals."
+        ]
+    }
+
+
+@router.get("/iocs/quality-review")
+def ioc_quality_review(limit: int = Query(100, ge=1, le=200),
+                       db: Session = Depends(get_db)):
+    """Read-only queue of IOC records whose evidence warrants human review; never suppresses indicators."""
+    now = datetime.now(timezone.utc)
+    rows = db.scalars(select(IOC).order_by(
+        IOC.updated_at.desc().nullslast(), IOC.id.desc()
+    ).limit(5000)).all()
+    candidates = []
+    for item in rows:
+        reasons = []
+        confidence = item.confidence_score if item.confidence_score is not None else item.confidence
+        if confidence is not None and float(confidence) < 30:
+            reasons.append("low_feed_confidence")
+        if item.reputation_score is None:
+            reasons.append("missing_reputation_score")
+        elif float(item.reputation_score) < 35:
+            reasons.append("low_reputation_score")
+        if int(item.source_count or 0) <= 1:
+            reasons.append("single_source_observation")
+        observed = item.last_seen or item.first_seen or item.updated_at
+        if observed:
+            observed = observed if observed.tzinfo else observed.replace(tzinfo=timezone.utc)
+            age_days = max(0, (now - observed).total_seconds() / 86400)
+            if age_days > 90:
+                reasons.append("observation_older_than_90_days")
+        else:
+            age_days = None
+            reasons.append("missing_observation_timestamp")
+        if not reasons:
+            continue
+        candidates.append({
+            "id": item.id, "ioc": item.ioc_value, "ioc_type": item.ioc_type,
+            "source": item.source_name, "source_count": item.source_count or 0,
+            "confidence": confidence, "reputation_score": item.reputation_score,
+            "age_days": round(age_days, 1) if age_days is not None else None,
+            "first_seen": stix_time(item.first_seen), "last_seen": stix_time(item.last_seen),
+            "reasons": reasons, "disposition": "human_review_required",
+        })
+        if len(candidates) >= limit:
+            break
+    return {
+        "generated_at": now, "items": candidates, "returned": len(candidates),
+        "scan_cap": 5000, "scan_cap_reached": len(rows) == 5000,
+        "method": "Deterministic evidence-quality flags; not a false-positive classifier.",
+        "warning": "No IOC is suppressed, deleted, downgraded or marked false positive by this endpoint. Validate against source evidence before any operational exclusion."
+    }
