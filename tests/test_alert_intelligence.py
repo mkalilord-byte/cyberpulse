@@ -69,3 +69,11 @@ def test_early_warning_score_contributes_to_alert_priority():
         [{"early_warning_score": 80, "confidence_score": 85, "source_count": 4}])
     assert result["priority_score"] > 63
     assert any("Early-warning convergence" in x for x in result["priority_reasons"])
+
+
+def test_early_warning_observations_share_one_global_alert_thread():
+    first = alert_correlation_key("early_warning_global", "Early warning: activity increasing",
+                                  "score 65", identity="early-warning:cycle-1")
+    second = alert_correlation_key("early_warning_global", "Early warning: activity increasing",
+                                   "score 82", identity="early-warning:cycle-2")
+    assert first == second == "early-warning:global"
