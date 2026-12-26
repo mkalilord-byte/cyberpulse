@@ -27,6 +27,7 @@ def assess_early_warning(metrics, volume_multiplier=2.5, alert_threshold=65):
     critical = _count(m, "critical_vulns_24h")
     high_iocs = _count(m, "high_confidence_iocs_24h")
     campaigns = _count(m, "active_campaigns_24h")
+    rising_risk_entities = _count(m, "rising_risk_entities_24h")
     sources = _count(m, "active_sources_24h")
     families = _count(m, "signal_families_24h")
 
@@ -72,6 +73,14 @@ def assess_early_warning(metrics, volume_multiplier=2.5, alert_threshold=65):
             "key": "campaign_acceleration", "label": "Campaign hypotheses strengthening",
             "points": round(points, 1),
             "detail": f"{campaigns:.0f} campaign hypotheses are emerging or strengthening in the last 24h.",
+        })
+    if rising_risk_entities >= 2:
+        points = min(20.0, 10.0 + (rising_risk_entities - 2) * 3.0)
+        score += points
+        signals.append({
+            "key": "strategic_risk_acceleration", "label": "Strategic risk accelerating across entities",
+            "points": round(points, 1),
+            "detail": f"{rising_risk_entities:.0f} monitored entities show rising strategic-risk indices in the latest snapshot.",
         })
     if sources >= 3 and families >= 3:
         score += 15.0
