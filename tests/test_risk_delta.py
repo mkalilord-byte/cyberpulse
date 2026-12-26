@@ -73,8 +73,8 @@ def test_new_and_missing_entities_are_reported_without_fake_score_delta():
 
     statuses = {item["name"]: item["status"] for item in result["assessment_transitions"]}
     assert statuses == {
-        "New Corp": "newly_observed",
-        "Old Corp": "no_longer_observed",
+        "New Corp": "newly_listed",
+        "Old Corp": "not_in_current_snapshot",
     }
     assert result["summary"]["entities_compared"] == 0
 
