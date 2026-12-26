@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 
 type Delivery={channel:string;status:string;attempts:number;delivered_at:string|null;last_error:string|null};
-type AlertItem={id:number;category:string;severity:string;title:string;message:string;hypothesis_id:string|null;evidence:any[];created_at:string;deliveries:Delivery[]};
+type AlertItem={id:number;category:string;severity:string;title:string;message:string;hypothesis_id:string|null;evidence:any[];created_at:string;priority_score:number;priority_band:string;priority_reasons:string[];occurrences:number;first_seen_at:string;last_seen_at:string;deliveries:Delivery[]};
 type Lifecycle={hypothesis_id:string;label:string;status:string;confidence_score:number;risk_score:number|null;signal_count:number;first_seen_at:string;last_seen_at:string;missed_checks:number;history:any[]};
 type RiskDelta={entity_key:string;entity_type:string;entity_name:string;previous_score:number|null;current_score:number;delta:number;direction:string;coverage:number;last_alerted_score:number|null;last_alerted_at:string|null;updated_at:string;history:any[]};
 export default function CampaignAlertCenter(){
@@ -50,8 +50,10 @@ export default function CampaignAlertCenter(){
   <div className="alertCenterGrid">
    <div className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{visibleAlerts.length} shown · {alerts.length} total</span></div>
     {visibleAlerts.length===0?<p className="intelEmpty">No alerts match the current filters. Monitoring runs in the collector, independently of this page.</p>:<div className="alertEventList">{visibleAlerts.map(a=><article key={a.id}>
-     <div className="alertEventHead"><span className={'alertSeverity alert-'+a.severity}>{a.severity.toUpperCase()}</span><small>{new Date(a.created_at).toLocaleString()}</small></div>
+     <div className="alertEventHead"><span className={'alertSeverity alert-'+a.severity}>{a.severity.toUpperCase()}</span><span className={'alertPriority priority-'+(a.priority_band||'low')}>PRIORITY {Number(a.priority_score||0).toFixed(0)}/100</span><small>{new Date(a.last_seen_at||a.created_at).toLocaleString()}</small></div>
      <b>{a.title}</b><p>{a.message}</p>
+     {(a.occurrences||1)>1&&<small className="alertCorrelationMeta">{a.occurrences} correlated observations · first seen {new Date(a.first_seen_at||a.created_at).toLocaleString()}</small>}
+     {a.priority_reasons?.length>0&&<details><summary>Priority rationale</summary>{a.priority_reasons.map((reason,i)=><p key={i}>{reason}</p>)}</details>}
      <div className="alertDeliveryList">{(a.deliveries||[]).map((d,i)=><span key={d.channel+i} className={'delivery-'+d.status}>{d.channel}: {d.status}{d.attempts?' · '+d.attempts+' attempts':''}</span>)}</div>
      {a.hypothesis_id&&<small className="alertHypothesis">{a.hypothesis_id}</small>}
      {a.evidence?.length>0&&<details><summary>Evidence ({a.evidence.length})</summary>{a.evidence.slice(0,12).map((e:any,i:number)=><p key={i}><b>{e.label||e.signal}</b> · {e.detail}{e.url&&<> · <a href={e.url} target="_blank" rel="noreferrer">source ↗</a></>}</p>)}</details>}
