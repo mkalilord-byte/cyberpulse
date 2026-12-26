@@ -51,6 +51,16 @@ async def lifespan(app: FastAPI):
             hypothesis_id VARCHAR(160) NULL, evidence TEXT NOT NULL DEFAULT '[]',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )""")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS correlation_key VARCHAR(512) NOT NULL DEFAULT ''")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_score DOUBLE PRECISION NOT NULL DEFAULT 0")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_band VARCHAR(24) NOT NULL DEFAULT 'low'")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_reasons TEXT NOT NULL DEFAULT '[]'")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS occurrences INTEGER NOT NULL DEFAULT 1")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_correlation_key ON alert_events(correlation_key)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_priority_score ON alert_events(priority_score DESC)")
         conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_channel_deliveries (
             id BIGSERIAL PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES alert_events(id) ON DELETE CASCADE,
             channel VARCHAR(32) NOT NULL, status VARCHAR(24) NOT NULL DEFAULT 'pending',
