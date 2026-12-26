@@ -1,3 +1,7 @@
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
 from risk_delta import assess_risk_delta, compare_risk_snapshots, risk_entities
 
 
