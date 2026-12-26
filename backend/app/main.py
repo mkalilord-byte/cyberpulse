@@ -100,6 +100,23 @@ async def lifespan(app: FastAPI):
             method_version VARCHAR(32) NOT NULL DEFAULT 'early-warning-v1'
         )""")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_early_warning_created_at ON early_warning_snapshots(created_at DESC)")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS early_warning_entity_states (
+            entity_key VARCHAR(240) PRIMARY KEY,
+            entity_type VARCHAR(32) NOT NULL,
+            entity_name VARCHAR(500) NOT NULL,
+            score DOUBLE PRECISION NOT NULL DEFAULT 0,
+            band VARCHAR(24) NOT NULL DEFAULT 'watch',
+            confidence DOUBLE PRECISION NOT NULL DEFAULT 0,
+            coverage DOUBLE PRECISION NOT NULL DEFAULT 0,
+            strategic_score DOUBLE PRECISION NULL,
+            strategic_delta DOUBLE PRECISION NULL,
+            metrics TEXT NOT NULL DEFAULT '{}',
+            signals TEXT NOT NULL DEFAULT '[]',
+            history TEXT NOT NULL DEFAULT '[]',
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_early_warning_entity_type_score ON early_warning_entity_states(entity_type,score DESC)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_early_warning_entity_updated ON early_warning_entity_states(updated_at DESC)")
 
     yield
 
