@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react';
 type Delivery={channel:string;status:string;attempts:number;delivered_at:string|null;last_error:string|null};
 type AlertItem={id:number;category:string;severity:string;title:string;message:string;hypothesis_id:string|null;evidence:any[];created_at:string;deliveries:Delivery[]};
 type Lifecycle={hypothesis_id:string;label:string;status:string;confidence_score:number;risk_score:number|null;signal_count:number;first_seen_at:string;last_seen_at:string;missed_checks:number;history:any[]};
-type RiskDelta={entity_key:string;entity_type:string;entity_name:string;previous_score:number|null;current_score:number;delta:number;direction:string;coverage:number;last_alerted_score:number|null;last_alerted_at:string|null;history:any[]};
+type RiskDelta={entity_key:string;entity_type:string;entity_name:string;previous_score:number|null;current_score:number;delta:number;direction:string;coverage:number;last_alerted_score:number|null;last_alerted_at:string|null;updated_at:string;history:any[]};
 export default function CampaignAlertCenter(){
  const [alerts,setAlerts]=useState<AlertItem[]>([]),[lifecycle,setLifecycle]=useState<Lifecycle[]>([]);
  const [riskDeltas,setRiskDeltas]=useState<RiskDelta[]>([]),[riskSummary,setRiskSummary]=useState<any>(null);
@@ -43,7 +43,7 @@ export default function CampaignAlertCenter(){
    {riskDeltas.length===0?<p className="intelEmpty">Risk movement baselines will appear after the first successful strategic snapshot.</p>:<div className="riskDeltaList">{riskDeltas.slice(0,40).map(x=><article key={x.entity_key}>
     <div className="intelItemHead"><b>{x.entity_name}</b><span className={'riskDeltaDirection risk-'+x.direction}>{x.direction==='increased'?'RISING':x.direction==='decreased'?'IMPROVING':x.direction.toUpperCase()}</span></div>
     <div className="intelPills"><span>{x.entity_type.replaceAll('_',' ')}</span><span>{x.current_score.toFixed(1)}/100</span><span>{x.delta>0?'+':''}{x.delta.toFixed(1)} points latest cycle</span><span>Coverage {x.coverage.toFixed(0)}%</span></div>
-    <small>{x.previous_score===null?'Baseline established':'Previous '+x.previous_score.toFixed(1)+' · last alert baseline '+(x.last_alerted_score===null?'—':x.last_alerted_score.toFixed(1))}{x.last_alerted_at?' · alerted '+new Date(x.last_alerted_at).toLocaleString():''}</small>
+    <small>Last assessed {new Date(x.updated_at).toLocaleString()} · {x.previous_score===null?'Baseline established':'Previous '+x.previous_score.toFixed(1)+' · last alert baseline '+(x.last_alerted_score===null?'—':x.last_alerted_score.toFixed(1))}{x.last_alerted_at?' · alerted '+new Date(x.last_alerted_at).toLocaleString():''}</small>
     {x.history?.length>1&&<details><summary>Movement history ({x.history.length})</summary>{x.history.slice(-6).reverse().map((h:any,i:number)=><p key={i}>{h.direction} · {h.score}/100 · {h.delta===null?'baseline':(h.delta>0?'+':'')+h.delta+' points'} · {new Date(h.at).toLocaleString()}</p>)}</details>}
    </article>)}</div>}
   </div>
