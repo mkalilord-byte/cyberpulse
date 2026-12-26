@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float
 from alert_rules import assess_vulnerability_alert, format_alert_message
+from risk_delta import risk_entities, assess_risk_delta
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -131,6 +132,22 @@ class AlertChannelDelivery(Base):
     last_attempt_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     delivered_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
     last_error:Mapped[str|None]=mapped_column(Text,nullable=True)
+
+class RiskDeltaState(Base):
+    __tablename__="risk_delta_states"
+    entity_key:Mapped[str]=mapped_column(String(180),primary_key=True)
+    entity_type:Mapped[str]=mapped_column(String(32),index=True)
+    entity_name:Mapped[str]=mapped_column(String(500))
+    previous_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    current_score:Mapped[float]=mapped_column(Float)
+    delta:Mapped[float]=mapped_column(Float,default=0)
+    direction:Mapped[str]=mapped_column(String(24),default="baseline",index=True)
+    coverage:Mapped[float]=mapped_column(Float,default=0)
+    last_alerted_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    last_alerted_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    evidence:Mapped[str]=mapped_column(Text,default="{}")
+    history:Mapped[str]=mapped_column(Text,default="[]")
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
 
 class CollectorRun(Base):
     __tablename__="collector_runs"
@@ -997,6 +1014,99 @@ def collect_taxii():
     logging.info("TAXII 2.1 imported %d STIX objects and %d relationships from %d collections",total_objects,total_relationships,len(collections))
     return True
 
+def evaluate_risk_deltas(payload):
+    """Persist score movement against the last successful snapshot and alert material changes."""
+    if os.getenv("RISK_DELTA_ENABLED","true").lower()!="true":
+        return False
+    threshold=max(0.0,float(os.getenv("RISK_DELTA_THRESHOLD","8.0")))
+    min_coverage=max(0.0,min(100.0,float(os.getenv("RISK_DELTA_MIN_COVERAGE","20"))))
+    alert_decreases=os.getenv("RISK_DELTA_ALERT_DECREASES","false").lower()=="true"
+    entities=risk_entities(payload)
+    now=datetime.now(timezone.utc)
+    alerts_created=0
+    with Session() as session:
+        for key,item in entities.items():
+            state=session.get(RiskDeltaState,key)
+            if state is None:
+                state=RiskDeltaState(
+                    entity_key=key,entity_type=item["entity_type"],entity_name=item["entity_name"],
+                    previous_score=None,current_score=item["score"],delta=0,
+                    direction="baseline",coverage=item["coverage"],
+                    last_alerted_score=item["score"],evidence=json.dumps(item,ensure_ascii=False),
+                    history=json.dumps([{"at":now.isoformat(),"score":item["score"],
+                        "delta":None,"direction":"baseline","coverage":item["coverage"]}])
+                )
+                session.add(state)
+                continue
+
+            previous_score=state.current_score
+            previous_coverage=state.coverage
+            assessed=assess_risk_delta(
+                previous_score,item["score"],state.last_alerted_score,
+                previous_coverage,item["coverage"],threshold,min_coverage,alert_decreases
+            )
+            state.previous_score=previous_score
+            state.current_score=item["score"]
+            state.delta=assessed["delta"] or 0
+            state.direction=assessed["direction"]
+            state.coverage=item["coverage"]
+            state.entity_type=item["entity_type"]
+            state.entity_name=item["entity_name"]
+            state.evidence=json.dumps(item,ensure_ascii=False)
+            history=_campaign_json(state.history,[])
+            history.append({"at":now.isoformat(),"score":item["score"],
+                "delta":assessed["delta"],"alert_delta":assessed["alert_delta"],
+                "direction":assessed["direction"],"coverage":item["coverage"]})
+            state.history=json.dumps(history[-20:],ensure_ascii=False)
+            state.updated_at=now
+
+            if not assessed["alert"]:
+                continue
+            alert_delta=assessed["alert_delta"]
+            rising=alert_delta is not None and alert_delta>0
+            if not rising and not alert_decreases:
+                continue
+            sign="+" if alert_delta>=0 else ""
+            direction="increased" if rising else "improved"
+            severity=("critical" if item["score"]>=85 and rising else
+                      "high" if rising and (item["score"]>=70 or alert_delta>=15) else
+                      "medium" if rising else "low")
+            title="Risk "+direction+": "+item["entity_name"]+" ("+sign+str(alert_delta)+" points)"
+            detail=(
+                "Strategic risk index movement: "+str(previous_score)+"/100 → "+
+                str(item["score"])+"/100. Change since last alert: "+sign+
+                str(alert_delta)+" index points; latest cycle movement: "+
+                str(assessed["delta"])+" points. Coverage: "+
+                str(previous_coverage)+"% → "+str(item["coverage"])+"%. "
+                "This is a heuristic public-source index movement, not a probability, "
+                "confirmed compromise or loss forecast."
+            )
+            evidence=[{
+                "label":"Strategic risk delta",
+                "detail":detail,
+                "source":"CyberPulse Strategic Risk Engine",
+                "identity":key,
+                "previous_score":previous_score,
+                "current_score":item["score"],
+                "delta":assessed["delta"],
+                "alert_delta":alert_delta,
+                "coverage":item["coverage"],
+                "risk_signal_events":item["risk_signal_events"],
+                "event_count":item["event_count"],
+            }]
+            identity=key+":"+str(state.last_alerted_score)+":"+str(item["score"])
+            if _persist_campaign_alert(
+                "strategic_risk_delta",severity,title,detail,None,evidence,identity
+            ):
+                state.last_alerted_score=item["score"]
+                state.last_alerted_at=now
+                alerts_created+=1
+        session.commit()
+    logging.info("Strategic risk delta evaluation: entities=%d alerts=%d threshold=%.1f coverage>=%.1f%%",
+        len(entities),alerts_created,threshold,min_coverage)
+    return True
+
+
 def capture_strategic_risk_snapshot():
     """Persist one executive risk snapshot after the intelligence refresh cycle."""
     base=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
@@ -1012,6 +1122,7 @@ def capture_strategic_risk_snapshot():
             (SELECT id FROM strategic_risk_snapshots ORDER BY generated_at DESC LIMIT 1000)"""))
     logging.info("Strategic risk snapshot persisted: global score=%s, organizations=%d, countries=%d",
         payload.get("global",{}).get("score"),len(payload.get("organizations",[])),len(payload.get("countries",[])))
+    evaluate_risk_deltas(payload)
     if os.getenv("STRATEGIC_RISK_REPORTS_ENABLED","true").lower()=="true":
         frequency=os.getenv("STRATEGIC_RISK_REPORT_FREQUENCY","daily").lower()
         now=datetime.now(timezone.utc)
