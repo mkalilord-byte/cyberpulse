@@ -405,7 +405,10 @@ def _persist_campaign_alert(category,severity,title,message,hypothesis_id,eviden
         ).order_by(AlertEvent.last_seen_at.desc()).with_for_update().first()
         if grouped:
             previous_severity=grouped.severity or "info"
-            escalated=severity_rank.get(severity,0)>severity_rank.get(previous_severity,0)
+            previous_priority=float(grouped.priority_score or 0)
+            escalated=(severity_rank.get(severity,0)>severity_rank.get(previous_severity,0) or
+                ("early_warning" in str(category).casefold() and
+                 assessment["priority_score"]>=previous_priority+10))
             stored=_campaign_json(grouped.evidence,[])
             known={json.dumps(item,sort_keys=True,ensure_ascii=False) for item in stored if isinstance(item,dict)}
             for item in evidence:
@@ -1314,7 +1317,9 @@ def evaluate_early_warning():
         escalated=assessment["score"]>=alert_threshold and previous is not None and (
             assessment["score"]>=previous_score+10 or
             band_rank.get(assessment["band"],0)>band_rank.get(previous.band,0))
-        notify=(crossed or escalated) and os.getenv("EARLY_WARNING_ALERTS_ENABLED","false").lower()=="true" and os.getenv("ALERTS_ENABLED","false").lower()=="true"
+        notify=(assessment["alert_eligible"] and (crossed or escalated) and
+            os.getenv("EARLY_WARNING_ALERTS_ENABLED","false").lower()=="true" and
+            os.getenv("ALERTS_ENABLED","false").lower()=="true")
 
         snapshot=EarlyWarningSnapshot(
             created_at=now,score=assessment["score"],band=assessment["band"],
