@@ -244,6 +244,7 @@ def initialize_database():
                     conn.execute(text(f"ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS {col} {typ}"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_correlation_key ON alert_events(correlation_key)"))
                 conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_priority_score ON alert_events(priority_score DESC)"))
+                conn.execute(text("ALTER TABLE early_warning_entity_states ADD COLUMN IF NOT EXISTS evidence TEXT NOT NULL DEFAULT '[]'"))
             logging.info("Collector database initialization completed.")
             return
         except Exception as exc:
