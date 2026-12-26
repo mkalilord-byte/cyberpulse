@@ -604,3 +604,88 @@ def fusion_alerts(limit: int = Query(50, ge=1, le=200), db: Session = Depends(ge
     items.sort(key=lambda x: (x["score"] or 0, x["updated_at"] or ""), reverse=True)
     return {"items": items[:limit], "total": len(items),
         "note": "This view surfaces existing high-priority observations; it does not replace configured alert delivery."}
+
+
+@router.get("/early-warning")
+def fusion_early_warning(limit: int = Query(48, ge=1, le=500),
+                         db: Session = Depends(get_db)):
+    """Read-only history and latest assessment from the collector's early-warning engine."""
+    rows=db.execute(text("""
+        SELECT id,created_at,score,band,confidence,coverage,metrics,signals,
+               alert_triggered,baseline_mature,method_version
+        FROM early_warning_snapshots
+        ORDER BY created_at DESC LIMIT :limit
+    """),{"limit":limit}).mappings().all()
+    items=[]
+    for row in rows:
+        item=dict(row)
+        for key,fallback in (("metrics",{}),("signals",[])):
+            value=item.get(key)
+            if isinstance(value,str):
+                try:item[key]=json.loads(value)
+                except ValueError:item[key]=fallback
+        if item.get("created_at") is not None:
+            item["created_at"]=item["created_at"].isoformat()
+        items.append(item)
+    counts=db.execute(text("""
+        SELECT COUNT(*) AS total,
+          COUNT(*) FILTER (WHERE created_at>=NOW()-INTERVAL '24 hours') AS last_24h,
+          COUNT(*) FILTER (WHERE band IN ('high','critical')) AS elevated,
+          MAX(score) AS peak_score
+        FROM early_warning_snapshots
+    """)).mappings().first()
+    return {
+        "latest":items[0] if items else None,
+        "items":items,
+        "total":counts["total"],
+        "last_24h":counts["last_24h"],
+        "elevated":counts["elevated"],
+        "peak_score":counts["peak_score"],
+        "methodology":"Deterministic 24-hour signal convergence and event-volume deviation against the preceding six-day baseline. Score and confidence are analyst triage heuristics, not probabilities, forecasts, incident confirmation or attribution. The first collection cycle establishes history; missing metrics are not treated as zero-risk evidence."
+    }
+
+
+@router.get("/early-warning/entities")
+def fusion_early_warning_entities(
+    limit: int = Query(100, ge=1, le=500),
+    entity_type: str | None = Query(None, max_length=32),
+    q: str | None = Query(None, max_length=160),
+    db: Session = Depends(get_db)
+):
+    """Read-only organization, sector, country and technology early-warning profiles."""
+    allowed={"organization","sector","country","technology"}
+    if entity_type not in allowed:
+        entity_type=None
+    rows=db.execute(text("""
+        SELECT entity_key,entity_type,entity_name,score,band,confidence,coverage,
+               strategic_score,strategic_delta,metrics,signals,evidence,history,updated_at
+        FROM early_warning_entity_states
+        WHERE (:entity_type IS NULL OR entity_type=:entity_type)
+          AND (:q IS NULL OR entity_name ILIKE '%' || :q || '%')
+        ORDER BY score DESC, ABS(COALESCE(strategic_delta,0)) DESC, updated_at DESC
+        LIMIT :limit
+    """),{"entity_type":entity_type,"q":q,"limit":limit}).mappings().all()
+    items=[]
+    for row in rows:
+        item=dict(row)
+        for key,fallback in (("metrics",{}),("signals",[]),("evidence",[]),("history",[])):
+            value=item.get(key)
+            if isinstance(value,str):
+                try:item[key]=json.loads(value)
+                except ValueError:item[key]=fallback
+        if item.get("updated_at") is not None:
+            item["updated_at"]=item["updated_at"].isoformat()
+        items.append(item)
+    counts=db.execute(text("""
+        SELECT entity_type,COUNT(*) AS total,
+          COUNT(*) FILTER (WHERE band IN ('high','critical')) AS elevated,
+          MAX(score) AS peak_score
+        FROM early_warning_entity_states
+        GROUP BY entity_type
+    """)).mappings().all()
+    return {
+        "items":items,"total":len(items),
+        "counts":[dict(row) for row in counts],
+        "entity_types":["organization","sector","country","technology"],
+        "methodology":"Entity-level deterministic triage based on explicit entity mentions in collected public event text, new vulnerability/KEV evidence, linked high-reputation IOCs, campaign-label matches and strategic risk movement. Technology names are extracted only from a curated exact-match product catalogue. Country associations are text mentions, not attack origin or victim location. Organization and sector mentions do not prove compromise. Scores are heuristic, not probabilities or forecasts."
+    }
