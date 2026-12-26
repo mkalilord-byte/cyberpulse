@@ -15,6 +15,7 @@ from .fusion import router as fusion_router
 from .org_intel import router as org_intel_router
 from .analysis import router as analysis_router
 from .strategic_risk import router as strategic_risk_router
+from .risk_delta import router as risk_delta_router
 from .advanced_intel import router as advanced_intel_router
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
@@ -51,6 +52,16 @@ async def lifespan(app: FastAPI):
             hypothesis_id VARCHAR(160) NULL, evidence TEXT NOT NULL DEFAULT '[]',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )""")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS correlation_key VARCHAR(512) NOT NULL DEFAULT ''")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_score DOUBLE PRECISION NOT NULL DEFAULT 0")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_band VARCHAR(24) NOT NULL DEFAULT 'low'")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS priority_reasons TEXT NOT NULL DEFAULT '[]'")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS occurrences INTEGER NOT NULL DEFAULT 1")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
+        conn.exec_driver_sql("ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_correlation_key ON alert_events(correlation_key)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_alert_events_priority_score ON alert_events(priority_score DESC)")
         conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS alert_channel_deliveries (
             id BIGSERIAL PRIMARY KEY, event_id BIGINT NOT NULL REFERENCES alert_events(id) ON DELETE CASCADE,
             channel VARCHAR(32) NOT NULL, status VARCHAR(24) NOT NULL DEFAULT 'pending',
@@ -65,6 +76,17 @@ async def lifespan(app: FastAPI):
             payload JSONB NOT NULL
         )""")
         conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_strategic_risk_snapshots_generated_at ON strategic_risk_snapshots(generated_at DESC)")
+        conn.exec_driver_sql("""CREATE TABLE IF NOT EXISTS risk_delta_states (
+            entity_key VARCHAR(180) PRIMARY KEY, entity_type VARCHAR(32) NOT NULL,
+            entity_name VARCHAR(500) NOT NULL, previous_score DOUBLE PRECISION NULL,
+            current_score DOUBLE PRECISION NOT NULL, delta DOUBLE PRECISION NOT NULL DEFAULT 0,
+            direction VARCHAR(24) NOT NULL DEFAULT 'baseline', coverage DOUBLE PRECISION NOT NULL DEFAULT 0,
+            last_alerted_score DOUBLE PRECISION NULL, last_alerted_at TIMESTAMPTZ NULL,
+            evidence TEXT NOT NULL DEFAULT '{}', history TEXT NOT NULL DEFAULT '[]',
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_updated_at ON risk_delta_states(updated_at DESC)")
+        conn.exec_driver_sql("CREATE INDEX IF NOT EXISTS ix_risk_delta_states_direction ON risk_delta_states(direction)")
     yield
 
 
@@ -74,6 +96,7 @@ app.include_router(fusion_router)
 app.include_router(org_intel_router)
 app.include_router(analysis_router)
 app.include_router(strategic_risk_router)
+app.include_router(risk_delta_router)
 app.include_router(advanced_intel_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.

@@ -479,6 +479,45 @@ def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
                         "Published ATT&CK campaigns are contextual references, not inferred attribution."]}
 
 
+
+
+@router.get("/risk-deltas")
+def fusion_risk_deltas(limit: int = Query(100, ge=1, le=500),
+                       direction: str | None = Query(None, max_length=24),
+                       db: Session = Depends(get_db)):
+    """Read-only current risk movement by global, organization, country and sector."""
+    if direction not in {None, "baseline", "increased", "decreased", "stable"}:
+        direction = None
+    rows = db.execute(text("""
+        SELECT entity_key,entity_type,entity_name,previous_score,current_score,delta,
+               direction,coverage,last_alerted_score,last_alerted_at,evidence,history,updated_at
+        FROM risk_delta_states
+        WHERE (:direction IS NULL OR direction=:direction)
+        ORDER BY ABS(delta) DESC, updated_at DESC
+        LIMIT :limit
+    """), {"direction": direction, "limit": limit}).mappings().all()
+    items=[]
+    for row in rows:
+        item=dict(row)
+        for key in ("evidence","history"):
+            value=item.get(key)
+            if isinstance(value,str):
+                try:item[key]=json.loads(value)
+                except ValueError:item[key]=[] if key=="history" else {}
+        for key in ("last_alerted_at","updated_at"):
+            if item.get(key) is not None:item[key]=item[key].isoformat()
+        items.append(item)
+    counts=db.execute(text("""
+        SELECT COUNT(*) AS total,
+          COUNT(*) FILTER (WHERE direction='increased') AS increased,
+          COUNT(*) FILTER (WHERE direction='decreased') AS decreased,
+          COUNT(*) FILTER (WHERE direction='baseline') AS baseline
+        FROM risk_delta_states
+    """)).mappings().first()
+    return {"items":items,"total":counts["total"],"increased":counts["increased"],
+        "decreased":counts["decreased"],"baseline":counts["baseline"],
+        "methodology":"Deltas compare consecutive successful strategic snapshots. Alert thresholds accumulate from the last emitted alert. Unassessed or absent entities are not converted to zero; scores are heuristic index points, not probabilities."}
+
 @router.get("/alert-events")
 def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
                         severity: str | None = Query(None, max_length=24),
@@ -487,7 +526,8 @@ def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
     where = "WHERE (CAST(:severity AS VARCHAR(24)) IS NULL OR e.severity = CAST(:severity AS VARCHAR(24)))"
     rows = db.execute(text("""
         SELECT e.id,e.fingerprint,e.category,e.severity,e.title,e.message,e.hypothesis_id,
-               e.evidence,e.created_at,
+               e.evidence,e.correlation_key,e.priority_score,e.priority_band,e.priority_reasons,
+               e.occurrences,e.first_seen_at,e.last_seen_at,e.updated_at,e.created_at,
                COALESCE(json_agg(json_build_object(
                    'channel',d.channel,'status',d.status,'attempts',d.attempts,
                    'last_attempt_at',d.last_attempt_at,'delivered_at',d.delivered_at,
@@ -496,12 +536,12 @@ def fusion_alert_events(limit: int = Query(100, ge=1, le=500),
         FROM alert_events e
         LEFT JOIN alert_channel_deliveries d ON d.event_id=e.id
         """ + where + """
-        GROUP BY e.id ORDER BY e.created_at DESC LIMIT :limit
+        GROUP BY e.id ORDER BY e.priority_score DESC,e.last_seen_at DESC LIMIT :limit
     """), {"severity": severity, "limit": limit}).mappings().all()
     items=[]
     for row in rows:
         item=dict(row)
-        for key in ("evidence","deliveries"):
+        for key in ("evidence","deliveries","priority_reasons"):
             value=item.get(key)
             if isinstance(value,str):
                 try:item[key]=json.loads(value)
