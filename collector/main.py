@@ -1284,6 +1284,10 @@ def evaluate_early_warning():
             CampaignLifecycleState.updated_at>=cutoff,
             CampaignLifecycleState.confidence_score>=max(0,int(os.getenv("CAMPAIGN_ALERT_MIN_CONFIDENCE","50")))
         ).scalar() or 0)
+        rising_risk_count=int(session.query(func.count(RiskDeltaState.entity_key)).filter(
+            RiskDeltaState.direction=="increased",RiskDeltaState.updated_at>=cutoff,
+            RiskDeltaState.delta>=max(0.0,float(os.getenv("RISK_DELTA_THRESHOLD","8")))
+        ).scalar() or 0)
 
         event_sources={row[0] for row in session.query(Event.source_name).filter(
             Event.collected_at>=cutoff,Event.source_name.isnot(None)).distinct().all()}
@@ -1298,6 +1302,7 @@ def evaluate_early_warning():
         if kev_count:families.add("known-exploited-vulnerability")
         if high_ioc_count:families.add("high-reputation-ioc")
         if campaign_count:families.add("campaign")
+        if rising_risk_count:families.add("strategic-risk")
         if ioc_sources:families.add("ioc-observation")
 
         metrics={
@@ -1308,6 +1313,7 @@ def evaluate_early_warning():
             "critical_vulns_24h":critical_count,
             "high_confidence_iocs_24h":high_ioc_count,
             "active_campaigns_24h":campaign_count,
+            "rising_risk_entities_24h":rising_risk_count,
             "active_sources_24h":active_sources,
             "signal_families_24h":len(families),
             "ioc_reputation_threshold":high_ioc_threshold,
