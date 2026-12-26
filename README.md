@@ -414,6 +414,7 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 
 ## Sprint D — Intelligence Correlation & Campaign Quality
 - `GET /api/analysis/quality` exposes a bounded, read-only review of deduplicated graph relationships, with observation counts, source-record provenance, recorded correlation confidence and explainable quality components.
+- `GET /api/analysis/hypotheses` now includes a per-investigative-lead evidence-quality summary: duplicate collapse, assessed versus context-only links, weak-link count, average quality index and a review classification. The classification describes evidence completeness, not confirmed campaign identity.
 - Optional `band` filter: `strong_review_candidate`, `moderate_review_candidate`, `weak_review_candidate` or `context_only`; `limit` is capped at 500.
 - Duplicate observations are grouped by unordered endpoint pair, evidence family and relationship type. The response retains the number and IDs of grouped observations and keeps the strongest recorded correlation confidence plus the latest observation timestamp.
 - Stored CyberPulse correlations receive a deterministic 0–100 evidence-quality index based on recorded heuristic confidence (60%), evidence detail (15%), provenance (10%) and recency (15%). The index ranks evidence completeness for analyst review; it is not a probability or confirmation.
