@@ -34,3 +34,13 @@ def test_technology_matching_is_exact_and_conservative():
     assert technology_mentions("Critical issue in Microsoft Exchange Server") == ["Microsoft Exchange"]
     assert technology_mentions("The exchange rate changed") == []
     assert "Fortinet FortiOS" in technology_mentions("FortiGate appliances affected by FortiOS flaw")
+
+
+def test_entity_warning_ignores_non_finite_metrics_and_strategic_scores():
+    result = assess_entity_warning(
+        {"kev_added_24h": float("inf"), "critical_vulns_24h": float("nan")},
+        strategic_score=float("inf"),
+        strategic_delta=float("inf"),
+    )
+    assert result["score"] == 0
+    assert result["signals"] == []
