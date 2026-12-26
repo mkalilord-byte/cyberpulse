@@ -116,6 +116,8 @@ def alert_correlation_key(category, title, message, hypothesis_id=None, evidence
     elif "strategic_risk_delta" in category_text:
         value = next((str(item.get("identity")) for item in items if item.get("identity")), str(identity or title_text))
         anchor = "risk:" + value.casefold()
+    elif "early_warning" in category_text:
+        anchor = "early-warning:global"
     elif "vulnerability" in category_text or "exploit" in category_text or "cve-" in title_text.casefold():
         match = CVE_RE.search(title_text + " " + message_text)
         if not match:
