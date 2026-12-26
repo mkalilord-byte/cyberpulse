@@ -394,3 +394,11 @@ The dashboard exposes these capabilities under **Advanced Threat Intel**. All vi
 ATT&CK coverage is a measure of technique mapping in collected public intelligence, not the defensive detection coverage of an organization. Unmapped events are not treated as proof that no technique applies.
 
 - `GET /api/advanced-intel/campaigns` — ATT&CK campaign profiles with separately reported framework relationships and stored event/IOC correlation evidence. Assessment states distinguish `telemetry_linked`, `framework_context_only` and `unassessed`; no actor attribution is inferred.
+
+
+## Sprint B — IOC Lifecycle & Intelligence Quality
+- `GET /api/iocs/lifecycle/summary` and `GET /api/iocs/lifecycle` expose deterministic freshness states (fresh ≤7d, aging ≤30d, stale ≤90d, expired >90d, unknown when timestamps are absent). Last-seen takes precedence over first-seen and record update time. Freshness is not a maliciousness verdict.
+- IOC reputation uses feed confidence (45%), source reliability (25%), freshness (20%) and distinct-source corroboration (10%). Known source ratings are explicit; unknown feeds use a provisional neutral value and remain visible as unassessed in evidence.
+- `GET /api/intelligence/source-reliability?window_days=30` summarizes observed collector success/failure, skipped runs, median duration and collector-reported item counters over a bounded 5,000-run window. This measures execution telemetry only, not source accuracy or completeness.
+- `GET /api/intelligence/iocs/quality-review` provides a read-only, bounded queue of IOC records with weak/missing evidence (low confidence/reputation, single-source observation or old/missing timestamps). It does not declare false positives and never suppresses, deletes or changes indicators.
+- Data-quality reporting distinguishes missing scores, unknown source ratings, malformed scoring evidence and dangling correlation references. Heuristic evidence must be reviewed before operational decisions.
