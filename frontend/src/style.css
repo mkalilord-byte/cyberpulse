@@ -607,3 +607,35 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .entityWarningEvidence span{font-size:10px;color:var(--muted)}
 .entityWarningEvidence a,.entityWarningEvidence strong{font-size:12px;color:var(--text);font-weight:500;overflow-wrap:anywhere}
 .entityWarningEvidence a{text-decoration:underline;text-underline-offset:2px}
+
+
+/* Sprint D — explainable correlation quality review */
+.correlationQuality{display:grid;gap:12px;margin:16px 0 30px}
+.correlationQuality>.toolbar button,.correlationQualityFilters select{background:var(--panel-2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 11px;font:inherit}
+.correlationQualityStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px}
+.correlationQualityStats>div{display:flex;flex-direction:column;gap:5px;padding:12px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px}
+.correlationQualityStats b{font-size:21px;font-variant-numeric:tabular-nums}
+.correlationQualityStats span,.correlationQualityFilters label{font-size:9px;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+.correlationQualityFilters{display:flex;justify-content:flex-end}
+.correlationQualityFilters label{display:flex;align-items:center;gap:8px}
+.correlationQualityFilters select{font-size:11px;text-transform:none;letter-spacing:normal}
+.correlationQualityList{display:grid;gap:8px}
+.correlationQualityList>article{padding:13px;background:var(--panel-2);border:1px solid var(--line);border-radius:8px;min-width:0}
+.correlationQualityHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.correlationQualityHead>div{display:grid;gap:5px;min-width:0}
+.correlationQualityHead>div>span{font:8px 'DM Mono',monospace;color:var(--muted);letter-spacing:.05em}
+.correlationQualityHead>div>b{font-size:12px;overflow-wrap:anywhere}
+.correlationQualityHead>strong{display:grid;gap:3px;text-align:right;font:14px 'DM Mono',monospace;white-space:nowrap}
+.correlationQualityHead>strong small{font:8px 'DM Mono',monospace;color:var(--muted);white-space:normal}
+.quality-strong_review_candidate{color:#8ed6b0}.quality-moderate_review_candidate{color:#e1c27d}.quality-weak_review_candidate{color:#e69a8c}.quality-context_only{color:#9db2c8}
+.correlationQualityMeta{display:flex;flex-wrap:wrap;gap:6px 14px;margin:9px 0;color:var(--muted);font:9px 'DM Mono',monospace}
+.correlationQualityList article>p{margin:8px 0;color:var(--text);font-size:11px;line-height:1.5}
+.correlationQualityList details{margin-top:9px;padding-top:8px;border-top:1px solid var(--line);font-size:10px;color:var(--muted)}
+.correlationQualityList summary{cursor:pointer;color:var(--accent)}
+.correlationQualityList details li{margin:5px 0;line-height:1.5}
+.correlationQualityList details>small{display:block;margin-top:6px;overflow-wrap:anywhere}
+.correlationQualityComponents{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.correlationQualityComponents span{padding:5px 7px;border:1px solid var(--line);border-radius:5px;font:9px 'DM Mono',monospace}
+.correlationQualityCaveats{padding:12px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:10px;line-height:1.55}
+.correlationQualityCaveats>b{color:var(--text);font-size:11px}
+@media(max-width:560px){.correlationQualityHead{flex-direction:column}.correlationQualityHead>strong{text-align:left}.correlationQualityFilters label{width:100%;align-items:flex-start;flex-direction:column}.correlationQualityFilters select{width:100%}}
