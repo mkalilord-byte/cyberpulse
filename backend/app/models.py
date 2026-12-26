@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import String, Text, DateTime, Integer, Float, Index
+from sqlalchemy import String, Text, DateTime, Integer, Float, Index, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -64,7 +64,7 @@ class IOC(Base):
 class IOCSourceObservation(Base):
     __tablename__ = "ioc_source_observations"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    ioc_id: Mapped[int] = mapped_column(Integer, index=True)
+    ioc_id: Mapped[int] = mapped_column(Integer, ForeignKey("iocs.id", ondelete="CASCADE"), index=True)
     source_name: Mapped[str] = mapped_column(String(160), index=True)
     confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
     first_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
