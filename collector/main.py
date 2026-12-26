@@ -220,36 +220,41 @@ class CollectorRuntime(Base):
     skipped_sources:Mapped[int]=mapped_column(Integer,default=0)
 
 def initialize_database():
+    """Wait for the API-owned Alembic schema before the collector writes data."""
     attempt=0
+    required_tables={
+        "events","iocs","attack_objects","attack_relationships","intelligence_correlations",
+        "collector_runs","collector_runtime_status","campaign_lifecycle_states",
+        "alert_deliveries","alert_events","alert_channel_deliveries",
+        "strategic_risk_snapshots","risk_delta_states",
+        "early_warning_snapshots","early_warning_entity_states",
+    }
     while True:
         attempt+=1
         try:
+            from sqlalchemy import inspect
             with engine.connect() as connection:
                 connection.execute(text("SELECT 1"))
-            Base.metadata.create_all(engine)
-            with engine.begin() as conn:
-                for col,typ in [("cvss_score","DOUBLE PRECISION"),("cvss_severity","VARCHAR(24)"),("epss_score","DOUBLE PRECISION"),("epss_percentile","DOUBLE PRECISION"),("enrichment_checked_at","TIMESTAMP WITH TIME ZONE")]:
-                    conn.execute(text(f"ALTER TABLE events ADD COLUMN IF NOT EXISTS {col} {typ}"))
-                conn.execute(text("ALTER TABLE attack_objects ADD COLUMN IF NOT EXISTS aliases TEXT DEFAULT '[]'"))
-                for col,typ in [
-                    ("correlation_key","VARCHAR(512) NOT NULL DEFAULT ''"),
-                    ("priority_score","DOUBLE PRECISION NOT NULL DEFAULT 0"),
-                    ("priority_band","VARCHAR(24) NOT NULL DEFAULT 'low'"),
-                    ("priority_reasons","TEXT NOT NULL DEFAULT '[]'"),
-                    ("occurrences","INTEGER NOT NULL DEFAULT 1"),
-                    ("first_seen_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
-                    ("last_seen_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
-                    ("updated_at","TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()"),
-                ]:
-                    conn.execute(text(f"ALTER TABLE alert_events ADD COLUMN IF NOT EXISTS {col} {typ}"))
-                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_correlation_key ON alert_events(correlation_key)"))
-                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_alert_events_priority_score ON alert_events(priority_score DESC)"))
-                conn.execute(text("ALTER TABLE early_warning_entity_states ADD COLUMN IF NOT EXISTS evidence TEXT NOT NULL DEFAULT '[]'"))
-            logging.info("Collector database initialization completed.")
+                version=connection.execute(text(
+                    "SELECT version_num FROM alembic_version"
+                )).scalar_one_or_none()
+                if not version:
+                    raise RuntimeError("Alembic schema is not initialized; wait for the API migration to finish.")
+                inspector=inspect(connection)
+                tables=set(inspector.get_table_names())
+                missing=sorted(required_tables-tables)
+                if missing:
+                    raise RuntimeError("Database schema is incomplete; missing tables: "+", ".join(missing))
+                event_columns={column["name"] for column in inspector.get_columns("events")}
+                required_event_columns={"cvss_score","cvss_severity","epss_score","epss_percentile","enrichment_checked_at"}
+                missing_columns=sorted(required_event_columns-event_columns)
+                if missing_columns:
+                    raise RuntimeError("Database schema is missing event columns: "+", ".join(missing_columns))
+            logging.info("Collector database schema verified at Alembic revision %s.",version)
             return
         except Exception as exc:
             delay=min(60,5*min(attempt,12))
-            logging.exception("Collector database initialization failed (attempt %d); retrying in %ds: %s",attempt,delay,str(exc)[:500])
+            logging.exception("Collector database schema check failed (attempt %d); retrying in %ds: %s",attempt,delay,str(exc)[:500])
             time.sleep(delay)
 
 def update_runtime(status=None, **values):
