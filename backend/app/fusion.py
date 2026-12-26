@@ -604,3 +604,42 @@ def fusion_alerts(limit: int = Query(50, ge=1, le=200), db: Session = Depends(ge
     items.sort(key=lambda x: (x["score"] or 0, x["updated_at"] or ""), reverse=True)
     return {"items": items[:limit], "total": len(items),
         "note": "This view surfaces existing high-priority observations; it does not replace configured alert delivery."}
+
+
+@router.get("/early-warning")
+def fusion_early_warning(limit: int = Query(48, ge=1, le=500),
+                         db: Session = Depends(get_db)):
+    """Read-only history and latest assessment from the collector's early-warning engine."""
+    rows=db.execute(text("""
+        SELECT id,created_at,score,band,confidence,coverage,metrics,signals,
+               alert_triggered,baseline_mature,method_version
+        FROM early_warning_snapshots
+        ORDER BY created_at DESC LIMIT :limit
+    """),{"limit":limit}).mappings().all()
+    items=[]
+    for row in rows:
+        item=dict(row)
+        for key,fallback in (("metrics",{}),("signals",[])):
+            value=item.get(key)
+            if isinstance(value,str):
+                try:item[key]=json.loads(value)
+                except ValueError:item[key]=fallback
+        if item.get("created_at") is not None:
+            item["created_at"]=item["created_at"].isoformat()
+        items.append(item)
+    counts=db.execute(text("""
+        SELECT COUNT(*) AS total,
+          COUNT(*) FILTER (WHERE created_at>=NOW()-INTERVAL '24 hours') AS last_24h,
+          COUNT(*) FILTER (WHERE band IN ('high','critical')) AS elevated,
+          MAX(score) AS peak_score
+        FROM early_warning_snapshots
+    """)).mappings().first()
+    return {
+        "latest":items[0] if items else None,
+        "items":items,
+        "total":counts["total"],
+        "last_24h":counts["last_24h"],
+        "elevated":counts["elevated"],
+        "peak_score":counts["peak_score"],
+        "methodology":"Deterministic 24-hour signal convergence and event-volume deviation against the preceding six-day baseline. Score and confidence are analyst triage heuristics, not probabilities, forecasts, incident confirmation or attribution. The first collection cycle establishes history; missing metrics are not treated as zero-risk evidence."
+    }
