@@ -329,3 +329,12 @@ The dashboard exposes these capabilities under **Advanced Threat Intel**. All vi
 ATT&CK coverage is a measure of technique mapping in collected public intelligence, not the defensive detection coverage of an organization. Unmapped events are not treated as proof that no technique applies.
 
 - `GET /api/advanced-intel/campaigns` — ATT&CK campaign profiles with separately reported framework relationships and stored event/IOC correlation evidence. Assessment states distinguish `telemetry_linked`, `framework_context_only` and `unassessed`; no actor attribution is inferred.
+
+## Strategic Risk Delta
+- API: `GET /api/strategic-risk/delta?limit=10` compares the two latest persisted Strategic Risk snapshots.
+- Reports global, organization, country and sector score movements, with ranked increases/decreases and assessment-state transitions.
+- A numeric delta is emitted only when both snapshots contain a finite, assessed score in the 0–100 range.
+- Missing, insufficient-evidence or invalid scores are never converted to zero. A missing entity in a capped snapshot is reported as `not_in_current_snapshot`, not as proof that the entity disappeared.
+- Until two snapshots are available, the API returns an explicit baseline-unavailable response.
+- The index is an analyst-triage heuristic based on public intelligence, not a probability, confirmed incident or proof of compromise.
+
