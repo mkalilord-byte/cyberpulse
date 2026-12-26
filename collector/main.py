@@ -121,6 +121,14 @@ class AlertEvent(Base):
     message:Mapped[str]=mapped_column(Text,default="")
     hypothesis_id:Mapped[str|None]=mapped_column(String(160),nullable=True,index=True)
     evidence:Mapped[str]=mapped_column(Text,default="[]")
+    correlation_key:Mapped[str]=mapped_column(String(512),default="",index=True)
+    priority_score:Mapped[float]=mapped_column(Float,default=0)
+    priority_band:Mapped[str]=mapped_column(String(24),default="low",index=True)
+    priority_reasons:Mapped[str]=mapped_column(Text,default="[]")
+    occurrences:Mapped[int]=mapped_column(Integer,default=1)
+    first_seen_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc))
+    last_seen_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
+    updated_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
     created_at:Mapped[datetime]=mapped_column(DateTime(timezone=True),default=lambda:datetime.now(timezone.utc),index=True)
 
 class AlertChannelDelivery(Base):
