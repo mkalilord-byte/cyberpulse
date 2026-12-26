@@ -282,6 +282,15 @@ docker-compose.yml
 - A correlated observation that raises severity can enqueue a fresh notification to configured external channels; ordinary evidence enrichment updates the persistent dashboard record without sending repetitive messages.
 - The Proactive Alert Center sorts by priority, displays the priority rationale, correlated observation count and first/last-seen times. The priority index is an analyst triage aid, not a probability, incident confirmation or automatic response instruction.
 
+### Cyber Threat Early Warning System
+- The collector creates a persistent early-warning assessment after each completed intelligence refresh. API: `GET /api/fusion/early-warning?limit=48`; history is retained for 90 days.
+- The 24-hour assessment combines distinct public-source reporting volume, newly ingested CISA KEV entries, newly collected CVSS ≥ 9 vulnerability records, newly ingested high-reputation IOCs, emerging/strengthening campaign hypotheses, source diversity and independent signal-family convergence.
+- Event-volume deviation is compared with the mean daily volume across the preceding six days, excluding the current 24-hour window. A volume anomaly is suppressed until the historical daily baseline has at least three events; the default multiplier is 2.5× and the current window must also contain at least five events.
+- The index is deterministic and explainable (0–100), with watch/elevated/high/critical bands, confidence, coverage and per-signal contribution. It is an analyst triage heuristic, not a statistical forecast, probability, confirmed incident, causal finding or attribution.
+- The first assessment establishes history. Missing, stale or uncollected data is not interpreted as zero threat. The dashboard shows baseline maturity, evidence coverage and the signals contributing to the current score.
+- `EARLY_WARNING_ENABLED=true` enables assessment and history. External notifications require both `EARLY_WARNING_ALERTS_ENABLED=true` and the existing master switch `ALERTS_ENABLED=true`; notifications occur only on threshold crossing or material escalation and are grouped under a stable global early-warning alert thread.
+- Defaults: `EARLY_WARNING_ALERT_THRESHOLD=65`, `EARLY_WARNING_VOLUME_MULTIPLIER=2.5`, `EARLY_WARNING_IOC_REPUTATION_MIN=90`. Snapshots are pruned after 90 days; alert history remains governed by the existing alert ledger.
+
 ## Collector Runtime & Data Quality
 - The collector now initializes PostgreSQL with automatic retries and exponential backoff (the delay grows to a 60-second cap and retries continue until the database is reachable). A database outage during startup is logged explicitly; the collector does not silently exit before the first source run.
 - A persistent singleton row in `collector_runtime_status` records process start, heartbeat, current/last cycle timestamps, next scheduled cycle, cycle duration, consecutive unexpected failures and per-cycle success/failure/skip counts.
