@@ -28,7 +28,9 @@ CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 async def lifespan(app: FastAPI):
     # All schema changes are versioned and executed by one migration owner (the API).
     # The collector waits for API health and only validates the resulting schema.
-    migration_config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    backend_dir = Path(__file__).resolve().parents[1]
+    migration_config = Config(str(backend_dir / "alembic.ini"))
+    migration_config.set_main_option("script_location", str(backend_dir / "migrations"))
     command.upgrade(migration_config, "head")
     yield
 
