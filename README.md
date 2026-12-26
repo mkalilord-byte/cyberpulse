@@ -54,6 +54,13 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - The community APIs are free under abuse.ch fair-use terms; companies, networks or individuals using them for commercial/for-profit purposes may need the enhanced commercial API. Review the [ThreatFox](https://threatfox.abuse.ch/api/), [URLhaus](https://urlhaus.abuse.ch/api/) and [MalwareBazaar](https://bazaar.abuse.ch/api/) terms before commercial deployment.
 - IOC presence is an intelligence observation, not proof that an indicator is currently malicious or active. Validate before blocking or taking action.
 
+### IOC lifecycle and freshness
+- `GET /api/iocs/lifecycle/summary` reports aggregate IOC freshness states: fresh (0–7 days), aging (8–30), stale (31–90), expired (over 90) and unknown (no usable observation timestamp).
+- `GET /api/iocs/lifecycle?status=stale&limit=100` returns bounded IOC records with the selected timestamp, age in days and the timestamp basis used. Optional filters: `status`, `ioc_type` and `q`.
+- Timestamp precedence is `last_seen`, then `first_seen`, then `updated_at`. Future timestamps are clamped to age zero; missing timestamps remain unknown.
+- The list endpoint scans at most 2,000 matching records per request and reports when that scan cap is reached.
+- Freshness is an observation-age classification only. An expired or stale IOC is not necessarily benign, and a fresh IOC is not proof of current malicious activity. Validate indicators before operational blocking.
+
 ## MITRE ATT&CK integration
 - Enterprise ATT&CK dataset ingested from the official MITRE ATT&CK STIX data repository.
 - STIX 2.1 objects stored with stable STIX IDs, ATT&CK external IDs, descriptions, platforms, tactics, revocation/deprecation state and modified timestamps.
