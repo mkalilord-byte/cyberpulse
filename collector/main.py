@@ -1424,6 +1424,12 @@ def evaluate_entity_early_warnings():
         for product,matched in technology_events.items():
             candidates[("technology","technology:"+re.sub(r"[^a-z0-9]+","-",product.casefold()).strip("-"))]={
                 "name":product,"strategic_score":None,"strategic_delta":None,"events":matched}
+        existing_technology_states=session.query(EarlyWarningEntityState).filter(
+            EarlyWarningEntityState.entity_type=="technology"
+        ).all()
+        for state in existing_technology_states:
+            candidates.setdefault(("technology",state.entity_key),{
+                "name":state.entity_name,"strategic_score":None,"strategic_delta":None,"events":[]})
         recent_event_ids=[event.id for event in events if event.collected_at and event.collected_at>=cutoff]
         correlation_rows=session.query(IntelligenceCorrelation).filter(
             IntelligenceCorrelation.event_id.in_(recent_event_ids),
@@ -1446,8 +1452,6 @@ def evaluate_entity_early_warnings():
             matched=candidate["events"]
             recent=[event for event in matched if event.collected_at and event.collected_at>=cutoff]
             previous=[event for event in matched if event.collected_at and baseline_cutoff<=event.collected_at<cutoff]
-            if not matched and not candidate.get("strategic_delta"):
-                continue
             event_ids=[event.id for event in recent]
             related_ioc_ids=set().union(*(ioc_ids_by_event.get(event_id,set()) for event_id in event_ids)) if event_ids else set()
             iocs=[iocs_by_id[ioc_id] for ioc_id in related_ioc_ids if ioc_id in iocs_by_id]
