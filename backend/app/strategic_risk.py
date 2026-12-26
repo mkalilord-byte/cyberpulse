@@ -252,3 +252,6 @@ def strategic_report(db:Session=Depends(_db)):
         "Snapshot history starts when scheduled collection is enabled for this feature."
     ]
     return snapshot
+
+from .risk_delta import router as risk_delta_router
+router.include_router(risk_delta_router)
