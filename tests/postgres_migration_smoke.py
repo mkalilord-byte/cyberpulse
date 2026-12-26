@@ -94,6 +94,7 @@ with legacy_engine.begin() as connection:
 
 os.environ["DATABASE_URL"] = legacy_url
 config = Config(str(ROOT / "backend" / "alembic.ini"))
+config.set_main_option("script_location", str(ROOT / "backend" / "migrations"))
 command.upgrade(config, "head")
 command.upgrade(config, "head")  # repeated upgrade must be a no-op
 
