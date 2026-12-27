@@ -57,7 +57,8 @@ def test_invalid_confidence_is_ignored_and_scores_remain_bounded():
     edges[0]["confidence"] = float("nan")
     result = assess_attribution_confidence(actor, edges, nodes)
 
-    assert result["mean_recorded_correlation_confidence"] == 120
+    assert result["mean_recorded_correlation_confidence"] is None
+    assert result["score"] == 72
     assert 0 <= result["score"] <= 100
 
 
