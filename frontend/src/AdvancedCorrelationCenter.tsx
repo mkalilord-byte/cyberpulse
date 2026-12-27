@@ -6,7 +6,7 @@ type Path={id:string;nodes:Entity[];edges:Edge[];length:number;evidence_families
 type Hypothesis={id:string;label:string;entity_count:number;entity_kinds:Record<string,number>;evidence_family_count:number;evidence_families:string[];edge_count:number;entities:Entity[];evidence:Edge[];first_observed:string|null;last_observed:string|null;assessment:string;caveats:string[]};
 type Overview={nodes:number;edges:number;by_kind:Record<string,number>;by_evidence_family:Record<string,number>;coverage:Record<string,number>;method:string;caveats:string[]};
 type Attribution={id:string;cluster_label:string;status:string;actor:{id:string;name:string;external_id:string|null;reference:string|null};attribution_assessment:{score:number|null;level:string;assessed:boolean;direct_correlation_count:number;distinct_event_count:number;distinct_ioc_count:number;source_diversity:number;mean_recorded_correlation_confidence:number|null;reasons:string[];interpretation:string;exclusions:string[]}};
-type CampaignAssessment={hypothesis_id:string;label:string;hypothesis_confidence:number;evidence_assessment:{score:number;level:string;signal_family_count:number;evidence_record_count:number;source_diversity:number;entity_count:number;gaps:string[];interpretation:string;limitations:string[]}};
+type CampaignAssessment={hypothesis_id:string;label:string;hypothesis_confidence:number;evidence_assessment:{score:number;level:string;signal_family_count:number;evidence_record_count:number;source_diversity:number;entity_count:number;gaps:string[];interpretation:string;limitations:string[]};actor_context:{actor:{id:string;name:string;reference:string|null};status:string;assessment:{score:number|null;level:string;reasons?:string[];interpretation?:string}}[];actor_context_semantics:string};
 const API='/api/analysis';
 const date=(value:string|null)=>value?new Date(value).toLocaleString():'Not supplied';
 const familyLabel=(value:string)=>value.replaceAll('_',' ').replaceAll('-',' ');
@@ -116,6 +116,7 @@ export default function AdvancedCorrelationCenter(){
     <p>Hypothesis confidence: {item.hypothesis_confidence}/100 · assessed independently from evidence coverage.</p>
     {item.evidence_assessment.gaps.length>0&&<><b>Evidence gaps</b><ul>{item.evidence_assessment.gaps.map(gap=><li key={gap}>{gap}</li>)}</ul></>}
     <p className="attackFoot">{item.evidence_assessment.interpretation}</p>
+    {item.actor_context?.length>0&&<div><b>Related ATT&CK actor context — analyst review only</b>{item.actor_context.map((entry,index)=><p className="attackFoot" key={entry.actor.id||index}>{entry.actor.name}: {entry.assessment.score===null?'unassessed':entry.assessment.score+'/100'} · {familyLabel(entry.assessment.level)} · {entry.status}{entry.actor.reference?' · '+entry.actor.reference:''}</p>)}<p className="attackFoot">{item.actor_context_semantics}</p></div>}
     <details><summary>Assessment limitations</summary>{item.evidence_assessment.limitations.map(x=><p className="attackFoot" key={x}>{x}</p>)}</details>
    </article>)}
   </div>
