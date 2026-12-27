@@ -110,6 +110,12 @@ with TestClient(app) as client:
             summary="Synthetic vulnerability record for evidence-gap prioritization.",
             url="https://example.invalid/evidence-gap", severity="critical", confidence="high",
             cvss_score=9.8, cvss_severity="critical", epss_score=0.8, epss_percentile=0.95,
+            nvd_cvss_vector="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", nvd_cvss_version="3.1",
+            nvd_cwe_ids='["CWE-79"]', nvd_description="Synthetic NVD description for integration coverage.",
+            nvd_status="Analyzed", nvd_published_at=now-timedelta(days=3), nvd_last_modified=now-timedelta(days=1),
+            kev_date_added=now.date(), kev_due_date=(now+timedelta(days=21)).date(),
+            kev_required_action="Apply vendor mitigations.", kev_ransomware_use="Unknown",
+            enrichment_checked_at=now,
             published_at=now,
         )
         db.add(gap_event)
@@ -127,6 +133,17 @@ with TestClient(app) as client:
     assert correlation_quality.json()["raw_edges"] >= 1, correlation_quality.json()
     assert correlation_quality.json()["quality_summary"]["assessed_correlations"] >= 1, correlation_quality.json()
     assert any(item["type"] == "ci_test_link" for item in correlation_quality.json()["items"]), correlation_quality.json()
+    enrichment_coverage = client.get("/api/advanced-intel/enrichment/coverage")
+    assert enrichment_coverage.status_code == 200, enrichment_coverage.text
+    assert enrichment_coverage.json()["unique_cves"] >= 1, enrichment_coverage.json()
+    enrichment_profiles = client.get("/api/advanced-intel/enrichment/vulnerabilities?q=CVE-2026-99999")
+    assert enrichment_profiles.status_code == 200, enrichment_profiles.text
+    enrichment_item = next(item for item in enrichment_profiles.json()["items"] if item["cve"] == "CVE-2026-99999")
+    assert enrichment_item["enrichment"]["status"] == "complete", enrichment_item
+    assert enrichment_item["cvss_vector"].startswith("CVSS:3.1/"), enrichment_item
+    assert enrichment_item["cwe_ids"] == ["CWE-79"], enrichment_item
+    assert enrichment_item["kev"]["known_exploited"] is True, enrichment_item
+
     evidence_gaps = client.get("/api/analysis/gaps?limit=200")
     assert evidence_gaps.status_code == 200, evidence_gaps.text
     gap_item = next(item for item in evidence_gaps.json()["items"] if item["id"] == "event:" + str(gap_event_id))
@@ -137,7 +154,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261226_0003", revision
+    assert revision == "20261227_0004", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -147,6 +164,11 @@ with clean_engine.connect() as connection:
         "early_warning_snapshots", "early_warning_entity_states", "ioc_source_observations",
     }
     assert expected <= tables, sorted(expected - tables)
+    event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
+    enrichment_columns = {"nvd_cvss_vector", "nvd_cvss_version", "nvd_cwe_ids", "nvd_description",
+        "nvd_status", "nvd_published_at", "nvd_last_modified", "kev_date_added", "kev_due_date",
+        "kev_required_action", "kev_ransomware_use"}
+    assert enrichment_columns <= event_columns, sorted(enrichment_columns - event_columns)
 
 # Existing installation simulation: create the pre-migration ORM schema, remove
 # representative later-added columns, and seed records in both old and shared
