@@ -79,3 +79,31 @@ def assess_campaign_evidence(hypothesis):
             "The underlying hypothesis remains ephemeral unless separately persisted by lifecycle processing.",
         ],
     }
+
+
+def actor_context_by_cluster(attribution_items):
+    """Group actor review candidates by graph cluster without promoting context to proof."""
+    grouped = {}
+    for item in attribution_items or []:
+        if not isinstance(item, dict):
+            continue
+        cluster_id = item.get("cluster_id")
+        actor = item.get("actor")
+        assessment = item.get("attribution_assessment")
+        if not cluster_id or not isinstance(actor, dict) or not isinstance(assessment, dict):
+            continue
+        grouped.setdefault(str(cluster_id), []).append({
+            "actor": {
+                "id": actor.get("id"),
+                "name": actor.get("name"),
+                "reference": actor.get("reference"),
+            },
+            "status": item.get("status") or "context_only",
+            "assessment": assessment,
+        })
+    for entries in grouped.values():
+        entries.sort(key=lambda entry: (
+            entry["assessment"].get("score") is not None,
+            entry["assessment"].get("score") or -1,
+        ), reverse=True)
+    return grouped
