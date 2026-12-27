@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from sqlalchemy import String, Text, DateTime, Integer, Float, Index, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
