@@ -22,6 +22,7 @@ from .strategic_risk import router as strategic_risk_router
 from .risk_delta import router as risk_delta_router
 from .advanced_intel import router as advanced_intel_router
 from .taxii import router as taxii_router
+from .integrations import router as integrations_router
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -45,6 +46,7 @@ app.include_router(strategic_risk_router)
 app.include_router(risk_delta_router)
 app.include_router(advanced_intel_router)
 app.include_router(taxii_router)
+app.include_router(integrations_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
