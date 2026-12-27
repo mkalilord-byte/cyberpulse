@@ -1,4 +1,5 @@
 from datetime import datetime, timezone, timedelta
+import math
 
 from app.correlation_quality import assess_correlation_quality, deduplicate_correlation_edges, summarize_campaign_evidence
 
@@ -42,6 +43,26 @@ def test_missing_evidence_and_old_timestamp_reduce_review_quality():
     assert result["band"] == "weak_review_candidate"
 
 
+def test_malformed_and_non_finite_confidence_use_neutral_component():
+    for value in ("not-a-number", float("nan"), float("inf"), float("-inf"), object()):
+        result = assess_correlation_quality({
+            "family": "stored_correlation",
+            "confidence": value,
+            "evidence": "Detailed evidence text with sufficient context for analyst review.",
+            "provenance": "record #1",
+        })
+        assert result["components"]["recorded_confidence"] == 50.0
+        assert math.isfinite(result["score"])
+        assert 0 <= result["score"] <= 100
+
+
+def test_confidence_is_clamped_to_documented_range():
+    low = assess_correlation_quality({"family": "stored_correlation", "confidence": -500})
+    high = assess_correlation_quality({"family": "stored_correlation", "confidence": 500})
+    assert low["components"]["recorded_confidence"] == 0.0
+    assert high["components"]["recorded_confidence"] == 100.0
+
+
 def test_deduplication_preserves_observation_count_and_best_recorded_confidence():
     edges = [
         {"id": "a", "source": "ioc:1", "target": "event:2", "family": "stored_correlation",
@@ -54,6 +75,19 @@ def test_deduplication_preserves_observation_count_and_best_recorded_confidence(
     assert result[0]["observation_count"] == 2
     assert result[0]["confidence"] == 80
     assert set(result[0]["observation_ids"]) == {"a", "b"}
+
+
+def test_deduplication_ignores_invalid_confidence_values():
+    edges = [
+        {"id": "a", "source": "ioc:1", "target": "event:2", "family": "stored_correlation",
+         "type": "mentions", "confidence": 80},
+        {"id": "b", "source": "event:2", "target": "ioc:1", "family": "stored_correlation",
+         "type": "mentions", "confidence": float("nan")},
+    ]
+    result = deduplicate_correlation_edges(edges)
+    assert len(result) == 1
+    assert result[0]["confidence"] == 80
+    assert result[0]["observation_count"] == 2
 
 
 def test_campaign_evidence_summary_deduplicates_and_classifies_review_quality():
