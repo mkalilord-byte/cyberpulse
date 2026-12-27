@@ -50,16 +50,20 @@ def parse_taxii_timestamp(value):
         raise HTTPException(status_code=400, detail="Invalid TAXII timestamp; use ISO 8601 UTC")
 
 
-def filter_stix_objects(objects, match_types=None, match_ids=None, added_after=None):
+def filter_stix_objects(objects, match_types=None, match_ids=None, added_after=None, match_versions=None):
     """Apply TAXII object/manifest filters without mutating source objects."""
     types = {x.strip() for x in (match_types or "").split(",") if x.strip()}
     ids = {x.strip() for x in (match_ids or "").split(",") if x.strip()}
+    versions = {x.strip() for x in (match_versions or "").split(",") if x.strip()}
     cutoff = parse_taxii_timestamp(added_after) if added_after else None
     result = []
     for item in objects:
         if types and item.get("type") not in types:
             continue
         if ids and item.get("id") not in ids:
+            continue
+        version = item.get("modified") or item.get("created")
+        if versions and version not in versions:
             continue
         if cutoff:
             stamp = parse_taxii_timestamp(item.get("modified") or item.get("created") or item.get("date_added"))
@@ -136,13 +140,14 @@ def taxii_objects(
     match_type: str | None = Query(None, alias="match[type]"),
     match_id: str | None = Query(None, alias="match[id]"),
     added_after: str | None = Query(None, alias="added_after"),
+    match_version: str | None = Query(None, alias="match[version]"),
     limit: int = Query(100, ge=1, le=MAX_OBJECTS),
     next_token: str | None = Query(None, alias="next"),
     db: Session = Depends(get_db),
 ):
     if collection_id != COLLECTION_ID:
         raise HTTPException(status_code=404, detail="TAXII collection not found")
-    objects = filter_stix_objects(stix_objects(db), match_type, match_id, added_after)
+    objects = filter_stix_objects(stix_objects(db), match_type, match_id, added_after, match_version)
     page, more, next_value = paginate(objects, limit, next_token)
     return taxii_response({"objects": page, "more": more, "next": next_value})
 
@@ -167,6 +172,22 @@ def taxii_manifest(
     ]
     page, more, next_value = paginate(manifest, limit, next_token)
     return taxii_response({"objects": page, "more": more, "next": next_value})
+
+
+
+@router.get("/api/collections/{collection_id}/objects/{object_id}/", include_in_schema=False)
+def taxii_object(
+    collection_id: str,
+    object_id: str,
+    match_version: str | None = Query(None, alias="match[version]"),
+    db: Session = Depends(get_db),
+):
+    if collection_id != COLLECTION_ID:
+        raise HTTPException(status_code=404, detail="TAXII collection not found")
+    objects = filter_stix_objects(stix_objects(db), match_ids=object_id, match_versions=match_version)
+    if not objects:
+        raise HTTPException(status_code=404, detail="STIX object not found in TAXII collection")
+    return taxii_response({"objects": objects})
 
 
 @router.get("/api/status/{status_id}/", include_in_schema=False)
