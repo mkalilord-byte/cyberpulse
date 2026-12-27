@@ -146,7 +146,7 @@ def webhook_contract():
     return {
         "delivery": "outbound_from_collector",
         "configuration": ["ALERT_WEBHOOK_URLS", "ALERT_WEBHOOK_SECRET", "ALERT_WEBHOOK_ALLOW_HTTP"],
-        "signature": "HMAC-SHA256 over the exact UTF-8 request body when a secret is configured",
+        "authentication": "Authorization: Bearer <ALERT_WEBHOOK_SECRET> when a secret is configured",
         "security": "Use HTTPS endpoints. HTTP requires an explicit opt-in and should be limited to isolated test networks.",
         "payload": {"event_id": 123, "title": "Example alert", "severity": "high", "source": "CyberPulse"},
         "note": "This contract describes collector delivery; this API does not expose or return webhook secrets.",
