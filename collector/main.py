@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta, date
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
-from sqlalchemy import String, Text, DateTime, Integer, Float, Boolean
+from sqlalchemy import String, Text, DateTime, Integer, Float, Boolean, Date
 from alert_rules import assess_vulnerability_alert, format_alert_message
 from risk_delta import risk_entities, assess_risk_delta
 from alert_intelligence import assess_alert_priority, alert_correlation_key
