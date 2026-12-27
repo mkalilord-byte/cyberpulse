@@ -382,3 +382,77 @@ def analysis_correlation_quality(limit: int = Query(100, ge=1, le=500),
             "Weak links are surfaced for review, never automatically deleted or suppressed.",
         ],
     }
+
+
+# Sprint E: coverage-aware investigation queue for evidence gaps.
+from .evidence_gaps import assess_gap_priority
+
+
+@router.get("/gaps")
+def analysis_evidence_gaps(limit: int = Query(100, ge=1, le=500),
+                           min_priority: float = Query(0, ge=0, le=100),
+                           db: Session = Depends(_db)):
+    """Prioritize IOC/vulnerability records without persisted correlation evidence."""
+    nodes, edges, adjacency, coverage = _cached_graph(db)
+    items = []
+    by_kind = Counter()
+    by_gap_type = Counter()
+    scanned = 0
+
+    for key, node in nodes.items():
+        if node.get("kind") not in {"ioc", "vulnerability"}:
+            continue
+        scanned += 1
+        persisted = [edge for edge in adjacency.get(key, [])
+                     if edge.get("family") == "stored_correlation"]
+        if persisted:
+            continue
+        contextual = [edge for edge in adjacency.get(key, [])
+                      if edge.get("family") != "stored_correlation"]
+        priority = assess_gap_priority(node)
+        if priority["score"] is not None and priority["score"] < min_priority:
+            continue
+        gap_type = "context_only_relationships" if contextual else "no_recorded_relationships"
+        item = {
+            "id": node["id"], "kind": node["kind"], "name": node.get("name"),
+            "subtype": node.get("subtype"), "source": node.get("source"),
+            "timestamp": node.get("timestamp"), "url": node.get("url"),
+            "details": node.get("details") or {},
+            "gap_type": gap_type,
+            "context_relationship_count": len(contextual),
+            "priority": priority,
+            "review_reason": (
+                "No persisted CyberPulse correlation is recorded; contextual links exist but do not count as incident evidence."
+                if contextual else
+                "No persisted CyberPulse correlation or contextual graph relationship is currently recorded."
+            ),
+        }
+        items.append(item)
+        by_kind[node["kind"]] += 1
+        by_gap_type[gap_type] += 1
+
+    items.sort(key=lambda item: (
+        item["priority"]["score"] is not None,
+        item["priority"]["score"] if item["priority"]["score"] is not None else -1,
+        item["timestamp"] or "",
+    ), reverse=True)
+    assessed = sum(1 for item in items if item["priority"]["score"] is not None)
+    return {
+        "items": items[:limit],
+        "total_candidates": len(items),
+        "returned": min(len(items), limit),
+        "scanned_entities": scanned,
+        "assessed_candidates": assessed,
+        "unassessed_candidates": len(items) - assessed,
+        "by_kind": dict(by_kind),
+        "by_gap_type": dict(by_gap_type),
+        "min_priority": min_priority,
+        "coverage": coverage,
+        "method": "Bounded IOC/vulnerability graph scan. Entities with a persisted correlation are excluded; context-only relationships remain visible as evidence gaps. Priority uses only available public evidence and renormalizes missing components.",
+        "caveats": [
+            "An absent correlation means no matching persisted link was found in the bounded graph, not proof that the entity is unrelated to other activity.",
+            "Contextual ATT&CK, explicit-CVE and malware-label relationships are not treated as persisted incident evidence.",
+            "Priority is a review-ordering heuristic, not a probability, compromise verdict, exploit confirmation or attribution.",
+            "The graph uses bounded record windows and a 45-second process-local cache; source coverage limits apply.",
+        ],
+    }

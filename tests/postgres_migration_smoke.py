@@ -104,7 +104,17 @@ with TestClient(app) as client:
             published_at=now,
         )
         db.add(quality_event)
+        gap_event = models.Event(
+            source_key="ci-evidence-gap-vulnerability", source_name="CI gap feed",
+            category="vulnerability", title="CI uncorrelated high-risk vulnerability CVE-2026-99999",
+            summary="Synthetic vulnerability record for evidence-gap prioritization.",
+            url="https://example.invalid/evidence-gap", severity="critical", confidence="high",
+            cvss_score=9.8, cvss_severity="critical", epss_score=0.8, epss_percentile=0.95,
+            published_at=now,
+        )
+        db.add(gap_event)
         db.flush()
+        gap_event_id = gap_event.id  # Capture before commit expires the ORM instance.
         db.add(models.IntelligenceCorrelation(
             correlation_key="ci-correlation-quality", ioc_id=fresh_id, event_id=quality_event.id,
             correlation_type="ci_test_link", confidence=85,
@@ -117,6 +127,12 @@ with TestClient(app) as client:
     assert correlation_quality.json()["raw_edges"] >= 1, correlation_quality.json()
     assert correlation_quality.json()["quality_summary"]["assessed_correlations"] >= 1, correlation_quality.json()
     assert any(item["type"] == "ci_test_link" for item in correlation_quality.json()["items"]), correlation_quality.json()
+    evidence_gaps = client.get("/api/analysis/gaps?limit=200")
+    assert evidence_gaps.status_code == 200, evidence_gaps.text
+    gap_item = next(item for item in evidence_gaps.json()["items"] if item["id"] == "event:" + str(gap_event_id))
+    assert gap_item["gap_type"] == "context_only_relationships", gap_item
+    assert gap_item["priority"]["score"] == 91.7, gap_item
+    assert gap_item["priority"]["band"] == "urgent_review", gap_item
 
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
