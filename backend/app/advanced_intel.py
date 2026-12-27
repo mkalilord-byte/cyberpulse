@@ -574,14 +574,20 @@ def campaign_intelligence_v2(
 
 
 def _cve_enrichment_profile(cve, records):
-    latest = max(records, key=lambda event: event.nvd_last_modified or event.enrichment_checked_at or event.collected_at)
+    latest = max(records, key=lambda event: event.collected_at)
+    nvd_records = [event for event in records if event.nvd_last_modified or event.nvd_cvss_vector or event.nvd_description]
+    nvd_record = max(nvd_records, key=lambda event: event.nvd_last_modified or event.collected_at) if nvd_records else latest
+    checked_records = [event.enrichment_checked_at for event in records if event.enrichment_checked_at]
+    checked_at = max(checked_records) if checked_records else None
+    epss_score = max((float(event.epss_score) for event in records if event.epss_score is not None), default=None)
+    epss_percentile = max((float(event.epss_percentile) for event in records if event.epss_percentile is not None), default=None)
     sources = sorted({source.strip() for event in records for source in (event.source_name or "").split(" | ") if source.strip()})
-    cwe_ids = safe_json(latest.nvd_cwe_ids, [])
+    cwe_ids = safe_json(nvd_record.nvd_cwe_ids, [])
     quality = assess_enrichment_quality({
-        "cvss_vector": latest.nvd_cvss_vector, "cwe_ids": cwe_ids,
-        "nvd_description": latest.nvd_description, "nvd_last_modified": latest.nvd_last_modified,
-        "epss_score": latest.epss_score, "epss_percentile": latest.epss_percentile,
-        "checked_at": latest.enrichment_checked_at,
+        "cvss_vector": nvd_record.nvd_cvss_vector, "cwe_ids": cwe_ids,
+        "nvd_description": nvd_record.nvd_description, "nvd_last_modified": nvd_record.nvd_last_modified,
+        "epss_score": epss_score, "epss_percentile": epss_percentile,
+        "checked_at": checked_at,
     })
     kev_records = [event for event in records if "cisa kev" in (event.source_name or "").casefold()]
     references = [
@@ -594,13 +600,12 @@ def _cve_enrichment_profile(cve, records):
         "cve": cve, "title": next((event.title for event in records if event.title), cve),
         "event_count": len(records), "sources": sources,
         "cvss": max((float(event.cvss_score) for event in records if event.cvss_score is not None), default=None),
-        "cvss_severity": latest.cvss_severity, "cvss_vector": latest.nvd_cvss_vector,
-        "cvss_version": latest.nvd_cvss_version,
+        "cvss_severity": nvd_record.cvss_severity, "cvss_vector": nvd_record.nvd_cvss_vector,
+        "cvss_version": nvd_record.nvd_cvss_version,
         "cwe_ids": cwe_ids if isinstance(cwe_ids, list) else [],
-        "nvd_description": latest.nvd_description, "nvd_status": latest.nvd_status,
-        "nvd_published_at": latest.nvd_published_at, "nvd_last_modified": latest.nvd_last_modified,
-        "epss": max((float(event.epss_score) for event in records if event.epss_score is not None), default=None),
-        "epss_percentile": max((float(event.epss_percentile) for event in records if event.epss_percentile is not None), default=None),
+        "nvd_description": nvd_record.nvd_description, "nvd_status": nvd_record.nvd_status,
+        "nvd_published_at": nvd_record.nvd_published_at, "nvd_last_modified": nvd_record.nvd_last_modified,
+        "epss": epss_score, "epss_percentile": epss_percentile,
         "kev": {
             "known_exploited": bool(kev_records),
             "date_added": min((event.kev_date_added for event in kev_records if event.kev_date_added), default=None),
