@@ -129,7 +129,7 @@ with TestClient(app) as client:
     evidence_gaps = client.get("/api/analysis/gaps?limit=200")
     assert evidence_gaps.status_code == 200, evidence_gaps.text
     gap_item = next(item for item in evidence_gaps.json()["items"] if item["id"] == "event:" + str(gap_event.id))
-    assert gap_item["gap_type"] == "no_recorded_relationships", gap_item
+    assert gap_item["gap_type"] == "context_only_relationships", gap_item
     assert gap_item["priority"]["score"] == 91.7, gap_item
     assert gap_item["priority"]["band"] == "urgent_review", gap_item
 
