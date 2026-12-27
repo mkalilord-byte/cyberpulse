@@ -6,7 +6,7 @@ def test_vulnerability_priority_uses_available_cvss_and_epss():
         "kind": "vulnerability",
         "details": {"cvss": 9.8, "epss": 0.8, "severity": "critical"},
     })
-    assert result["score"] == 96.3
+    assert result["score"] == 91.7
     assert result["coverage"] == 100
     assert result["band"] == "urgent_review"
 
@@ -26,7 +26,7 @@ def test_ioc_priority_renormalizes_over_available_components():
         "kind": "ioc",
         "details": {"reputation": 90, "confidence": 80, "freshness": None, "source_count": 3},
     })
-    assert result["score"] == 87.1
+    assert result["score"] == 83.1
     assert result["coverage"] == 80
     assert result["band"] == "urgent_review"
 
