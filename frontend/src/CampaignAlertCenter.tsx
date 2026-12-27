@@ -64,7 +64,7 @@ export default function CampaignAlertCenter(){
      <div className="intelItemHead"><b>{x.label}</b><span className={'lifecycleStatus lifecycle-'+x.status}>{x.status.replaceAll('-',' ').toUpperCase()}</span></div>
      <div className="intelPills"><span>Confidence {x.confidence_score}/100</span><span>Risk {x.risk_score??'—'}</span><span>{x.signal_count} signal families</span><span>Missed checks {x.missed_checks}</span></div>
      <small>First seen {new Date(x.first_seen_at).toLocaleString()} · Last seen {new Date(x.last_seen_at).toLocaleString()}</small>
-     {x.history?.length>0&&<details><summary>Lifecycle history ({x.history.length})</summary>{x.history.slice(-8).reverse().map((h:any,i:number)=><p key={i}>{h.status} · {new Date(h.at).toLocaleString()} · {h.reason}</p>)}</details>}
+     {x.history?.length>0&&<details><summary>Lifecycle history ({x.history.length})</summary>{x.history.slice(-8).reverse().map((h:any,i:number)=><div key={i}><p>{h.status} · {new Date(h.at).toLocaleString()} · {h.reason}</p>{h.actor_context?.length>0&&<p className="attackFoot">Actor context for analyst review: {h.actor_context.slice(0,3).map((a:any)=>a.actor_name+' ('+(a.score===null?'unassessed':a.score+'/100')+')').join(' · ')}. Not an attribution finding.</p>}</div>)}</details>}
     </article>)}</div>}
    </div>
   </div>

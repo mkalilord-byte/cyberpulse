@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from .db import SessionLocal
 from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation
 from .campaign_attribution import assess_attribution_confidence
+from .campaign_evidence import assess_campaign_evidence, actor_context_by_cluster
 
 router = APIRouter(prefix="/api/fusion", tags=["threat-intelligence-fusion"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -480,6 +481,55 @@ def fusion_detected_campaigns(q: str | None = Query(None, max_length=200),
                         "Published ATT&CK campaigns are contextual references, not inferred attribution."]}
 
 
+
+
+@router.get("/campaign-assessments")
+def fusion_campaign_assessments(
+    limit: int = Query(50, ge=1, le=200),
+    window_days: int = Query(30, ge=1, le=90),
+    db: Session = Depends(get_db),
+):
+    """Expose evidence coverage and explicit gaps for each current campaign hypothesis."""
+    detected = fusion_detected_campaigns(
+        q=None, limit=200, window_days=window_days, db=db
+    )
+    attribution = fusion_actor_attribution(limit=200, min_score=0, db=db)
+    actor_context = actor_context_by_cluster(attribution.get("items", []))
+    items = []
+    for hypothesis in detected.get("items", []):
+        assessment = assess_campaign_evidence(hypothesis)
+        items.append({
+            "hypothesis_id": hypothesis["id"],
+            "cluster_id": hypothesis["cluster_id"],
+            "label": hypothesis["label"],
+            "hypothesis_confidence": hypothesis["confidence_score"],
+            "hypothesis_confidence_level": hypothesis["confidence_level"],
+            "risk_score": hypothesis["risk_score"],
+            "evidence_assessment": assessment,
+            "actor_context": actor_context.get(hypothesis["cluster_id"], []),
+            "actor_context_semantics": "Separate analyst-review context only; it is not included in campaign confidence or evidence coverage and does not establish attribution.",
+            "first_observed": hypothesis["first_observed"],
+            "last_observed": hypothesis["last_observed"],
+            "signal_families": hypothesis["signals"],
+            "evidence_sample": hypothesis["evidence"][:20],
+        })
+    items.sort(key=lambda item: (
+        item["evidence_assessment"]["score"],
+        item["hypothesis_confidence"],
+        item["last_observed"] or "",
+    ), reverse=True)
+    return {
+        "items": items[:limit],
+        "total": len(items),
+        "window_days": window_days,
+        "method": "Evidence coverage is assessed separately from hypothesis confidence and risk. Scores are heuristic triage indicators, not probabilities.",
+        "caveats": [
+            "Assessments are generated on demand from current bounded evidence clusters.",
+            "A high evidence-coverage score does not confirm a campaign or identify its operator.",
+            "Source-label diversity does not guarantee independent sources.",
+            "Missing evidence is a coverage gap, not evidence that activity did not occur.",
+        ],
+    }
 
 
 @router.get("/risk-deltas")

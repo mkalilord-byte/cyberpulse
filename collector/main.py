@@ -11,6 +11,7 @@ from alert_intelligence import assess_alert_priority, alert_correlation_key
 from early_warning import assess_early_warning
 from early_warning_entities import assess_entity_warning, technology_mentions
 from ioc_scoring import score_ioc_reputation
+from campaign_intelligence import index_actor_context, actor_context_note, campaign_lifecycle_transition
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -584,6 +585,13 @@ def evaluate_detected_campaigns():
     api=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
     response=requests.get(api+"/api/fusion/detected-campaigns",params={"limit":200,"window_days":int(os.getenv("CAMPAIGN_DETECTION_WINDOW_DAYS","30"))},timeout=90)
     response.raise_for_status();items=response.json().get("items",[])
+    try:
+        actor_response=requests.get(api+"/api/fusion/actor-attribution",params={"limit":200,"min_score":0},timeout=90)
+        actor_response.raise_for_status()
+        actor_context_index=index_actor_context(actor_response.json().get("items",[]))
+    except Exception as exc:
+        logging.warning("Campaign actor context unavailable; lifecycle continues without it: %s",str(exc)[:300])
+        actor_context_index={}
     now=datetime.now(timezone.utc)
     with Session() as session:
         records=session.query(CampaignLifecycleState).all()
@@ -595,11 +603,14 @@ def evaluate_detected_campaigns():
             entity_ids=_campaign_entity_ids(item)
             confidence=int(item.get("confidence_score") or 0);risk=item.get("risk_score")
             signal_count=int(item.get("signal_count") or 0)
+            actor_context=actor_context_index.get(str(item.get("cluster_id") or ""),[])
+            actor_note=actor_context_note(actor_context)
             if row is None:
                 row=CampaignLifecycleState(hypothesis_id=hypothesis_id,label=str(item.get("label") or "Observed activity cluster")[:500],
                     status="emerging",confidence_score=confidence,risk_score=risk,signal_count=signal_count,
                     entity_ids=json.dumps(entity_ids),first_seen_at=now,last_seen_at=now,missed_checks=0,
-                    history=json.dumps([{"at":now.isoformat(),"status":"emerging","reason":"First server-side observation."}]))
+                    history=json.dumps([{"at":now.isoformat(),"status":"emerging","reason":"First server-side observation.",
+                        "actor_context":actor_context}]))
                 session.add(row);session.flush()
                 if confidence>=int(os.getenv("CAMPAIGN_ALERT_MIN_CONFIDENCE","50")):
                     _persist_campaign_alert("campaign-emerging","high" if confidence>=65 else "medium",row.label,
@@ -607,22 +618,18 @@ def evaluate_detected_campaigns():
                         hypothesis_id,item.get("evidence",[]),"emerging:"+hypothesis_id)
             else:
                 previous_confidence=row.confidence_score;previous_signals=row.signal_count;previous_status=row.status
-                delta=confidence-previous_confidence
-                status="stable";reason="No material change in available signals."
-                if previous_status in {"dormant","not-currently-detected"}:
-                    status="emerging";reason="Hypothesis reappeared after one or more successful checks without detection."
-                elif delta>=int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10")) or signal_count>previous_signals:
-                    status="strengthening";reason="Confidence increased or new signal families appeared."
-                elif delta<=-int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10")) or signal_count<previous_signals:
-                    status="weakening";reason="Confidence decreased or signal families were lost."
+                status,reason=campaign_lifecycle_transition(
+                    previous_status,previous_confidence,confidence,previous_signals,signal_count,
+                    int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10"))
+                )
                 row.label=str(item.get("label") or row.label)[:500];row.status=status
                 row.confidence_score=confidence;row.risk_score=risk;row.signal_count=signal_count
                 row.entity_ids=json.dumps(entity_ids);row.last_seen_at=now;row.missed_checks=0
                 history=_campaign_json(row.history,[]);history.append({"at":now.isoformat(),"status":status,"reason":reason,
-                    "confidence_score":confidence,"signal_count":signal_count});row.history=json.dumps(history[-30:])
+                    "confidence_score":confidence,"signal_count":signal_count,"actor_context":actor_context});row.history=json.dumps(history[-30:])
                 if status in {"emerging","strengthening"} and confidence>=int(os.getenv("CAMPAIGN_ALERT_MIN_CONFIDENCE","50")):
                     _persist_campaign_alert("campaign-"+status,"critical" if risk is not None and float(risk)>=float(os.getenv("CAMPAIGN_ALERT_MIN_RISK","90")) else "high",
-                        row.label,reason+" Confidence: %s/100; risk: %s; signals: %s."%(confidence,risk if risk is not None else "n/a",signal_count),
+                        row.label,reason+" Confidence: %s/100; risk: %s; signals: %s. %s"%(confidence,risk if risk is not None else "n/a",signal_count,actor_note),
                         hypothesis_id,item.get("evidence",[]),status+":"+hypothesis_id+":"+str(confidence)+":"+str(signal_count))
                 critical_iocs=[x for x in item.get("entities",[]) if x.get("kind")=="ioc" and x.get("score") is not None and float(x.get("score"))>=float(os.getenv("CAMPAIGN_ALERT_MIN_IOC_REPUTATION","90"))]
                 for observable in critical_iocs[:10]:
