@@ -6,12 +6,12 @@ import threading
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException\nfrom fastapi.responses import Response
 from sqlalchemy import select, func, text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import Event, IOC, IntelligenceCorrelation, AttackObject
+from .models import Event, IOC, IntelligenceCorrelation, AttackObject\nfrom .executive_reports import serialize_report
 from .org_intel import _intel_snapshot, COUNTRIES, AMBIGUOUS_ORG_ALIASES, SECURITY_CONTEXT, _organization_evidence
 
 router = APIRouter(prefix="/api/strategic-risk", tags=["Strategic Cyber Risk Intelligence"])
@@ -252,3 +252,22 @@ def strategic_report(db:Session=Depends(_db)):
         "Snapshot history starts when scheduled collection is enabled for this feature."
     ]
     return snapshot
+
+
+
+@router.get("/report/export")
+def strategic_report_export(
+    format: str = Query("json", description="Export format: json, csv or html"),
+    db: Session = Depends(_db),
+):
+    """Download a portable executive brief in JSON, CSV or print-ready HTML."""
+    if format not in {"json", "csv", "html"}:
+        raise HTTPException(status_code=400, detail="Supported formats are json, csv and html")
+    payload = strategic_report(db)
+    body, media_type, extension = serialize_report(payload, format)
+    filename = f"cyberpulse-strategic-risk-brief.{extension}"
+    return Response(
+        content=body,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
