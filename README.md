@@ -480,5 +480,5 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 ## Production Readiness & Operations (Sprint L)
 - Liveness/readiness: `GET /api/health/live` and `GET /api/health/ready`; readiness returns HTTP 503 if PostgreSQL or Alembic schema is unavailable.
 - Operations: `GET /api/health/diagnostics` exposes safe inventory and last completed collector timestamp; `GET /api/health/metrics` exposes low-cardinality Prometheus gauges.
-- Run `./ops/preflight.sh` before deployment. The production runbook in `docs/PRODUCTION_RUNBOOK.md` covers deployment gates, monitoring, backups, restore, rollback and target-host acceptance.
+- Run `sh ops/preflight.sh` before deployment. The production runbook in `docs/PRODUCTION_RUNBOOK.md` covers deployment gates, monitoring, backups, restore, rollback and target-host acceptance.
 - Runtime acceptance on Kali remains mandatory: database persistence, collector heartbeat/cycle, ingestion, dashboard, TAXII/SIEM and Telegram delivery/retry must be verified on the actual host.
