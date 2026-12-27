@@ -440,3 +440,11 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - New read-only APIs: `GET /api/advanced-intel/enrichment/coverage` and `GET /api/advanced-intel/enrichment/vulnerabilities?q=&status=&limit=&offset=`.
 - The dashboard adds **Enrichment Quality**, showing NVD/EPSS coverage, pending/partial/complete/stale states, CVSS vectors, CWE links, KEV remediation context and source records.
 - Enrichment status measures local field availability and refresh age, not vulnerability safety. CVSS, EPSS and KEV remain separate signals; absence from KEV is not a negative exploitation finding.
+
+
+## Predictive Threat Intelligence (Sprint H)
+- API: `GET /api/fusion/predictive?horizon_hours=24&entity_limit=30` returns a global trend and per-entity outlooks from persisted early-warning history.
+- The engine uses bounded linear extrapolation over timestamped 0–100 early-warning scores, with trend direction, segment acceleration, residual volatility, coverage and a heuristic confidence indicator. The default horizon is 24 hours; accepted horizons are 1–168 hours.
+- A projection is available only after at least three valid assessments spanning two hours. Insufficient history is explicitly unassessed and is never represented as a zero or low-risk forecast.
+- Projections are capped to the index range. Confidence describes history/fit quality; it is not the probability of an attack, compromise or incident. The dashboard shows observed score, projected score, direction, confidence, trend rate, volatility and entity-level projected movement.
+- Limitations: the method extrapolates recent index movement and cannot model causal relationships, adversary intent, source outages, reporting bias or future changes in collection coverage. Analysts must inspect the underlying evidence before acting.
