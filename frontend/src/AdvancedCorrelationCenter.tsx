@@ -5,7 +5,8 @@ type Edge={id:string;source:string;target:string;family:string;type:string;confi
 type Path={id:string;nodes:Entity[];edges:Edge[];length:number;evidence_families:string[];recorded_confidence_min:number|null;interpretation:string};
 type Hypothesis={id:string;label:string;entity_count:number;entity_kinds:Record<string,number>;evidence_family_count:number;evidence_families:string[];edge_count:number;entities:Entity[];evidence:Edge[];first_observed:string|null;last_observed:string|null;assessment:string;caveats:string[]};
 type Overview={nodes:number;edges:number;by_kind:Record<string,number>;by_evidence_family:Record<string,number>;coverage:Record<string,number>;method:string;caveats:string[]};
-type Attribution={id:string;cluster_label:string;status:string;actor:{id:string;name:string;external_id:string|null;reference:string|null};attribution_assessment:{score:number|null;level:string;assessed:boolean;direct_correlation_count:number;distinct_event_count:number;distinct_ioc_count:number;source_diversity:number;mean_recorded_correlation_confidence:number|null;reasons:string[];interpretation:string;exclusions:string[]}};\ntype CampaignAssessment={hypothesis_id:string;label:string;hypothesis_confidence:number;evidence_assessment:{score:number;level:string;signal_family_count:number;evidence_record_count:number;source_diversity:number;entity_count:number;gaps:string[];interpretation:string;limitations:string[]}};
+type Attribution={id:string;cluster_label:string;status:string;actor:{id:string;name:string;external_id:string|null;reference:string|null};attribution_assessment:{score:number|null;level:string;assessed:boolean;direct_correlation_count:number;distinct_event_count:number;distinct_ioc_count:number;source_diversity:number;mean_recorded_correlation_confidence:number|null;reasons:string[];interpretation:string;exclusions:string[]}};
+type CampaignAssessment={hypothesis_id:string;label:string;hypothesis_confidence:number;evidence_assessment:{score:number;level:string;signal_family_count:number;evidence_record_count:number;source_diversity:number;entity_count:number;gaps:string[];interpretation:string;limitations:string[]}};
 const API='/api/analysis';
 const date=(value:string|null)=>value?new Date(value).toLocaleString():'Not supplied';
 const familyLabel=(value:string)=>value.replaceAll('_',' ').replaceAll('-',' ');
@@ -18,7 +19,8 @@ export default function AdvancedCorrelationCenter(){
  const [paths,setPaths]=useState<Path[]>([]);
  const [roots,setRoots]=useState<Entity[]>([]);
  const [hypotheses,setHypotheses]=useState<Hypothesis[]>([]);
- const [attributions,setAttributions]=useState<Attribution[]>([]);\n const [campaignAssessments,setCampaignAssessments]=useState<CampaignAssessment[]>([]);
+ const [attributions,setAttributions]=useState<Attribution[]>([]);
+ const [campaignAssessments,setCampaignAssessments]=useState<CampaignAssessment[]>([]);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [searched,setSearched]=useState(false);
