@@ -42,3 +42,17 @@ def actor_context_note(entries):
         + "; ".join(labels)
         + ". This context is not a finding that the actor conducted this activity."
     )
+
+
+def campaign_lifecycle_transition(previous_status, previous_confidence, confidence,
+                                  previous_signal_count, signal_count, delta_threshold=10):
+    """Classify an observed campaign hypothesis transition after a successful refresh."""
+    delta = int(confidence or 0) - int(previous_confidence or 0)
+    signal_delta = int(signal_count or 0) - int(previous_signal_count or 0)
+    if previous_status in {"dormant", "not-currently-detected"}:
+        return "emerging", "Hypothesis reappeared after one or more successful checks without detection."
+    if delta >= int(delta_threshold) or signal_delta > 0:
+        return "strengthening", "Confidence increased or new signal families appeared."
+    if delta <= -int(delta_threshold) or signal_delta < 0:
+        return "weakening", "Confidence decreased or signal families were lost."
+    return "stable", "No material change in available signals."
