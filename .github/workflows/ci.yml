@@ -2,7 +2,7 @@ name: CyberPulse CI
 
 on:
   push:
-    branches: [main, "feature/phase-6-threat-intelligence", "feature/phase-7-proactive-alert-engine"]
+    branches: [main, "feature/phase-6-threat-intelligence", "feature/phase-7-proactive-alert-engine", "sprint-d/intelligence-correlation-quality"]
   pull_request:
     branches: [main, "feature/phase-6-threat-intelligence"]
   workflow_dispatch:

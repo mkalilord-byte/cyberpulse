@@ -95,6 +95,29 @@ with TestClient(app) as client:
     assert review.json()["warning"].startswith("No IOC is suppressed")
     assert all(item["disposition"] == "human_review_required" for item in review.json()["items"])
 
+    # Exercise Sprint D correlation quality API with a persisted IOC-to-event link.
+    with SessionLocal() as db:
+        quality_event = models.Event(
+            source_key="ci-correlation-quality-event", source_name="CI quality feed",
+            category="news", title="CI correlation quality evidence", summary="Synthetic integration evidence.",
+            url="https://example.invalid/correlation-quality", severity="info", confidence="high",
+            published_at=now,
+        )
+        db.add(quality_event)
+        db.flush()
+        db.add(models.IntelligenceCorrelation(
+            correlation_key="ci-correlation-quality", ioc_id=fresh_id, event_id=quality_event.id,
+            correlation_type="ci_test_link", confidence=85,
+            evidence="A detailed integration-test explanation linking the IOC and event through an explicit recorded match.",
+            created_at=now,
+        ))
+        db.commit()
+    correlation_quality = client.get("/api/analysis/quality")
+    assert correlation_quality.status_code == 200, correlation_quality.text
+    assert correlation_quality.json()["raw_edges"] >= 1, correlation_quality.json()
+    assert correlation_quality.json()["quality_summary"]["assessed_correlations"] >= 1, correlation_quality.json()
+    assert any(item["type"] == "ci_test_link" for item in correlation_quality.json()["items"]), correlation_quality.json()
+
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()

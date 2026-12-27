@@ -410,3 +410,14 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - IOC reputation corroboration now counts distinct persisted source observations instead of parsing the width-limited legacy `iocs.source_name` summary. The scoring evidence includes each source observation and explicitly identifies whether the score used persisted provenance or a legacy fallback.
 - `GET /api/iocs/{id}/sources` exposes the evidence trail for an individual indicator. `/api/intelligence/data-quality` reports source-observation coverage.
 - Independent feed names do not necessarily imply independent upstream collection: providers may share upstream datasets. Corroboration is therefore evidence of multiple reporting sources, not proof of independent confirmation or maliciousness.
+
+
+## Sprint D — Intelligence Correlation & Campaign Quality
+- `GET /api/analysis/quality` exposes a bounded, read-only review of deduplicated graph relationships, with observation counts, source-record provenance, recorded correlation confidence and explainable quality components.
+- `GET /api/analysis/hypotheses` now includes a per-investigative-lead evidence-quality summary: duplicate collapse, assessed versus context-only links, weak-link count, average quality index and a review classification. The classification describes evidence completeness, not confirmed campaign identity.
+- Optional `band` filter: `strong_review_candidate`, `moderate_review_candidate`, `weak_review_candidate` or `context_only`; `limit` is capped at 500.
+- Duplicate observations are grouped by unordered endpoint pair, evidence family and relationship type. The response retains the number and IDs of grouped observations and keeps the strongest recorded correlation confidence plus the latest observation timestamp.
+- Stored CyberPulse correlations receive a deterministic 0–100 evidence-quality index based on recorded heuristic confidence (60%), evidence detail (15%), provenance (10%) and recency (15%). The index ranks evidence completeness for analyst review; it is not a probability or confirmation.
+- Published ATT&CK knowledge relationships, explicit CVE mentions and exact malware-label overlaps remain context-only and unscored. Weak correlations are surfaced, never automatically deleted or suppressed.
+- The dashboard includes a dedicated **Correlation Quality** workspace with quality bands, duplicate counts, source evidence and reasons for each assessment. The API and UI remain read-only.
+- The bounded graph retains its existing source limits and 45-second process-local cache. Shared feed infrastructure, generic malware labels and reused upstream datasets can create apparent overlaps; no actor attribution, causal chain or common campaign identity is inferred.
