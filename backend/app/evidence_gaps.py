@@ -28,7 +28,8 @@ def assess_gap_priority(node):
     weights = {}
 
     if kind == "vulnerability":
-        cvss = _number(details.get("cvss"))
+        cvss_raw = _number(details.get("cvss"))
+        cvss = min(100.0, cvss_raw * 10.0) if cvss_raw is not None else None
         epss = _number(float(details["epss"]) * 100) if details.get("epss") is not None else None
         severity = _severity_score(details.get("severity"))
         if cvss is not None:
