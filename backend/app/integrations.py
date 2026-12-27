@@ -24,7 +24,7 @@ def _iso(value):
 
 
 def _cef_escape(value):
-    return str(value or "").replace("\\", "\\\\").replace("=", "\\=").replace("|", "\\|").replace("\\r", " ").replace("\\n", " ")
+    return str(value or "").replace("\\", "\\\\").replace("=", "\\=").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
 def _cef_severity(value):
@@ -43,7 +43,7 @@ def event_to_cef(event):
 
 
 def event_to_leef(event):
-    header = "\\t".join(["LEEF:2.0", "CyberPulse", "CTI", "1.0", str(event.category or "unknown")])
+    header = "\t".join(["LEEF:2.0", "CyberPulse", "CTI", "1.0", str(event.category or "unknown")])
     fields = {
         "eventId": event.id, "title": event.title, "severity": event.severity,
         "source": event.source_name, "confidence": event.confidence,
@@ -51,8 +51,8 @@ def event_to_leef(event):
         "summary": event.summary, "externalId": event.external_id,
         "cvss": event.cvss_score, "epss": event.epss_score,
     }
-    body = "\\t".join(f"{key}={str(value).replace(chr(9), ' ').replace(chr(10), ' ')}" for key, value in fields.items() if value is not None and value != "")
-    return header + "\\t" + body
+    body = "\t".join(f"{key}={str(value).replace(chr(9), ' ').replace(chr(10), ' ')}" for key, value in fields.items() if value is not None and value != "")
+    return header + "\t" + body
 
 
 def event_to_json(event):
@@ -92,9 +92,9 @@ def siem_events(
     has_more = len(rows) > limit
     rows = rows[:limit]
     if format == "cef":
-        return PlainTextResponse("\\n".join(event_to_cef(row) for row in rows), media_type="application/cef")
+        return PlainTextResponse("\n".join(event_to_cef(row) for row in rows), media_type="application/cef")
     if format == "leef":
-        return PlainTextResponse("\\n".join(event_to_leef(row) for row in rows), media_type="text/plain")
+        return PlainTextResponse("\n".join(event_to_leef(row) for row in rows), media_type="text/plain")
     return {
         "items": [event_to_json(row) for row in rows],
         "count": len(rows), "has_more": has_more,
