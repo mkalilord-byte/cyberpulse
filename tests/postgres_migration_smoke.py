@@ -114,6 +114,7 @@ with TestClient(app) as client:
         )
         db.add(gap_event)
         db.flush()
+        gap_event_id = gap_event.id  # Capture before commit expires the ORM instance.
         db.add(models.IntelligenceCorrelation(
             correlation_key="ci-correlation-quality", ioc_id=fresh_id, event_id=quality_event.id,
             correlation_type="ci_test_link", confidence=85,
@@ -128,7 +129,7 @@ with TestClient(app) as client:
     assert any(item["type"] == "ci_test_link" for item in correlation_quality.json()["items"]), correlation_quality.json()
     evidence_gaps = client.get("/api/analysis/gaps?limit=200")
     assert evidence_gaps.status_code == 200, evidence_gaps.text
-    gap_item = next(item for item in evidence_gaps.json()["items"] if item["id"] == "event:" + str(gap_event.id))
+    gap_item = next(item for item in evidence_gaps.json()["items"] if item["id"] == "event:" + str(gap_event_id))
     assert gap_item["gap_type"] == "context_only_relationships", gap_item
     assert gap_item["priority"]["score"] == 91.7, gap_item
     assert gap_item["priority"]["band"] == "urgent_review", gap_item
