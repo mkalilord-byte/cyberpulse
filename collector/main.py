@@ -1,6 +1,6 @@
 import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress, re, threading
 from email.message import EmailMessage
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone, timedelta, date
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
