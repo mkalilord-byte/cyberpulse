@@ -33,3 +33,23 @@ def test_actor_context_note_never_claims_attribution():
 
 def test_empty_actor_context_produces_no_note():
     assert actor_context_note([]) == ""
+
+
+def test_campaign_reappearance_is_emerging():
+    from campaign_intelligence import campaign_lifecycle_transition
+    assert campaign_lifecycle_transition("dormant", 70, 72, 3, 3)[0] == "emerging"
+    assert campaign_lifecycle_transition("not-currently-detected", 70, 72, 3, 3)[0] == "emerging"
+
+
+def test_campaign_strengthening_and_weakening_are_explainable():
+    from campaign_intelligence import campaign_lifecycle_transition
+    assert campaign_lifecycle_transition("stable", 50, 60, 2, 2)[0] == "strengthening"
+    assert campaign_lifecycle_transition("stable", 60, 49, 3, 3)[0] == "weakening"
+    assert campaign_lifecycle_transition("stable", 60, 60, 3, 3)[0] == "stable"
+
+
+def test_new_signal_family_can_strengthen_without_score_change():
+    from campaign_intelligence import campaign_lifecycle_transition
+    status, reason = campaign_lifecycle_transition("stable", 60, 60, 2, 3)
+    assert status == "strengthening"
+    assert "new signal families" in reason
