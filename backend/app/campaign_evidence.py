@@ -51,7 +51,7 @@ def assess_campaign_evidence(hypothesis):
 
     if not signals or not evidence_items:
         level = "insufficient"
-    elif score >= 75 and signal_families >= 3 and source_diversity >= 2 and evidence_items >= 4:
+    elif score >= 70 and signal_families >= 3 and source_diversity >= 2 and evidence_items >= 4:
         level = "well_corroborated"
     elif score >= 45 and signal_families >= 2 and evidence_items >= 2:
         level = "partially_corroborated"
