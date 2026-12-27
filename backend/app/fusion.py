@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from .db import SessionLocal
 from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation
+from .campaign_attribution import assess_attribution_confidence
 
 router = APIRouter(prefix="/api/fusion", tags=["threat-intelligence-fusion"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -688,4 +689,75 @@ def fusion_early_warning_entities(
         "counts":[dict(row) for row in counts],
         "entity_types":["organization","sector","country","technology"],
         "methodology":"Entity-level deterministic triage based on explicit entity mentions in collected public event text, new vulnerability/KEV evidence, linked high-reputation IOCs, campaign-label matches and strategic risk movement. Technology names are extracted only from a curated exact-match product catalogue. Country associations are text mentions, not attack origin or victim location. Organization and sector mentions do not prove compromise. Scores are heuristic, not probabilities or forecasts."
+    }
+
+
+
+@router.get("/actor-attribution")
+def fusion_actor_attribution(
+    limit: int = Query(50, ge=1, le=200),
+    min_score: int = Query(0, ge=0, le=100),
+    db: Session = Depends(get_db),
+):
+    """Rank direct actor-to-telemetry links for analyst review; never infer responsibility."""
+    nodes, edges, clusters = build_fusion(db, limit=500)
+    adjacency = defaultdict(set)
+    for edge in edges:
+        adjacency[edge["source"]].add(edge["target"])
+        adjacency[edge["target"]].add(edge["source"])
+
+    items = []
+    for cluster in clusters:
+        seeds = [node.get("id") for node in cluster.get("nodes", []) if node.get("id")]
+        if not seeds:
+            continue
+        member_ids = set()
+        stack = [seeds[0]]
+        while stack:
+            current = stack.pop()
+            if current in member_ids or current not in nodes:
+                continue
+            member_ids.add(current)
+            stack.extend(adjacency[current] - member_ids)
+
+        actors = [nodes[key] for key in member_ids
+                  if key in nodes and nodes[key].get("kind") == "actor"]
+        for actor in actors:
+            # build_fusion assigns integer IDs only to persisted IntelligenceCorrelation
+            # rows. STIX relationships and shared-observable projections use string IDs.
+            direct_edges = [
+                edge for edge in edges
+                if isinstance(edge.get("id"), int)
+                and actor["id"] in {edge.get("source"), edge.get("target")}
+            ]
+            assessment = assess_attribution_confidence(actor, direct_edges, nodes)
+            if assessment["score"] is not None and assessment["score"] < min_score:
+                continue
+            items.append({
+                "id": cluster["id"] + ":" + actor["id"],
+                "cluster_id": cluster["id"],
+                "cluster_label": cluster.get("name"),
+                "actor": {
+                    "id": actor["id"], "name": actor.get("name"),
+                    "external_id": actor.get("details", {}).get("external_id"),
+                    "reference": actor.get("url"),
+                },
+                "attribution_assessment": assessment,
+                "status": "candidate_for_analyst_review" if assessment["assessed"] else "context_only",
+            })
+
+    items.sort(key=lambda item: (
+        item["attribution_assessment"]["score"] is not None,
+        item["attribution_assessment"]["score"] or -1,
+        item["attribution_assessment"]["direct_correlation_count"],
+    ), reverse=True)
+    return {
+        "items": items[:limit],
+        "total": len(items),
+        "method": "Direct persisted actor-to-event/IOC correlations only. Scores rank evidence strength for analyst review and are not probabilities or attribution findings.",
+        "caveats": [
+            "ATT&CK/STIX actor relationships are displayed as context and do not increase attribution scores.",
+            "Shared infrastructure, temporal proximity and malware labels are not actor-specific proof.",
+            "No direct telemetry link results in context_only/unassessed, never an inferred attribution.",
+        ],
     }
