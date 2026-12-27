@@ -3,6 +3,7 @@
 Scores are analyst review aids, not probabilities or incident confidence.
 """
 from datetime import datetime, timezone
+import math
 
 
 def _parse_timestamp(value):
@@ -20,6 +21,19 @@ def _parse_timestamp(value):
     return stamp.astimezone(timezone.utc)
 
 
+def _finite_confidence(value):
+    """Return a bounded finite confidence, or None for absent/malformed input."""
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(number):
+        return None
+    return max(0.0, min(100.0, number))
+
+
 def assess_correlation_quality(edge, now=None):
     """Assess quality only for persisted CyberPulse correlations.
 
@@ -35,11 +49,10 @@ def assess_correlation_quality(edge, now=None):
         }
 
     reasons = []
-    raw_confidence = edge.get("confidence")
-    confidence = max(0.0, min(100.0, float(raw_confidence))) if raw_confidence is not None else None
+    confidence = _finite_confidence(edge.get("confidence"))
     if confidence is None:
         confidence_component = 50.0
-        reasons.append("Recorded correlation confidence is missing; neutral component used.")
+        reasons.append("Recorded correlation confidence is missing or invalid; neutral component used.")
     else:
         confidence_component = confidence
         reasons.append("Includes the correlation engine's recorded heuristic confidence.")
@@ -58,6 +71,8 @@ def assess_correlation_quality(edge, now=None):
 
     stamp = _parse_timestamp(edge.get("recorded_at"))
     current = _parse_timestamp(now) if now is not None else datetime.now(timezone.utc)
+    if current is None:
+        current = datetime.now(timezone.utc)
     if stamp is None:
         recency_component = 50.0
         reasons.append("Observation timestamp is unavailable; recency is neutral.")
@@ -105,12 +120,14 @@ def deduplicate_correlation_edges(edges):
         current["observation_count"] += 1
         if edge.get("id"):
             current["observation_ids"].append(edge["id"])
-        old_conf = current.get("confidence")
-        new_conf = edge.get("confidence")
-        if new_conf is not None and (old_conf is None or float(new_conf) > float(old_conf)):
+        old_conf = _finite_confidence(current.get("confidence"))
+        new_conf = _finite_confidence(edge.get("confidence"))
+        if new_conf is not None and (old_conf is None or new_conf > old_conf):
             current["confidence"] = new_conf
             current["evidence"] = edge.get("evidence") or current.get("evidence")
             current["provenance"] = edge.get("provenance") or current.get("provenance")
+        elif old_conf is None and current.get("confidence") is not None:
+            current["confidence"] = None
         old_stamp = _parse_timestamp(current.get("recorded_at"))
         new_stamp = _parse_timestamp(edge.get("recorded_at"))
         if new_stamp and (old_stamp is None or new_stamp > old_stamp):
