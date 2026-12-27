@@ -105,7 +105,7 @@ with TestClient(app) as client:
         )
         db.add(quality_event)
         gap_event = models.Event(
-            source_key="ci-evidence-gap-vulnerability", source_name="CI gap feed",
+            source_key="ci-evidence-gap-vulnerability", source_name="CISA KEV | CI gap feed",
             category="vulnerability", title="CI uncorrelated high-risk vulnerability CVE-2026-99999",
             summary="Synthetic vulnerability record for evidence-gap prioritization.",
             url="https://example.invalid/evidence-gap", severity="critical", confidence="high",
@@ -185,6 +185,10 @@ with legacy_engine.begin() as connection:
     connection.execute(text("DROP INDEX IF EXISTS ix_iocs_reputation_score"))
     connection.execute(text(
         "ALTER TABLE events DROP COLUMN cvss_score, DROP COLUMN cvss_severity, "
+        "DROP COLUMN nvd_cvss_vector, DROP COLUMN nvd_cvss_version, DROP COLUMN nvd_cwe_ids, "
+        "DROP COLUMN nvd_description, DROP COLUMN nvd_status, DROP COLUMN nvd_published_at, "
+        "DROP COLUMN nvd_last_modified, DROP COLUMN kev_date_added, DROP COLUMN kev_due_date, "
+        "DROP COLUMN kev_required_action, DROP COLUMN kev_ransomware_use, "
         "DROP COLUMN epss_score, DROP COLUMN epss_percentile, DROP COLUMN enrichment_checked_at"
     ))
     connection.execute(text(
@@ -243,6 +247,9 @@ with legacy_engine.connect() as connection:
     assert legacy_sources == {"ThreatFox", "URLhaus"}, legacy_sources
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
     assert {"cvss_score", "cvss_severity", "epss_score", "epss_percentile", "enrichment_checked_at"} <= event_columns
+    assert {"nvd_cvss_vector", "nvd_cvss_version", "nvd_cwe_ids", "nvd_description",
+            "nvd_status", "nvd_published_at", "nvd_last_modified", "kev_date_added",
+            "kev_due_date", "kev_required_action", "kev_ransomware_use"} <= event_columns
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
     assert {"correlation_key", "priority_score", "priority_band", "priority_reasons",
             "occurrences", "first_seen_at", "last_seen_at", "updated_at"} <= alert_columns
