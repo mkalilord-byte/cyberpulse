@@ -18,7 +18,7 @@
 Alert on readiness failures, stale collector heartbeats, repeated source failures, rising consecutive cycle failures, database volume pressure and missing daily backups. A successful API health check does not prove that every external source is reachable.
 
 ## Backup and restore
-- Take a PostgreSQL custom-format backup before upgrades: `docker compose exec -T db pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc > backups/cyberpulse-$(date -u +%Y%m%dT%H%M%SZ).dump`.
+- Take a PostgreSQL custom-format backup before upgrades: \`mkdir -p backups && chmod 700 backups && docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backups/cyberpulse-$(date -u +%Y%m%dT%H%M%SZ).dump\`.
 - Encrypt backups at rest, restrict access, and copy them off-host. Verify backups by restoring to a separate disposable PostgreSQL instance; never test restore over the live database.
 - For a recovery, stop API and collector writers, restore into a clean database, validate Alembic version and row counts, then start API and collector. Record the recovery point and any ingestion gap.
 
