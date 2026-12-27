@@ -5,7 +5,7 @@ type Edge={id:string;source:string;target:string;family:string;type:string;confi
 type Path={id:string;nodes:Entity[];edges:Edge[];length:number;evidence_families:string[];recorded_confidence_min:number|null;interpretation:string};
 type Hypothesis={id:string;label:string;entity_count:number;entity_kinds:Record<string,number>;evidence_family_count:number;evidence_families:string[];edge_count:number;entities:Entity[];evidence:Edge[];first_observed:string|null;last_observed:string|null;assessment:string;caveats:string[]};
 type Overview={nodes:number;edges:number;by_kind:Record<string,number>;by_evidence_family:Record<string,number>;coverage:Record<string,number>;method:string;caveats:string[]};
-type Attribution={id:string;cluster_label:string;status:string;actor:{id:string;name:string;external_id:string|null;reference:string|null};attribution_assessment:{score:number|null;level:string;assessed:boolean;direct_correlation_count:number;distinct_event_count:number;distinct_ioc_count:number;source_diversity:number;mean_recorded_correlation_confidence:number|null;reasons:string[];interpretation:string;exclusions:string[]}};
+type Attribution={id:string;cluster_label:string;status:string;actor:{id:string;name:string;external_id:string|null;reference:string|null};attribution_assessment:{score:number|null;level:string;assessed:boolean;direct_correlation_count:number;distinct_event_count:number;distinct_ioc_count:number;source_diversity:number;mean_recorded_correlation_confidence:number|null;reasons:string[];interpretation:string;exclusions:string[]}};\ntype CampaignAssessment={hypothesis_id:string;label:string;hypothesis_confidence:number;evidence_assessment:{score:number;level:string;signal_family_count:number;evidence_record_count:number;source_diversity:number;entity_count:number;gaps:string[];interpretation:string;limitations:string[]}};
 const API='/api/analysis';
 const date=(value:string|null)=>value?new Date(value).toLocaleString():'Not supplied';
 const familyLabel=(value:string)=>value.replaceAll('_',' ').replaceAll('-',' ');
@@ -18,7 +18,7 @@ export default function AdvancedCorrelationCenter(){
  const [paths,setPaths]=useState<Path[]>([]);
  const [roots,setRoots]=useState<Entity[]>([]);
  const [hypotheses,setHypotheses]=useState<Hypothesis[]>([]);
- const [attributions,setAttributions]=useState<Attribution[]>([]);
+ const [attributions,setAttributions]=useState<Attribution[]>([]);\n const [campaignAssessments,setCampaignAssessments]=useState<CampaignAssessment[]>([]);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [searched,setSearched]=useState(false);
@@ -45,6 +45,12 @@ export default function AdvancedCorrelationCenter(){
   setLoading(true);setError('');
   try{const response=await fetch('/api/fusion/actor-attribution?limit=50');if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();setAttributions(data.items||[])}
   catch(e){setError('Unable to load actor attribution evidence: '+(e instanceof Error?e.message:'API unavailable'))}
+  finally{setLoading(false)}
+ }
+ async function loadCampaignAssessments(){
+  setLoading(true);setError('');
+  try{const response=await fetch('/api/fusion/campaign-assessments?limit=50&window_days=30');if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();setCampaignAssessments(data.items||[])}
+  catch(e){setError('Unable to load campaign evidence assessments: '+(e instanceof Error?e.message:'API unavailable'))}
   finally{setLoading(false)}
  }
  const familyCount=overview?Object.values(overview.by_evidence_family).reduce((a,b)=>a+b,0):0;
@@ -98,6 +104,17 @@ export default function AdvancedCorrelationCenter(){
     <p className="attackFoot">{item.attribution_assessment.interpretation}</p>
     {item.actor.reference&&<a href={item.actor.reference} target="_blank" rel="noreferrer">ATT&CK reference ↗</a>}
     <details><summary>Attribution safeguards</summary>{item.attribution_assessment.exclusions.map(x=><p className="attackFoot" key={x}>{x}</p>)}</details>
+   </article>)}
+  </div>
+  <div className="advancedHypotheses">
+   <div className="intelHeading"><div><h4>Campaign evidence quality assessment</h4><p>Evidence coverage, source diversity and explicit collection gaps, kept separate from risk and attribution.</p></div><button onClick={loadCampaignAssessments} disabled={loading}>{loading?'Assessing…':'Assess campaign evidence'}</button></div>
+   {campaignAssessments.length===0?<p className="intelEmpty">No campaign evidence assessment loaded. The assessment does not confirm campaign identity or operator attribution.</p>:campaignAssessments.map(item=><article className="advancedLead" key={item.hypothesis_id}>
+    <div className="advancedPathHead"><b>{item.label}</b><span>{item.evidence_assessment.score}/100 · {familyLabel(item.evidence_assessment.level)}</span></div>
+    <div className="intelPills"><span>{item.evidence_assessment.signal_family_count} signal families</span><span>{item.evidence_assessment.evidence_record_count} evidence records</span><span>{item.evidence_assessment.source_diversity} sources</span><span>{item.evidence_assessment.entity_count} entities</span></div>
+    <p>Hypothesis confidence: {item.hypothesis_confidence}/100 · assessed independently from evidence coverage.</p>
+    {item.evidence_assessment.gaps.length>0&&<><b>Evidence gaps</b><ul>{item.evidence_assessment.gaps.map(gap=><li key={gap}>{gap}</li>)}</ul></>}
+    <p className="attackFoot">{item.evidence_assessment.interpretation}</p>
+    <details><summary>Assessment limitations</summary>{item.evidence_assessment.limitations.map(x=><p className="attackFoot" key={x}>{x}</p>)}</details>
    </article>)}
   </div>
   {overview&&<div className="advancedCorrMethod"><b>Methodology & limitations</b><p>{overview.method}</p><ul>{overview.caveats.map(x=><li key={x}>{x}</li>)}</ul><p>Graph coverage: {Object.entries(overview.coverage).map(([k,v])=>familyLabel(k)+': '+v.toLocaleString()).join(' · ')}</p></div>}
