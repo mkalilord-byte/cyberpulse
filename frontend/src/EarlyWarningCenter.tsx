@@ -16,7 +16,7 @@ type EntityResponse={items:Entity[];total:number;counts:{entity_type:string;tota
 type Trend={
  status:string;direction:string;sample_count:number;history_hours:number;current_score:number|null;
  trend_points_per_hour:number|null;acceleration_points_per_hour:number|null;projected_score:number|null;
- horizon_hours:number;projection_delta:number|null;confidence:number;coverage:number|null;
+ horizon_hours:number;projection_delta:number|null;confidence:number;coverage:number|null;volatility:number|null;
  signals:{key:string;label:string;detail:string}[];reason?:string;
  entity_key?:string;entity_type?:string;entity_name?:string;current_band?:string;
 };
