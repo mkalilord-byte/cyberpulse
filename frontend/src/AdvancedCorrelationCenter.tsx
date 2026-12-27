@@ -5,6 +5,7 @@ type Edge={id:string;source:string;target:string;family:string;type:string;confi
 type Path={id:string;nodes:Entity[];edges:Edge[];length:number;evidence_families:string[];recorded_confidence_min:number|null;interpretation:string};
 type Hypothesis={id:string;label:string;entity_count:number;entity_kinds:Record<string,number>;evidence_family_count:number;evidence_families:string[];edge_count:number;entities:Entity[];evidence:Edge[];first_observed:string|null;last_observed:string|null;assessment:string;caveats:string[]};
 type Overview={nodes:number;edges:number;by_kind:Record<string,number>;by_evidence_family:Record<string,number>;coverage:Record<string,number>;method:string;caveats:string[]};
+type Attribution={id:string;cluster_label:string;status:string;actor:{id:string;name:string;external_id:string|null;reference:string|null};attribution_assessment:{score:number|null;level:string;assessed:boolean;direct_correlation_count:number;distinct_event_count:number;distinct_ioc_count:number;source_diversity:number;mean_recorded_correlation_confidence:number|null;reasons:string[];interpretation:string;exclusions:string[]}};
 const API='/api/analysis';
 const date=(value:string|null)=>value?new Date(value).toLocaleString():'Not supplied';
 const familyLabel=(value:string)=>value.replaceAll('_',' ').replaceAll('-',' ');
@@ -17,6 +18,7 @@ export default function AdvancedCorrelationCenter(){
  const [paths,setPaths]=useState<Path[]>([]);
  const [roots,setRoots]=useState<Entity[]>([]);
  const [hypotheses,setHypotheses]=useState<Hypothesis[]>([]);
+ const [attributions,setAttributions]=useState<Attribution[]>([]);
  const [loading,setLoading]=useState(false);
  const [error,setError]=useState('');
  const [searched,setSearched]=useState(false);
@@ -37,6 +39,12 @@ export default function AdvancedCorrelationCenter(){
   setLoading(true);setError('');
   try{const response=await fetch(API+'/hypotheses?limit=40&min_families=2');if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();setHypotheses(data.items||[])}
   catch(e){setError('Unable to load investigation leads: '+(e instanceof Error?e.message:'API unavailable'))}
+  finally{setLoading(false)}
+ }
+ async function loadAttributions(){
+  setLoading(true);setError('');
+  try{const response=await fetch('/api/fusion/actor-attribution?limit=50');if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.json();setAttributions(data.items||[])}
+  catch(e){setError('Unable to load actor attribution evidence: '+(e instanceof Error?e.message:'API unavailable'))}
   finally{setLoading(false)}
  }
  const familyCount=overview?Object.values(overview.by_evidence_family).reduce((a,b)=>a+b,0):0;
@@ -77,6 +85,19 @@ export default function AdvancedCorrelationCenter(){
     <div className="intelPills">{item.evidence_families.map(x=><span key={x}>{familyLabel(x)}</span>)}{Object.entries(item.entity_kinds).map(([k,v])=><span key={k}>{k}: {v}</span>)}</div>
     <p>{item.assessment}</p>
     <details><summary>Inspect entities and evidence</summary><div className="advancedLeadEntities">{item.entities.map(entity=><div key={entity.id}><b>{entity.kind}</b><span>{entity.name}</span><small>{entity.source}</small></div>)}</div>{item.evidence.map(edge=><div className="advancedEdgeEvidence" key={edge.id}><b>{edge.type}</b><span>{familyLabel(edge.family)} · {edge.confidence===null?'no confidence score':edge.confidence+'/100'}</span><p>{edge.evidence}</p><small>{edge.provenance}</small></div>)}{item.caveats.map(x=><p className="attackFoot" key={x}>{x}</p>)}</details>
+   </article>)}
+  </div>
+
+  <div className="advancedHypotheses">
+   <div className="intelHeading"><div><h4>Actor attribution confidence</h4><p>Direct persisted actor-to-event / IOC correlations only. Framework relationships remain contextual.</p></div><button onClick={loadAttributions} disabled={loading}>{loading?'Loading…':'Assess actor evidence'}</button></div>
+   {attributions.length===0?<p className="intelEmpty">No attribution assessment loaded. Context-only relationships are never treated as proof of actor involvement.</p>:attributions.map(item=><article className="advancedLead" key={item.id}>
+    <div className="advancedPathHead"><b>{item.actor.name}</b><span>{item.attribution_assessment.score===null?'Unassessed':item.attribution_assessment.score+'/100'} · {familyLabel(item.attribution_assessment.level)}</span></div>
+    <p>Cluster: {item.cluster_label||'Observed activity cluster'} · {item.status.replaceAll('_',' ')}</p>
+    <div className="intelPills"><span>{item.attribution_assessment.distinct_event_count} events</span><span>{item.attribution_assessment.distinct_ioc_count} IOCs</span><span>{item.attribution_assessment.source_diversity} sources</span><span>{item.attribution_assessment.direct_correlation_count} direct links</span></div>
+    <ul>{item.attribution_assessment.reasons.map(reason=><li key={reason}>{reason}</li>)}</ul>
+    <p className="attackFoot">{item.attribution_assessment.interpretation}</p>
+    {item.actor.reference&&<a href={item.actor.reference} target="_blank" rel="noreferrer">ATT&CK reference ↗</a>}
+    <details><summary>Attribution safeguards</summary>{item.attribution_assessment.exclusions.map(x=><p className="attackFoot" key={x}>{x}</p>)}</details>
    </article>)}
   </div>
   {overview&&<div className="advancedCorrMethod"><b>Methodology & limitations</b><p>{overview.method}</p><ul>{overview.caveats.map(x=><li key={x}>{x}</li>)}</ul><p>Graph coverage: {Object.entries(overview.coverage).map(([k,v])=>familyLabel(k)+': '+v.toLocaleString()).join(' · ')}</p></div>}
