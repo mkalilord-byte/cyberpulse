@@ -158,13 +158,14 @@ def taxii_manifest(
     match_type: str | None = Query(None, alias="match[type]"),
     match_id: str | None = Query(None, alias="match[id]"),
     added_after: str | None = Query(None, alias="added_after"),
+    match_version: str | None = Query(None, alias="match[version]"),
     limit: int = Query(100, ge=1, le=MAX_OBJECTS),
     next_token: str | None = Query(None, alias="next"),
     db: Session = Depends(get_db),
 ):
     if collection_id != COLLECTION_ID:
         raise HTTPException(status_code=404, detail="TAXII collection not found")
-    objects = filter_stix_objects(stix_objects(db), match_type, match_id, added_after)
+    objects = filter_stix_objects(stix_objects(db), match_type, match_id, added_after, match_version)
     manifest = [
         {"id": item["id"], "date_added": item.get("modified") or item.get("created"),
          "version": item.get("modified") or item.get("created")}
