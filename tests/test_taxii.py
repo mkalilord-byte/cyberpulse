@@ -20,6 +20,13 @@ def test_taxii_type_and_id_filters_are_combined():
     assert [item["id"] for item in result] == ["malware--2"]
 
 
+def test_taxii_version_filter_matches_modified_timestamp():
+    result = filter_stix_objects(sample_objects(), match_versions="2026-04-04T00:00:00Z")
+    assert result == []
+    result = filter_stix_objects(sample_objects(), match_versions="2026-12-04T00:00:00Z")
+    assert [item["id"] for item in result] == ["malware--2"]
+
+
 def test_taxii_added_after_uses_modified_timestamp():
     result = filter_stix_objects(sample_objects(), added_after="2026-12-04T00:00:00Z")
     assert [item["id"] for item in result] == ["relationship--3"]
