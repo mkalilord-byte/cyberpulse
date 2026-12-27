@@ -661,3 +661,33 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .evidenceGapFoot{justify-content:space-between;border-top:1px solid var(--border,rgba(255,255,255,.07));padding-top:12px}
 .evidenceGapFoot a{color:var(--accent,#79aaff);text-decoration:none}
 @media(max-width:640px){.evidenceGapHead{flex-direction:column}.evidenceGapHead strong{text-align:left}.evidenceGapFilters{justify-content:flex-start}.evidenceGapFilters label{align-items:flex-start;flex-direction:column}}
+
+
+/* Sprint F — source-backed vulnerability enrichment quality */
+.enrichmentStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:18px 0}
+.enrichmentStats>div{background:var(--panel,rgba(255,255,255,.025));border:1px solid var(--border,rgba(255,255,255,.08));border-radius:12px;padding:14px}
+.enrichmentStats b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.enrichmentStats span{display:block;color:var(--muted,#8994a5);font-size:10px;letter-spacing:.08em;margin-top:5px}
+.enrichmentFilters{display:flex;gap:10px;margin:14px 0 18px}
+.enrichmentFilters input{flex:1;min-width:120px;background:var(--panel,#151a22);color:inherit;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:8px;padding:10px}
+.enrichmentFilters select{background:var(--panel,#151a22);color:inherit;border:1px solid var(--border,rgba(255,255,255,.12));border-radius:8px;padding:10px}
+.enrichmentList{display:grid;gap:12px}
+.enrichmentList article{background:var(--panel,rgba(255,255,255,.025));border:1px solid var(--border,rgba(255,255,255,.08));border-radius:12px;padding:16px}
+.enrichmentHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.enrichmentHead b{font-size:12px;color:var(--accent,#79aaff)}
+.enrichmentHead h4{margin:5px 0 0;font-size:14px}
+.enrichmentState{white-space:nowrap;font-size:10px;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,.06)}
+.state-complete{color:#65d6a2}.state-partial{color:#e6c36b}.state-pending{color:#aab3c1}.state-stale{color:#f18a72}
+.enrichmentMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:14px 0;color:var(--muted,#8994a5);font-size:11px}
+.enrichmentMetrics b{display:block;color:var(--text);font-size:13px;margin-top:4px}
+.enrichmentList article>p{font-size:12px;line-height:1.55;color:var(--muted,#aab3c1)}
+.enrichmentDetails{display:flex;flex-wrap:wrap;gap:8px 14px;color:var(--muted,#8994a5);font-size:11px;margin:12px 0}
+.enrichmentDetails a{color:var(--accent,#79aaff);margin-right:8px}
+.enrichmentDetails code{overflow-wrap:anywhere}
+.kevDetails{padding:10px;border:1px solid rgba(220,110,80,.25);border-radius:8px;margin:12px 0;font-size:11px}
+.kevDetails p{margin:6px 0 0;color:var(--muted,#aab3c1)}
+.enrichmentFoot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;border-top:1px solid var(--border,rgba(255,255,255,.07));padding-top:12px;color:var(--muted,#8994a5);font-size:10px}
+.enrichmentEvidence{padding:8px 0;border-bottom:1px solid var(--border,rgba(255,255,255,.07));font-size:11px}
+.enrichmentEvidence p{margin:4px 0}
+.enrichmentEvidence a,.enrichmentList details>a{color:var(--accent,#79aaff);margin-right:12px;font-size:11px}
+@media(max-width:640px){.enrichmentFilters{flex-direction:column}.enrichmentHead{flex-direction:column}.enrichmentState{white-space:normal}}
