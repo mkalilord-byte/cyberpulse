@@ -31,6 +31,17 @@ class Event(Base):
     epss_score:Mapped[float|None]=mapped_column(Float,nullable=True)
     epss_percentile:Mapped[float|None]=mapped_column(Float,nullable=True)
     enrichment_checked_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    nvd_cvss_vector:Mapped[str|None]=mapped_column(String(256),nullable=True)
+    nvd_cvss_version:Mapped[str|None]=mapped_column(String(16),nullable=True)
+    nvd_cwe_ids:Mapped[str]=mapped_column(Text,default="[]")
+    nvd_description:Mapped[str|None]=mapped_column(Text,nullable=True)
+    nvd_status:Mapped[str|None]=mapped_column(String(32),nullable=True)
+    nvd_published_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    nvd_last_modified:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+    kev_date_added:Mapped[date|None]=mapped_column(Date,nullable=True)
+    kev_due_date:Mapped[date|None]=mapped_column(Date,nullable=True)
+    kev_required_action:Mapped[str|None]=mapped_column(Text,nullable=True)
+    kev_ransomware_use:Mapped[str|None]=mapped_column(String(32),nullable=True)
 class AttackObject(Base):
     __tablename__="attack_objects"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -295,7 +306,13 @@ def parse_date(entry):
 def store(session, **data):
     try:
         key=data["source_key"]
-        if session.query(Event).filter_by(source_key=key).first(): return False
+        existing=session.query(Event).filter_by(source_key=key).first()
+        if existing:
+            if str(data.get("source_name","")).casefold()=="cisa kev":
+                for field in ("kev_date_added","kev_due_date","kev_required_action","kev_ransomware_use"):
+                    if field in data:setattr(existing,field,data[field])
+                session.commit()
+            return False
         if data.get("category")=="news":
             data["url"]=canonical_url(data["url"])
             duplicate=session.query(Event).filter(Event.category=="news",Event.url==data["url"]).first()
@@ -677,20 +694,62 @@ def collect_exploitdb():
             count+=1
     logging.info("Exploit-DB CVE references processed: %d",count)
 
+def _kev_date(value):
+    try:return datetime.strptime(value,"%Y-%m-%d").date() if value else None
+    except (TypeError,ValueError):return None
+
 def collect_kev():
     url=os.getenv("CISA_KEV_URL","https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json")
     r=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/0.4"}); r.raise_for_status()
     for item in r.json().get("vulnerabilities",[]):
         cve=item.get("cveID","unknown"); link="https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
-        store(session=Session(),source_key="cisa-kev:"+cve,source_name="CISA KEV",category="vulnerability",title=f"{cve}: {item.get('vulnerabilityName','Known exploited vulnerability')}",summary=f"{item.get('vendorProject','')} / {item.get('product','')} — {item.get('shortDescription','')} | Added: {item.get('dateAdded','')} | Ransomware use: {item.get('knownRansomwareCampaignUse','Unknown')}",url=link,severity="unknown",confidence="authoritative",published_at=datetime.strptime(item.get("dateAdded"),"%Y-%m-%d").replace(tzinfo=timezone.utc) if item.get("dateAdded") else None,external_id=cve)
+        added=_kev_date(item.get("dateAdded"))
+        store(session=Session(),source_key="cisa-kev:"+cve,source_name="CISA KEV",category="vulnerability",
+            title=f"{cve}: {item.get('vulnerabilityName','Known exploited vulnerability')}",
+            summary=f"{item.get('vendorProject','')} / {item.get('product','')} — {item.get('shortDescription','')} | Added: {item.get('dateAdded','')} | Ransomware use: {item.get('knownRansomwareCampaignUse','Unknown')}",
+            url=link,severity="unknown",confidence="authoritative",
+            published_at=datetime.combine(added,datetime.min.time(),tzinfo=timezone.utc) if added else None,
+            external_id=cve,kev_date_added=added,kev_due_date=_kev_date(item.get("dueDate")),
+            kev_required_action=(item.get("requiredAction") or "")[:4000] or None,
+            kev_ransomware_use=(item.get("knownRansomwareCampaignUse") or "Unknown")[:32])
+
+def _nvd_datetime(value):
+    if not value:return None
+    try:
+        parsed=datetime.fromisoformat(str(value).replace("Z","+00:00"))
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
+    except (TypeError,ValueError):return None
+
+def _nvd_enrichment(cve):
+    descriptions=cve.get("descriptions") or []
+    description=next((x.get("value") for x in descriptions if x.get("lang")=="en" and x.get("value")),None)
+    cwes=set()
+    for weakness in cve.get("weaknesses") or []:
+        for entry in weakness.get("description") or []:
+            value=entry.get("value")
+            if isinstance(value,str) and re.fullmatch(r"CWE-\d+",value,re.I):cwes.add(value.upper())
+    metrics=cve.get("metrics") or {}; candidates=[]
+    for metric_key,version in (("cvssMetricV40","4.0"),("cvssMetricV31","3.1"),("cvssMetricV30","3.0"),("cvssMetricV2","2.0")):
+        candidates.extend((item,version) for item in metrics.get(metric_key) or [])
+    selected=next(((item,version) for item,version in candidates if item.get("type")=="Primary"),None)
+    if selected is None and candidates:selected=candidates[0]
+    cvss_data=(selected[0].get("cvssData") or {}) if selected else {}
+    severity=(cvss_data.get("baseSeverity") or (selected[0].get("baseSeverity") if selected else None) or "").lower() or None
+    return {"description":str(description)[:12000] if description else None,
+        "cwe_ids":json.dumps(sorted(cwes)), "cvss_score":cvss_data.get("baseScore"),
+        "cvss_severity":severity, "cvss_vector":cvss_data.get("vectorString"),
+        "cvss_version":cvss_data.get("version") or (selected[1] if selected else None),
+        "status":cve.get("vulnStatus"), "published_at":_nvd_datetime(cve.get("published")),
+        "last_modified":_nvd_datetime(cve.get("lastModified"))}
 
 def enrich_kev():
     cutoff=datetime.now(timezone.utc)-timedelta(days=1)
     with Session() as session:
-        rows=session.query(Event).filter(Event.category=="vulnerability",Event.external_id.isnot(None)).filter((Event.enrichment_checked_at.is_(None))|(Event.enrichment_checked_at<cutoff)).all()
+        rows=session.query(Event).filter(Event.category=="vulnerability",Event.external_id.isnot(None)).filter(
+            (Event.enrichment_checked_at.is_(None))|(Event.enrichment_checked_at<cutoff)).all()
         cves=sorted({e.external_id.upper() for e in rows if e.external_id and re.fullmatch(r"CVE-\d{4}-\d{4,}",e.external_id,re.IGNORECASE)})
     if not cves:return
-    logging.info("Enriching %d KEV CVEs with NVD and EPSS",len(cves))
+    logging.info("Enriching %d CVEs with NVD metadata and FIRST EPSS",len(cves))
     nvd_url="https://services.nvd.nist.gov/rest/json/cves/2.0"; nvd_key=os.getenv("NVD_API_KEY")
     headers={"apiKey":nvd_key} if nvd_key else {}; nvd_success=True; epss_success=True
     for start in range(0,len(cves),100):
@@ -698,28 +757,41 @@ def enrich_kev():
         try:
             response=requests.get(nvd_url,params={"cveIds":",".join(batch)},headers=headers,timeout=45); response.raise_for_status()
             for item in response.json().get("vulnerabilities",[]):
-                cve=item.get("cve",{}); cve_id=cve.get("id"); metrics=cve.get("metrics",{})
-                candidates=metrics.get("cvssMetricV40",[])+metrics.get("cvssMetricV31",[])+metrics.get("cvssMetricV30",[])+metrics.get("cvssMetricV2",[])
-                if not cve_id or not candidates:continue
-                cvss=candidates[0].get("cvssData",{})
+                cve=item.get("cve",{}); cve_id=(cve.get("id") or "").upper()
+                if not cve_id:continue
+                normalized=_nvd_enrichment(cve)
                 with Session() as session:
-                    event=session.query(Event).filter_by(external_id=cve_id).filter(Event.category=="vulnerability").first()
-                    if event:
-                        event.cvss_score=cvss.get("baseScore"); event.cvss_severity=(cvss.get("baseSeverity") or candidates[0].get("baseSeverity") or "").lower() or None; session.commit()
-        except Exception as e:nvd_success=False; logging.warning("NVD enrichment failed for batch starting %s: %s",batch[0],e)
+                    events=session.query(Event).filter_by(external_id=cve_id).filter(Event.category=="vulnerability").all()
+                    for event in events:
+                        if normalized["cvss_score"] is not None:event.cvss_score=normalized["cvss_score"]
+                        if normalized["cvss_severity"]:event.cvss_severity=normalized["cvss_severity"]
+                        event.nvd_cvss_vector=normalized["cvss_vector"]; event.nvd_cvss_version=normalized["cvss_version"]
+                        event.nvd_cwe_ids=normalized["cwe_ids"]; event.nvd_description=normalized["description"]
+                        event.nvd_status=normalized["status"]; event.nvd_published_at=normalized["published_at"]
+                        event.nvd_last_modified=normalized["last_modified"]
+                    session.commit()
+        except Exception as e:
+            nvd_success=False; logging.warning("NVD enrichment failed for batch starting %s: %s",batch[0],e)
         if start+100<len(cves):time.sleep(6.2)
     for start in range(0,len(cves),100):
         batch=cves[start:start+100]
         try:
             response=requests.get("https://api.first.org/data/v1/epss",params={"cve":",".join(batch)},timeout=30); response.raise_for_status()
             for item in response.json().get("data",[]):
+                cve_id=(item.get("cve") or "").upper()
+                if not cve_id:continue
                 with Session() as session:
-                    event=session.query(Event).filter_by(external_id=item.get("cve")).filter(Event.category=="vulnerability").first()
-                    if event:
-                        event.epss_score=float(item["epss"]) if item.get("epss") is not None else None; event.epss_percentile=float(item["percentile"]) if item.get("percentile") is not None else None; session.commit()
-        except Exception as e:epss_success=False; logging.warning("EPSS enrichment failed for batch starting %s: %s",batch[0],e)
+                    events=session.query(Event).filter_by(external_id=cve_id).filter(Event.category=="vulnerability").all()
+                    for event in events:
+                        event.epss_score=float(item["epss"]) if item.get("epss") is not None else None
+                        event.epss_percentile=float(item["percentile"]) if item.get("percentile") is not None else None
+                    session.commit()
+        except Exception as e:
+            epss_success=False; logging.warning("EPSS enrichment failed for batch starting %s: %s",batch[0],e)
     if nvd_success and epss_success:
-        with Session() as session:session.query(Event).filter(Event.category=="vulnerability",Event.external_id.in_(cves)).update({Event.enrichment_checked_at:datetime.now(timezone.utc)},synchronize_session=False); session.commit()
+        with Session() as session:
+            session.query(Event).filter(Event.category=="vulnerability",Event.external_id.in_(cves)).update(
+                {Event.enrichment_checked_at:datetime.now(timezone.utc)},synchronize_session=False); session.commit()
     else:logging.warning("Incomplete enrichment; will retry next collector cycle.")
 
 def parse_ioc_datetime(value):
