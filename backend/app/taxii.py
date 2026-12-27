@@ -6,7 +6,7 @@ or text mentions into incident or attribution claims.
 """
 import json
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
@@ -103,13 +103,14 @@ def stix_objects(db):
 
 
 @router.get("/", include_in_schema=False)
-def taxii_discovery():
+def taxii_discovery(request: Request):
+    api_root = str(request.base_url).rstrip("/") + "/taxii2/api/"
     return taxii_response({
         "title": "CyberPulse TAXII 2.1 Server",
         "description": "Public read-only TAXII 2.1 interface for CyberPulse STIX intelligence.",
         "contact": "CyberPulse project maintainers",
-        "default": "/taxii2/api/",
-        "api_roots": ["/taxii2/api/"],
+        "default": api_root,
+        "api_roots": [api_root],
     })
 
 
