@@ -431,3 +431,12 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - Priority bands are `urgent_review`, `high_review`, `standard_review`, `low_review` and `unassessed`. The `min_priority` parameter filters scored items; unassessed items remain available when the threshold is zero.
 - The dashboard adds an **Evidence Gaps** workspace with priority filtering, source links, component-level explanations and explicit interpretation safeguards.
 - A missing relationship means no matching persisted link was found in the bounded graph, not proof that no relationship exists. Priority is a review-ordering heuristic, not a probability, compromise verdict, exploit confirmation or attribution.
+
+
+## Sprint F — Threat Intelligence Enrichment 2.0
+- Vulnerability records retain NVD CVSS vector/version, CWE identifiers, English NVD description, vulnerability status, publication and last-modified timestamps.
+- CISA KEV observations retain date added, remediation due date, required action and known-ransomware-campaign-use metadata. Existing KEV rows are refreshed in place when the catalogue changes.
+- NVD and FIRST EPSS enrichment updates all local records for a CVE and keeps the existing daily retry behavior when either upstream request fails.
+- New read-only APIs: `GET /api/advanced-intel/enrichment/coverage` and `GET /api/advanced-intel/enrichment/vulnerabilities?q=&status=&limit=&offset=`.
+- The dashboard adds **Enrichment Quality**, showing NVD/EPSS coverage, pending/partial/complete/stale states, CVSS vectors, CWE links, KEV remediation context and source records.
+- Enrichment status measures local field availability and refresh age, not vulnerability safety. CVSS, EPSS and KEV remain separate signals; absence from KEV is not a negative exploitation finding.

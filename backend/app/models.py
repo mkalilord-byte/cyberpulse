@@ -1,5 +1,5 @@
-from datetime import datetime, timezone
-from sqlalchemy import String, Text, DateTime, Integer, Float, Index, ForeignKey
+from datetime import datetime, timezone, date
+from sqlalchemy import String, Text, DateTime, Integer, Float, Date, Index, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -23,6 +23,17 @@ class Event(Base):
     epss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     epss_percentile: Mapped[float | None] = mapped_column(Float, nullable=True)
     enrichment_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    nvd_cvss_vector: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    nvd_cvss_version: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    nvd_cwe_ids: Mapped[str] = mapped_column(Text, default="[]")
+    nvd_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    nvd_status: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    nvd_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    nvd_last_modified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    kev_date_added: Mapped[date | None] = mapped_column(Date, nullable=True)
+    kev_due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    kev_required_action: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kev_ransomware_use: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class CollectorRun(Base):

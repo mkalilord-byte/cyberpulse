@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .db import SessionLocal
 from .models import AttackObject, AttackRelationship, Event, IOC, IntelligenceCorrelation
 from .intelligence import event_cves, risk_priority, safe_json
+from .enrichment_quality import assess_enrichment_quality
 
 router = APIRouter(prefix="/api/advanced-intel", tags=["advanced-threat-intelligence"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -569,4 +570,126 @@ def campaign_intelligence_v2(
         "total": len(output),
         "items": output[offset:offset + limit],
         "method": "MITRE ATT&CK campaign objects enriched only with persisted CyberPulse campaign-to-event/IOC correlations and separately reported framework relationships.",
+    }
+
+
+def _cve_enrichment_profile(cve, records):
+    latest = max(records, key=lambda event: event.collected_at)
+    nvd_records = [event for event in records if event.nvd_last_modified or event.nvd_cvss_vector or event.nvd_description]
+    nvd_record = max(nvd_records, key=lambda event: event.nvd_last_modified or event.collected_at) if nvd_records else latest
+    checked_records = [event.enrichment_checked_at for event in records if event.enrichment_checked_at]
+    checked_at = max(checked_records) if checked_records else None
+    epss_score = max((float(event.epss_score) for event in records if event.epss_score is not None), default=None)
+    epss_percentile = max((float(event.epss_percentile) for event in records if event.epss_percentile is not None), default=None)
+    sources = sorted({source.strip() for event in records for source in (event.source_name or "").split(" | ") if source.strip()})
+    cwe_ids = safe_json(nvd_record.nvd_cwe_ids, [])
+    quality = assess_enrichment_quality({
+        "cvss_vector": nvd_record.nvd_cvss_vector, "cwe_ids": cwe_ids,
+        "nvd_description": nvd_record.nvd_description, "nvd_last_modified": nvd_record.nvd_last_modified,
+        "epss_score": epss_score, "epss_percentile": epss_percentile,
+        "checked_at": checked_at,
+    })
+    kev_records = [event for event in records if "cisa kev" in (event.source_name or "").casefold()]
+    references = [
+        {"source": "NVD", "url": "https://nvd.nist.gov/vuln/detail/" + cve},
+        {"source": "FIRST EPSS", "url": "https://www.first.org/epss"},
+    ]
+    if kev_records:
+        references.append({"source": "CISA KEV", "url": "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"})
+    return {
+        "cve": cve, "title": next((event.title for event in records if event.title), cve),
+        "event_count": len(records), "sources": sources,
+        "cvss": max((float(event.cvss_score) for event in records if event.cvss_score is not None), default=None),
+        "cvss_severity": nvd_record.cvss_severity, "cvss_vector": nvd_record.nvd_cvss_vector,
+        "cvss_version": nvd_record.nvd_cvss_version,
+        "cwe_ids": cwe_ids if isinstance(cwe_ids, list) else [],
+        "nvd_description": nvd_record.nvd_description, "nvd_status": nvd_record.nvd_status,
+        "nvd_published_at": nvd_record.nvd_published_at, "nvd_last_modified": nvd_record.nvd_last_modified,
+        "epss": epss_score, "epss_percentile": epss_percentile,
+        "kev": {
+            "known_exploited": bool(kev_records),
+            "date_added": min((event.kev_date_added for event in kev_records if event.kev_date_added), default=None),
+            "due_date": min((event.kev_due_date for event in kev_records if event.kev_due_date), default=None),
+            "required_action": next((event.kev_required_action for event in kev_records if event.kev_required_action), None),
+            "ransomware_use": next((event.kev_ransomware_use for event in kev_records if event.kev_ransomware_use), None),
+            "record_count": len(kev_records),
+        },
+        "enrichment": quality, "references": references,
+        "events": [{"id": event.id, "source": event.source_name, "title": event.title,
+                    "url": event.url, "published_at": event.published_at} for event in records[:20]],
+        "interpretation": "NVD metadata, FIRST EPSS and CISA KEV are separate source observations. A missing field is unknown, not a negative finding.",
+    }
+
+
+@router.get("/enrichment/coverage")
+def enrichment_coverage(db: Session = Depends(get_db)):
+    """Report CVE enrichment completeness and freshness from persisted source fields."""
+    events = db.scalars(select(Event).where(Event.category == "vulnerability")
+        .order_by(Event.id.desc()).limit(10000)).all()
+    grouped = {}
+    for event in events:
+        identifiers = event_cves(event)
+        if not identifiers and event.external_id and CVE_RE.fullmatch(event.external_id):
+            identifiers = [event.external_id.upper()]
+        for cve in identifiers:
+            grouped.setdefault(cve, []).append(event)
+    counts = Counter()
+    for cve, records in grouped.items():
+        profile = _cve_enrichment_profile(cve, records)
+        counts[profile["enrichment"]["status"]] += 1
+        if profile["nvd_last_modified"]: counts["with_nvd_metadata"] += 1
+        if profile["epss"] is not None: counts["with_epss"] += 1
+        if profile["kev"]["known_exploited"]: counts["known_exploited"] += 1
+    total = len(grouped)
+    return {
+        "generated_at": datetime.now(timezone.utc), "unique_cves": total,
+        "status_counts": {key: counts.get(key, 0) for key in ("complete", "partial", "pending", "stale")},
+        "with_nvd_metadata": counts["with_nvd_metadata"], "with_epss": counts["with_epss"],
+        "known_exploited": counts["known_exploited"],
+        "enrichment_coverage_percent": round((counts["complete"] + counts["partial"]) / total * 100, 1) if total else None,
+        "note": "Coverage is measured against CVEs in the bounded local event corpus, not the global CVE population. Missing KEV membership is not a negative exploitation finding.",
+    }
+
+
+@router.get("/enrichment/vulnerabilities")
+def enriched_vulnerability_profiles(
+    q: str | None = Query(None, max_length=160),
+    status: str | None = Query(None, pattern="^(complete|partial|pending|stale)$"),
+    limit: int = Query(100, ge=1, le=300),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """CVE profiles with NVD, EPSS and CISA KEV metadata and explicit source provenance."""
+    events = db.scalars(select(Event).where(Event.category == "vulnerability")
+        .order_by(Event.published_at.desc().nullslast(), Event.id.desc()).limit(10000)).all()
+    grouped = {}
+    for event in events:
+        identifiers = event_cves(event)
+        if not identifiers and event.external_id and CVE_RE.fullmatch(event.external_id):
+            identifiers = [event.external_id.upper()]
+        for cve in identifiers:
+            grouped.setdefault(cve, []).append(event)
+    items = []
+    for cve, records in grouped.items():
+        profile = _cve_enrichment_profile(cve, records)
+        searchable = " ".join([cve, profile["title"], profile["nvd_description"] or "",
+                               " ".join(profile["sources"]), " ".join(profile["cwe_ids"])])
+        if q and q.casefold() not in searchable.casefold(): continue
+        if status and profile["enrichment"]["status"] != status: continue
+        items.append(profile)
+    items.sort(key=lambda item: (
+        item["kev"]["known_exploited"],
+        item["epss"] if item["epss"] is not None else -1,
+        item["cvss"] if item["cvss"] is not None else -1,
+        item["cve"],
+    ), reverse=True)
+    return {
+        "generated_at": datetime.now(timezone.utc), "total": len(items),
+        "items": items[offset:offset + limit],
+        "method": "Profiles aggregate persisted source records by explicit CVE identifier. NVD, FIRST EPSS and CISA KEV fields retain distinct semantics.",
+        "limitations": [
+            "NVD CVSS is a severity assessment; FIRST EPSS estimates exploitation probability over the next 30 days.",
+            "CISA KEV membership indicates known exploitation; absence from KEV is not proof of non-exploitation.",
+            "Enrichment status measures field availability and check freshness, not vulnerability safety or source correctness.",
+        ],
     }
