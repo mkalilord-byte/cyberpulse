@@ -448,3 +448,11 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - A projection is available only after at least three valid assessments spanning two hours. Insufficient history is explicitly unassessed and is never represented as a zero or low-risk forecast.
 - Projections are capped to the index range. Confidence describes history/fit quality; it is not the probability of an attack, compromise or incident. The dashboard shows observed score, projected score, direction, confidence, trend rate, volatility and entity-level projected movement.
 - Limitations: the method extrapolates recent index movement and cannot model causal relationships, adversary intent, source outages, reporting bias or future changes in collection coverage. Analysts must inspect the underlying evidence before acting.
+
+
+## CTI Executive Reporting & Intelligence Export (Sprint I)
+- Dashboard workspace: **Executive Reports** provides a decision-oriented strategic brief with the current global evidence-weighted risk index, coverage, analyzed event volume, priority organization/country findings and persisted global risk history.
+- API: `GET /api/strategic-risk/report` returns the complete structured executive brief.
+- Downloads: `GET /api/strategic-risk/report/export?format=html|csv|json` returns a print-ready HTML brief, a spreadsheet-friendly CSV of global and priority findings, or the full JSON dataset. Unsupported formats return HTTP 400.
+- HTML exports escape report values before rendering and include methodology and limitations. Exports are generated on demand from the same cached strategic snapshot as the dashboard; no report is presented as an internal security assessment.
+- Risk scores remain coverage-aware heuristic indices, not probabilities, loss forecasts or proof of compromise. Organization/country text matches do not establish victim status or attack origin.
