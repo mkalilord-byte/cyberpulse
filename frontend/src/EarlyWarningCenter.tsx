@@ -35,7 +35,8 @@ const dateLabel=(value:string)=>new Date(value).toLocaleString();
 
 export default function EarlyWarningCenter(){
  const [data,setData]=useState<GlobalResponse|null>(null);
- const [entities,setEntities]=useState<EntityResponse|null>(null);\n const [prediction,setPrediction]=useState<PredictiveResponse|null>(null);
+ const [entities,setEntities]=useState<EntityResponse|null>(null);
+ const [prediction,setPrediction]=useState<PredictiveResponse|null>(null);
  const [entityType,setEntityType]=useState('all');
  const [search,setSearch]=useState('');
  const [error,setError]=useState('');
