@@ -456,3 +456,13 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - Downloads: `GET /api/strategic-risk/report/export?format=html|csv|json` returns a print-ready HTML brief, a spreadsheet-friendly CSV of global and priority findings, or the full JSON dataset. Unsupported formats return HTTP 400.
 - HTML exports escape report values before rendering and include methodology and limitations. Exports are generated on demand from the same cached strategic snapshot as the dashboard; no report is presented as an internal security assessment.
 - Risk scores remain coverage-aware heuristic indices, not probabilities, loss forecasts or proof of compromise. Organization/country text matches do not establish victim status or attack origin.
+
+
+## STIX 2.1 & TAXII 2.1 Intelligence Sharing (Sprint J)
+- STIX bundle export: `GET /api/intelligence/stix/bundle` exports supported IOC indicators and MITRE ATT&CK domain objects/relationships using STIX 2.1 object structures. Unsupported IOC observable types are omitted rather than guessed; raw event records are not asserted as confirmed incidents.
+- TAXII 2.1 discovery: `GET /taxii2/`; API root: `GET /taxii2/api/`.
+- Collection discovery: `GET /taxii2/api/collections/`; collection details: `GET /taxii2/api/collections/cyberpulse-public-cti/`.
+- Objects: `GET /taxii2/api/collections/cyberpulse-public-cti/objects/`; individual object: `GET /taxii2/api/collections/cyberpulse-public-cti/objects/{stix-object-id}/`; manifest: `GET /taxii2/api/collections/cyberpulse-public-cti/manifest/`.
+- Supported TAXII filters: `match[type]`, `match[id]`, `match[version]`, `added_after`; bounded pagination uses `limit` and `next`. TAXII responses use `application/taxii+json;version=2.1`.
+- The collection is public and read-only (`can_read=true`, `can_write=false`). No API key or client credential is required. This is a deliberate public-sharing surface; deploy behind an access-control layer if a private feed is required.
+- The collection currently materializes its STIX objects from the live CyberPulse database on request. Version/added-after filtering uses STIX modified/created timestamps as the collection's incremental cursor; this is not a historical TAXII object-version store.
