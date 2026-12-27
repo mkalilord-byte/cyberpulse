@@ -12,6 +12,7 @@ from .db import SessionLocal
 from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCorrelation
 from .campaign_attribution import assess_attribution_confidence
 from .campaign_evidence import assess_campaign_evidence, actor_context_by_cluster
+from .predictive_intel import analyze_trend
 
 router = APIRouter(prefix="/api/fusion", tags=["threat-intelligence-fusion"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -741,6 +742,67 @@ def fusion_early_warning_entities(
         "methodology":"Entity-level deterministic triage based on explicit entity mentions in collected public event text, new vulnerability/KEV evidence, linked high-reputation IOCs, campaign-label matches and strategic risk movement. Technology names are extracted only from a curated exact-match product catalogue. Country associations are text mentions, not attack origin or victim location. Organization and sector mentions do not prove compromise. Scores are heuristic, not probabilities or forecasts."
     }
 
+
+
+@router.get("/predictive")
+def fusion_predictive_intelligence(
+    horizon_hours: float = Query(24, ge=1, le=168),
+    entity_limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Expose explainable global and entity-level temporal trend projections."""
+    rows = db.execute(text("""
+        SELECT created_at, score, coverage
+        FROM early_warning_snapshots
+        ORDER BY created_at DESC LIMIT 48
+    """)).mappings().all()
+    global_samples = [
+        {"at": row["created_at"], "score": row["score"], "coverage": row["coverage"]}
+        for row in reversed(rows)
+    ]
+    global_trend = analyze_trend(global_samples, horizon_hours=horizon_hours)
+
+    entity_rows = db.execute(text("""
+        SELECT entity_key, entity_type, entity_name, score, band, confidence,
+               coverage, history, updated_at
+        FROM early_warning_entity_states
+        ORDER BY score DESC, updated_at DESC
+        LIMIT :limit
+    """), {"limit": entity_limit}).mappings().all()
+    entity_trends = []
+    for row in entity_rows:
+        history = row["history"]
+        if isinstance(history, str):
+            try:
+                history = json.loads(history)
+            except ValueError:
+                history = []
+        trend = analyze_trend(history or [], horizon_hours=horizon_hours)
+        trend.update({
+            "entity_key": row["entity_key"], "entity_type": row["entity_type"],
+            "entity_name": row["entity_name"], "current_band": row["band"],
+            "current_confidence": row["confidence"], "updated_at": _iso(row["updated_at"]),
+        })
+        entity_trends.append(trend)
+    entity_trends.sort(
+        key=lambda item: (
+            item.get("status") == "available",
+            item.get("projected_score") if item.get("projected_score") is not None else -1,
+        ), reverse=True
+    )
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "global": global_trend,
+        "entities": entity_trends,
+        "entity_count": len(entity_trends),
+        "horizon_hours": horizon_hours,
+        "methodology": (
+            "Bounded linear extrapolation of persisted early-warning index history. "
+            "Trend direction and acceleration describe observed index movement; projected scores "
+            "are scenario indicators, not incident probabilities, confirmed attacks or attribution. "
+            "Insufficient history is explicitly unassessed."
+        ),
+    }
 
 
 @router.get("/actor-attribution")

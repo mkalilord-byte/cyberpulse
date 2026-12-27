@@ -13,6 +13,14 @@ type Entity={
  metrics:Record<string,any>;signals:Signal[];evidence:{title:string;source:string;category:string;url:string|null;collected_at:string|null;severity:string;cvss_score:number|null}[];history:{at:string;score:number;band:string}[];updated_at:string;
 };
 type EntityResponse={items:Entity[];total:number;counts:{entity_type:string;total:number;elevated:number;peak_score:number}[];methodology:string};
+type Trend={
+ status:string;direction:string;sample_count:number;history_hours:number;current_score:number|null;
+ trend_points_per_hour:number|null;acceleration_points_per_hour:number|null;projected_score:number|null;
+ horizon_hours:number;projection_delta:number|null;confidence:number;coverage:number|null;volatility:number|null;
+ signals:{key:string;label:string;detail:string}[];reason?:string;
+ entity_key?:string;entity_type?:string;entity_name?:string;current_band?:string;
+};
+type PredictiveResponse={global:Trend;entities:Trend[];entity_count:number;horizon_hours:number;methodology:string};
 
 const metricLabels:Record<string,string>={
  event_count_24h:'Events collected · 24h',baseline_events_daily:'Prior daily event baseline',
@@ -28,6 +36,7 @@ const dateLabel=(value:string)=>new Date(value).toLocaleString();
 export default function EarlyWarningCenter(){
  const [data,setData]=useState<GlobalResponse|null>(null);
  const [entities,setEntities]=useState<EntityResponse|null>(null);
+ const [prediction,setPrediction]=useState<PredictiveResponse|null>(null);
  const [entityType,setEntityType]=useState('all');
  const [search,setSearch]=useState('');
  const [error,setError]=useState('');
@@ -91,6 +100,36 @@ export default function EarlyWarningCenter(){
       <div className="intelHeading"><h4>Current global evidence</h4><span>24-hour window</span></div>
       <div className="earlyWarningMetrics">{Object.entries(metricLabels).map(([key,label])=><div key={key}><span>{label}</span><b>{metrics[key]===undefined?'—':Number(metrics[key]).toLocaleString(undefined,{maximumFractionDigits:2})}</b></div>)}</div>
      </div>
+    </div>
+    <div className="intelBlock predictiveThreatBlock">
+     <div className="intelHeading"><div><h4>Predictive Threat Intelligence · 24h outlook</h4><p>Temporal extrapolation of observed early-warning index history.</p></div><span>{prediction?.global.status==='available'?'TREND AVAILABLE':'HISTORY REQUIRED'}</span></div>
+     {!prediction||prediction.global.status!=='available'?
+      <p className="intelEmpty">{prediction?.global.reason||'Predictive trend is not yet available. At least three assessments spanning two hours are required; missing history is not treated as low risk.'}</p>:
+      <>
+       <div className="predictiveHero">
+        <div><small>OBSERVED INDEX</small><b>{prediction.global.current_score?.toFixed(1)??'—'}</b></div>
+        <div><small>24H PROJECTED INDEX</small><b>{prediction.global.projected_score?.toFixed(1)??'—'}</b></div>
+        <div><small>TREND</small><b className={'trend-'+prediction.global.direction}>{prediction.global.direction.toUpperCase()}</b></div>
+        <div><small>MODEL CONFIDENCE*</small><b>{prediction.global.confidence.toFixed(0)}%</b></div>
+       </div>
+       <div className="earlyWarningMetrics">
+        <div><span>Observed trend</span><b>{prediction.global.trend_points_per_hour?.toFixed(3)??'—'} points/hour</b></div>
+        <div><span>Projection delta</span><b>{prediction.global.projection_delta!==null?(prediction.global.projection_delta>0?'+':'')+prediction.global.projection_delta.toFixed(1):'—'}</b></div>
+        <div><span>History window</span><b>{prediction.global.history_hours.toFixed(1)} hours · {prediction.global.sample_count} samples</b></div>
+        <div><span>Historical volatility</span><b>{prediction.global.volatility?.toFixed(2)??'—'}</b></div>
+       </div>
+       {prediction.global.signals.length>0&&<div className="earlyWarningSignals">{prediction.global.signals.map(signal=><article key={signal.key}><b>{signal.label}</b><p>{signal.detail}</p></article>)}</div>}
+       <div className="predictiveEntities"><b>Entity-level projected movement</b>
+        {prediction.entities.filter(item=>item.status==='available').slice(0,8).map(item=><div key={item.entity_key}>
+         <span>{item.entity_name} <small>{item.entity_type}</small></span>
+         <b>{item.current_score?.toFixed(0)??'—'} → {item.projected_score?.toFixed(0)??'—'}</b>
+         <i className={'trend-'+item.direction}>{item.direction}</i>
+        </div>)}
+        {prediction.entities.every(item=>item.status!=='available')&&<p className="intelEmpty">Entity projections will appear as per-entity history accumulates.</p>}
+       </div>
+       <small>*Confidence is a heuristic quality indicator based on history length, coverage and fit residuals; it is not a probability that an event will occur.</small>
+      </>}
+     <p className="attackFoot">{prediction?.methodology||'Bounded linear extrapolation of observed index history. Not an incident probability, confirmed attack or attribution.'}</p>
     </div>
     <div className="intelBlock entityWarningBlock">
      <div className="intelHeading"><div><h4>Entity-level early warning</h4><p>Profiles ranked by current warning score, then strategic risk movement.</p></div><span>{entities?.total??0} tracked profiles</span></div>
