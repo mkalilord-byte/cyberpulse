@@ -11,7 +11,7 @@ from alert_intelligence import assess_alert_priority, alert_correlation_key
 from early_warning import assess_early_warning
 from early_warning_entities import assess_entity_warning, technology_mentions
 from ioc_scoring import score_ioc_reputation
-from campaign_intelligence import index_actor_context, actor_context_note
+from campaign_intelligence import index_actor_context, actor_context_note, campaign_lifecycle_transition
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -618,14 +618,10 @@ def evaluate_detected_campaigns():
                         hypothesis_id,item.get("evidence",[]),"emerging:"+hypothesis_id)
             else:
                 previous_confidence=row.confidence_score;previous_signals=row.signal_count;previous_status=row.status
-                delta=confidence-previous_confidence
-                status="stable";reason="No material change in available signals."
-                if previous_status in {"dormant","not-currently-detected"}:
-                    status="emerging";reason="Hypothesis reappeared after one or more successful checks without detection."
-                elif delta>=int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10")) or signal_count>previous_signals:
-                    status="strengthening";reason="Confidence increased or new signal families appeared."
-                elif delta<=-int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10")) or signal_count<previous_signals:
-                    status="weakening";reason="Confidence decreased or signal families were lost."
+                status,reason=campaign_lifecycle_transition(
+                    previous_status,previous_confidence,confidence,previous_signals,signal_count,
+                    int(os.getenv("CAMPAIGN_ALERT_CONFIDENCE_DELTA","10"))
+                )
                 row.label=str(item.get("label") or row.label)[:500];row.status=status
                 row.confidence_score=confidence;row.risk_score=risk;row.signal_count=signal_count
                 row.entity_ids=json.dumps(entity_ids);row.last_seen_at=now;row.missed_checks=0
