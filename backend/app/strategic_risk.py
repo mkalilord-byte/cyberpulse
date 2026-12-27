@@ -12,7 +12,8 @@ from sqlalchemy import select, func, text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import Event, IOC, IntelligenceCorrelation, AttackObject\nfrom .executive_reports import serialize_report
+from .models import Event, IOC, IntelligenceCorrelation, AttackObject
+from .executive_reports import serialize_report
 from .org_intel import _intel_snapshot, COUNTRIES, AMBIGUOUS_ORG_ALIASES, SECURITY_CONTEXT, _organization_evidence
 
 router = APIRouter(prefix="/api/strategic-risk", tags=["Strategic Cyber Risk Intelligence"])
