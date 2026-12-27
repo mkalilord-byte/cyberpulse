@@ -691,3 +691,18 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .enrichmentEvidence p{margin:4px 0}
 .enrichmentEvidence a,.enrichmentList details>a{color:var(--accent,#79aaff);margin-right:12px;font-size:11px}
 @media(max-width:640px){.enrichmentFilters{flex-direction:column}.enrichmentHead{flex-direction:column}.enrichmentState{white-space:normal}}
+
+
+/* Sprint H — explainable predictive trend presentation */
+.predictiveThreatBlock{border:1px solid var(--line,#263548);border-radius:12px;padding:20px;margin:18px 0;background:var(--panel,#101b2a)}
+.predictiveHero{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.predictiveHero>div{display:flex;flex-direction:column;gap:7px;padding:14px;border:1px solid var(--line,#263548);border-radius:9px;background:rgba(255,255,255,.025)}
+.predictiveHero small{font-size:10px;letter-spacing:.08em;color:var(--muted,#91a0b5)}
+.predictiveHero b{font-size:22px;color:var(--text,#edf3fb)}
+.predictiveHero .trend-rising{color:#e6a34a}.predictiveHero .trend-declining{color:#6fc6a2}.predictiveHero .trend-stable{color:#9aa9bd}
+.predictiveEntities{margin-top:18px;display:grid;gap:8px}
+.predictiveEntities>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line,#263548)}
+.predictiveEntities span{font-weight:600}.predictiveEntities span small{display:block;color:var(--muted,#91a0b5);font-size:10px;text-transform:uppercase}
+.predictiveEntities i{font-style:normal;font-size:11px;text-transform:uppercase}
+.predictiveEntities .trend-rising{color:#e6a34a}.predictiveEntities .trend-declining{color:#6fc6a2}.predictiveEntities .trend-stable{color:#9aa9bd}
+@media(max-width:720px){.predictiveHero{grid-template-columns:repeat(2,minmax(0,1fr))}.predictiveEntities>div{grid-template-columns:minmax(0,1fr) auto}.predictiveEntities i{grid-column:2}}
