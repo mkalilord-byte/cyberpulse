@@ -421,3 +421,13 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - Published ATT&CK knowledge relationships, explicit CVE mentions and exact malware-label overlaps remain context-only and unscored. Weak correlations are surfaced, never automatically deleted or suppressed.
 - The dashboard includes a dedicated **Correlation Quality** workspace with quality bands, duplicate counts, source evidence and reasons for each assessment. The API and UI remain read-only.
 - The bounded graph retains its existing source limits and 45-second process-local cache. Shared feed infrastructure, generic malware labels and reused upstream datasets can create apparent overlaps; no actor attribution, causal chain or common campaign identity is inferred.
+
+
+## Sprint E — Evidence Gaps & Investigation Prioritization
+- `GET /api/analysis/gaps` exposes a bounded, read-only investigation queue for IOC and vulnerability entities without persisted CyberPulse correlation links.
+- Entities with only contextual ATT&CK, explicit-CVE or malware-label relationships remain visible as context-only evidence gaps; contextual links are not promoted to incident correlations.
+- Vulnerability review priority uses available CVSS (65%) and EPSS (35%) signals, with severity used only as a fallback when numeric measures are absent. IOC priority uses available reputation (45%), confidence (25%), freshness (20%) and distinct-source count (10%) signals.
+- Missing components are excluded and remaining weights are renormalized. The response exposes component values, coverage, priority band, gap type, graph scan counts and interpretation caveats.
+- Priority bands are `urgent_review`, `high_review`, `standard_review`, `low_review` and `unassessed`. The `min_priority` parameter filters scored items; unassessed items remain available when the threshold is zero.
+- The dashboard adds an **Evidence Gaps** workspace with priority filtering, source links, component-level explanations and explicit interpretation safeguards.
+- A missing relationship means no matching persisted link was found in the bounded graph, not proof that no relationship exists. Priority is a review-ordering heuristic, not a probability, compromise verdict, exploit confirmation or attribution.
