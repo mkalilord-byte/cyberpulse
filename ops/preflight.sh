@@ -15,7 +15,8 @@ docker compose version >/dev/null 2>&1 || fail "Docker Compose v2 is required."
 [ -f .env ] || fail "Missing .env. Copy .env.example to .env and configure secrets locally."
 
 password=$(get_env POSTGRES_PASSWORD)
-[ "\${#password}" -ge 12 ] || fail "POSTGRES_PASSWORD is missing or shorter than 12 characters."
+password_length=$(printf "%s" "$password" | wc -c | tr -d " ")
+[ "$password_length" -ge 12 ] || fail "POSTGRES_PASSWORD is missing or shorter than 12 characters."
 [ "$password" != "change-this-long-random-password" ] || fail "Replace the example/default PostgreSQL password before deployment."
 
 database_url=$(get_env DATABASE_URL)
