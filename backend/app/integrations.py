@@ -23,6 +23,14 @@ def _iso(value):
     return value.isoformat() if isinstance(value, datetime) else None
 
 
+def _epoch_ms(value):
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return int(value.timestamp() * 1000)
+
+
 def _json_list(value):
     try:
         parsed = json.loads(value or "[]")
@@ -42,25 +50,35 @@ def _cef_severity(value):
 def event_to_cef(event):
     header = "|".join(["CEF:0", "CyberPulse", "CTI", "1.0", str(event.id), _cef_escape(event.title), str(_cef_severity(event.cvss_severity or event.severity))])
     extension = {
-        "cat": event.category, "src": event.source_name, "rt": _iso(event.published_at),
-        "msg": event.summary, "request": event.url, "externalId": event.external_id,
+        "cat": event.category, "rt": _epoch_ms(event.collected_at),
+        "msg": event.summary, "externalId": event.external_id,
         "cs1": event.confidence, "cs1Label": "CyberPulse confidence",
-        "cs2": event.cvss_score, "cs2Label": "CVSS", "cs3": event.epss_score, "cs3Label": "EPSS",
+        "cn1": event.cvss_score, "cn1Label": "CVSS",
+        "cn2": event.epss_score, "cn2Label": "EPSS",
+        "cs2": event.source_name, "cs2Label": "Source feed",
+        "cs3": _iso(event.published_at), "cs3Label": "Published at",
+        "cs4": event.url, "cs4Label": "Reference URL",
     }
     return header + "|" + " ".join(f"{key}={_cef_escape(value)}" for key, value in extension.items() if value is not None and value != "")
 
 
 def event_to_leef(event):
-    header = "\t".join(["LEEF:2.0", "CyberPulse", "CTI", "1.0", str(event.category or "unknown")])
+    header = "|".join(["LEEF:2.0", "CyberPulse", "CTI", "1.0", str(event.category or "unknown"), "x09"])
     fields = {
-        "eventId": event.id, "title": event.title, "severity": event.cvss_severity or event.severity, "cvssSeverity": event.cvss_severity,
-        "source": event.source_name, "confidence": event.confidence,
-        "publishedAt": _iso(event.published_at), "url": event.url,
-        "summary": event.summary, "externalId": event.external_id,
+        "eventId": event.id, "title": event.title,
+        "severity": event.cvss_severity or event.severity,
+        "sev": _cef_severity(event.cvss_severity or event.severity),
+        "cat": event.category, "source": event.source_name,
+        "confidence": event.confidence, "devTime": _iso(event.published_at or event.collected_at),
+        "url": event.url, "externalId": event.external_id,
         "cvss": event.cvss_score, "epss": event.epss_score,
+        "summary": event.summary,
     }
-    body = "\t".join(f"{key}={str(value).replace(chr(9), ' ').replace(chr(10), ' ')}" for key, value in fields.items() if value is not None and value != "")
-    return header + "\t" + body
+    body = "\t".join(
+        f"{key}={str(value).replace(chr(9), ' ').replace(chr(10), ' ').replace(chr(13), ' ')}"
+        for key, value in fields.items() if value is not None and value != ""
+    )
+    return header + "|" + body
 
 
 def event_to_json(event):
