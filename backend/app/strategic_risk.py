@@ -17,7 +17,7 @@ from .executive_reports import serialize_report
 from .org_intel import _intel_snapshot, COUNTRIES, AMBIGUOUS_ORG_ALIASES, SECURITY_CONTEXT, _organization_evidence
 
 router = APIRouter(prefix="/api/strategic-risk", tags=["Strategic Cyber Risk Intelligence"])
-CVE_RE = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
+CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
 
 
 def _db():
