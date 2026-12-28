@@ -36,7 +36,7 @@ def _cef_escape(value):
 
 
 def _cef_severity(value):
-    return {"critical": 10, "high": 8, "medium": 5, "moderate": 5, "low": 3, "informational": 1}.get((value or "").lower(), 0)
+    return {"critical": 10, "high": 8, "medium": 5, "moderate": 5, "low": 3, "informational": 1, "info": 1}.get((value or "").lower(), 0)
 
 
 def event_to_cef(event):
@@ -53,7 +53,7 @@ def event_to_cef(event):
 def event_to_leef(event):
     header = "\t".join(["LEEF:2.0", "CyberPulse", "CTI", "1.0", str(event.category or "unknown")])
     fields = {
-        "eventId": event.id, "title": event.title, "severity": event.severity,
+        "eventId": event.id, "title": event.title, "severity": event.cvss_severity or event.severity, "cvssSeverity": event.cvss_severity,
         "source": event.source_name, "confidence": event.confidence,
         "publishedAt": _iso(event.published_at), "url": event.url,
         "summary": event.summary, "externalId": event.external_id,
