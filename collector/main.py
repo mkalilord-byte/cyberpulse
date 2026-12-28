@@ -1,7 +1,7 @@
 import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress, re, threading
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta, date
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin, unquote
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float, Boolean, Date
@@ -12,9 +12,28 @@ from early_warning import assess_early_warning
 from early_warning_entities import assess_entity_warning, technology_mentions
 from ioc_scoring import score_ioc_reputation
 from campaign_intelligence import index_actor_context, actor_context_note, campaign_lifecycle_transition
+from secure_logging import redact_error
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
+
+SENSITIVE_ENV_VARS = (
+    "POSTGRES_PASSWORD", "TELEGRAM_BOT_TOKEN", "SMTP_PASSWORD", "NVD_API_KEY",
+    "THREATFOX_AUTH_KEY", "URLHAUS_AUTH_KEY", "MALWAREBAZAAR_AUTH_KEY",
+    "TAXII_TOKEN", "TAXII_PASSWORD", "ALERT_WEBHOOK_SECRET", "AI_ANALYST_API_KEY",
+)
+
+def safe_error(exc, limit=1000):
+    secrets = [DB]
+    secrets.extend(os.getenv(name, "") for name in SENSITIVE_ENV_VARS)
+    try:
+        password = urlsplit(DB).password
+        if password:
+            secrets.extend((password, unquote(password)))
+    except ValueError:
+        pass
+    return redact_error(str(exc), secrets, limit)
+
 class Base(DeclarativeBase): pass
 class Event(Base):
     __tablename__="events"
@@ -278,7 +297,7 @@ def initialize_database():
             return
         except Exception as exc:
             delay=min(60,5*min(attempt,12))
-            logging.exception("Collector database schema check failed (attempt %d); retrying in %ds: %s",attempt,delay,str(exc)[:500])
+            logging.error("Collector database schema check failed (attempt %d); retrying in %ds: %s",attempt,delay,safe_error(exc,500))
             time.sleep(delay)
 
 def update_runtime(status=None, **values):
@@ -570,7 +589,7 @@ def retry_pending_alert_deliveries():
                     response.raise_for_status()
                 ok=True
         except Exception as exc:
-            error=str(exc)[:1000]
+            error=safe_error(exc,1000)
             logging.warning("Alert delivery failed channel=%s event=%s: %s",channel,event_id,error)
         with Session() as session:
             row=session.get(AlertChannelDelivery,delivery_id)
@@ -672,8 +691,8 @@ def record_run(source, fn, count_model=Event):
         with Session() as session:
             after=session.query(func.count(count_model.id)).scalar() or 0
             row=session.get(CollectorRun,run_id); row.status="failed"; row.finished_at=datetime.now(timezone.utc)
-            row.items_after=after; row.error=str(exc)[:4000]; session.commit()
-        logging.exception("Collector source %s failed",source)
+            row.items_after=after; row.error=safe_error(exc,4000); session.commit()
+        logging.error("Collector source %s failed: %s",source,safe_error(exc,1000))
         return "failed"
 
 def collect_exploitdb():
@@ -1023,7 +1042,7 @@ def collect_rss():
                 link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
                 key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
                 store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
-        except Exception as e:logging.warning("RSS failed %s: %s",url,e)
+        except Exception as e:logging.warning("RSS failed %s: %s",safe_error(url,500),safe_error(e,500))
 
 
 ATTACK_STIX_URL=os.getenv("MITRE_ATTACK_STIX_URL","https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json")
@@ -1678,7 +1697,7 @@ def run_cycle():
         update_runtime("failed",cycle_finished_at=datetime.now(timezone.utc),
             _cycle_increment=1,_failure_increment=1,last_error=str(exc)[:4000],
             last_cycle_duration_seconds=duration)
-        logging.exception("Unexpected collector cycle failure")
+        logging.error("Unexpected collector cycle failure: %s",safe_error(exc,1000))
         raise
 
 def runtime_heartbeat_loop():
@@ -1687,7 +1706,7 @@ def runtime_heartbeat_loop():
         try:
             update_runtime()
         except Exception:
-            logging.exception("Collector heartbeat persistence failed")
+            logging.error("Collector heartbeat persistence failed: %s",safe_error(Exception("database heartbeat update failed"),300))
 
 def sleep_with_heartbeat(seconds):
     remaining=max(0,int(seconds))
@@ -1711,7 +1730,7 @@ if __name__ == "__main__":
         try:
             run_cycle()
         except Exception:
-            logging.exception("Collector cycle aborted")
+            logging.error("Collector cycle aborted: %s",safe_error(Exception("cycle execution failed"),300))
         elapsed=time.monotonic()-started
         next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
         update_runtime(next_cycle_at=next_run)
