@@ -72,7 +72,7 @@ Global Cyber Threat Intelligence platform — public read-only dashboard, FastAP
 - Daily synchronization, public read-only APIs and an ATT&CK explorer in the dashboard.
 - ATT&CK mappings are not automatically inferred from news text; no attribution is asserted without evidence.
 
-## Included in MVP
+## Core platform capabilities
 - CISA Known Exploited Vulnerabilities (KEV) JSON ingestion.
 - RSS ingestion (BleepingComputer, The Hacker News, Krebs by default).
 - Additional public intelligence feeds: CERT-EU, UK NCSC, German BSI CERT-Bund, CERT Polska, Microsoft MSRC, Siemens ProductCERT, Cisco Talos, Palo Alto Unit 42, AWS Security Blog and Microsoft Security Blog. These are added to operator-configured `RSS_FEEDS` and deduplicated by feed URL.
