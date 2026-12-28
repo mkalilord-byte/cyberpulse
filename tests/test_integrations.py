@@ -48,4 +48,11 @@ def test_enriched_cvss_severity_is_used_for_siem_severity():
 def test_malformed_ioc_tags_are_safe_for_siem_export():
     assert _json_list("[broken-json") == []
     assert _json_list('{"not":"a list"}') == []
-\n\ndef test_cef_receipt_time_is_epoch_milliseconds():\n    from datetime import datetime, timezone\n\n    event = sample()\n    event.collected_at = datetime(2026, 1, 1, tzinfo=timezone.utc)\n    assert "rt=1767225600000" in event_to_cef(event)\n
+
+
+def test_cef_receipt_time_is_epoch_milliseconds():
+    from datetime import datetime, timezone
+
+    event = sample()
+    event.collected_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert "rt=1767225600000" in event_to_cef(event)
