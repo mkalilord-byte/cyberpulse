@@ -5,7 +5,7 @@
 2. Run `sh ops/preflight.sh` from the project directory. It validates Docker Compose, required local configuration and secret-file permissions without printing secret values or starting services.
 3. Store `.env` outside version control; set `chmod 600 .env`. Use a unique, high-entropy PostgreSQL password and rotate Telegram/webhook credentials if exposed.
 4. Review `docker compose config -q`, then build and start with `docker compose up -d --build`.
-5. Do not expose PostgreSQL directly to the internet. The default compose bindings for API and web are loopback-only; put a TLS reverse proxy/WAF in front only when intentionally publishing the portal.
+5. Do not expose PostgreSQL directly to the internet. The default compose bindings for API and web are loopback-only; put a TLS reverse proxy/WAF in front only when intentionally publishing the portal. The proxy must overwrite `X-Forwarded-Proto` with the original client scheme; the bundled Nginx preserves that trusted value for absolute TAXII discovery URLs.
 
 ## Health and monitoring
 - `GET /api/health/live`: process liveness, independent of PostgreSQL.
@@ -18,7 +18,7 @@
 Alert on readiness failures, stale collector heartbeats, repeated source failures, rising consecutive cycle failures, database volume pressure and missing daily backups. A successful API health check does not prove that every external source is reachable.
 
 ## Backup and restore
-- Take a PostgreSQL custom-format backup before upgrades: \`mkdir -p backups && chmod 700 backups && docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backups/cyberpulse-$(date -u +%Y%m%dT%H%M%SZ).dump\`.
+- Take a PostgreSQL custom-format backup before upgrades: `mkdir -p backups && chmod 700 backups && docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > backups/cyberpulse-$(date -u +%Y%m%dT%H%M%SZ).dump`.
 - Encrypt backups at rest, restrict access, and copy them off-host. Verify backups by restoring to a separate disposable PostgreSQL instance; never test restore over the live database.
 - For a recovery, stop API and collector writers, restore into a clean database, validate Alembic version and row counts, then start API and collector. Record the recovery point and any ingestion gap.
 

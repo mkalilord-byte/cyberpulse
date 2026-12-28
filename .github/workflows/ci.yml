@@ -23,9 +23,9 @@ jobs:
       PYTHONPATH: backend:collector
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -38,6 +38,8 @@ jobs:
           pip install -r backend/requirements.txt -r collector/requirements.txt pytest
       - name: Compile all Python modules
         run: python -m compileall -q backend/app backend/migrations collector
+      - name: Validate deployment shell script syntax
+        run: sh -n ops/preflight.sh
       - name: Run strategic risk unit tests
         run: pytest -q
 
@@ -63,9 +65,9 @@ jobs:
       PYTHONPATH: backend:collector
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -85,13 +87,17 @@ jobs:
         working-directory: frontend
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
+      - name: Audit resolved frontend dependency versions
+        run: |
+          npm ls --depth=0
+          npm ls --depth=0
       - name: TypeScript and Vite production build
         run: npm run build
 
@@ -101,7 +107,7 @@ jobs:
     needs: [backend-and-collector, postgres-integration, frontend]
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Build API image
         run: docker build -f backend/Dockerfile -t cyberpulse-api:ci backend
       - name: Build collector image

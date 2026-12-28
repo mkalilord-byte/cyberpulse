@@ -163,6 +163,7 @@ def collector_runtime_health(db: Session = Depends(get_db)):
         "RSS threat news", "MITRE ATT&CK Enterprise", "TAXII 2.1",
         "ThreatFox", "URLhaus", "MalwareBazaar", "IOC reputation scoring",
         "Intelligence correlation rebuild", "IOC and campaign alert evaluation",
+        "Strategic Cyber Risk snapshot",
         "Campaign Alerting and Early Warning", "Alert channel retry",
         "Cyber Threat Early Warning assessment", "Entity-level Threat Early Warning",
     ]

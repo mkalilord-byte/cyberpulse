@@ -1,7 +1,7 @@
 import os, time, hashlib, logging, smtplib, requests, feedparser, json, ipaddress, re, threading
 from email.message import EmailMessage
 from datetime import datetime, timezone, timedelta, date
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin, unquote
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
 from sqlalchemy import String, Text, DateTime, Integer, Float, Boolean, Date
@@ -12,9 +12,28 @@ from early_warning import assess_early_warning
 from early_warning_entities import assess_entity_warning, technology_mentions
 from ioc_scoring import score_ioc_reputation
 from campaign_intelligence import index_actor_context, actor_context_note, campaign_lifecycle_transition
+from secure_logging import redact_error
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
+
+SENSITIVE_ENV_VARS = (
+    "POSTGRES_PASSWORD", "TELEGRAM_BOT_TOKEN", "SMTP_PASSWORD", "NVD_API_KEY",
+    "THREATFOX_AUTH_KEY", "URLHAUS_AUTH_KEY", "MALWAREBAZAAR_AUTH_KEY",
+    "TAXII_TOKEN", "TAXII_PASSWORD", "ALERT_WEBHOOK_SECRET", "AI_ANALYST_API_KEY",
+)
+
+def safe_error(exc, limit=1000):
+    secrets = [DB]
+    secrets.extend(os.getenv(name, "") for name in SENSITIVE_ENV_VARS)
+    try:
+        password = urlsplit(DB).password
+        if password:
+            secrets.extend((password, unquote(password)))
+    except ValueError:
+        pass
+    return redact_error(str(exc), secrets, limit)
+
 class Base(DeclarativeBase): pass
 class Event(Base):
     __tablename__="events"
@@ -278,7 +297,7 @@ def initialize_database():
             return
         except Exception as exc:
             delay=min(60,5*min(attempt,12))
-            logging.exception("Collector database schema check failed (attempt %d); retrying in %ds: %s",attempt,delay,str(exc)[:500])
+            logging.error("Collector database schema check failed (attempt %d); retrying in %ds: %s",attempt,delay,safe_error(exc,500))
             time.sleep(delay)
 
 def update_runtime(status=None, **values):
@@ -491,7 +510,7 @@ def _persist_campaign_alert(category,severity,title,message,hypothesis_id,eviden
             if escalated:
                 channels=[]
                 if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
-                if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+                if os.getenv("ALERT_CHANNEL_EMAIL","false").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
                 if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
                 for channel in channels:
                     session.add(AlertChannelDelivery(event_id=grouped.id,channel=channel,status="pending"))
@@ -511,7 +530,7 @@ def _persist_campaign_alert(category,severity,title,message,hypothesis_id,eviden
             channels=[]
             if os.getenv("ALERT_CHANNEL_DASHBOARD","true").lower()=="true":channels.append("dashboard")
             if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
-            if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+            if os.getenv("ALERT_CHANNEL_EMAIL","false").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
             if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
             for channel in channels:
                 session.add(AlertChannelDelivery(event_id=event.id,channel=channel,status="delivered" if channel=="dashboard" else "pending",
@@ -570,7 +589,7 @@ def retry_pending_alert_deliveries():
                     response.raise_for_status()
                 ok=True
         except Exception as exc:
-            error=str(exc)[:1000]
+            error=safe_error(exc,1000)
             logging.warning("Alert delivery failed channel=%s event=%s: %s",channel,event_id,error)
         with Session() as session:
             row=session.get(AlertChannelDelivery,delivery_id)
@@ -590,7 +609,7 @@ def evaluate_detected_campaigns():
         actor_response.raise_for_status()
         actor_context_index=index_actor_context(actor_response.json().get("items",[]))
     except Exception as exc:
-        logging.warning("Campaign actor context unavailable; lifecycle continues without it: %s",str(exc)[:300])
+        logging.warning("Campaign actor context unavailable; lifecycle continues without it: %s",safe_error(exc,300))
         actor_context_index={}
     now=datetime.now(timezone.utc)
     with Session() as session:
@@ -672,14 +691,17 @@ def record_run(source, fn, count_model=Event):
         with Session() as session:
             after=session.query(func.count(count_model.id)).scalar() or 0
             row=session.get(CollectorRun,run_id); row.status="failed"; row.finished_at=datetime.now(timezone.utc)
-            row.items_after=after; row.error=str(exc)[:4000]; session.commit()
-        logging.exception("Collector source %s failed",source)
+            row.items_after=after; row.error=safe_error(exc,4000); session.commit()
+        logging.error("Collector source %s failed: %s",source,safe_error(exc,1000))
         return "failed"
 
 def collect_exploitdb():
     """Collect public Exploit-DB RSS references and attach explicit CVE identifiers."""
     url=os.getenv("EXPLOITDB_RSS_URL","https://www.exploit-db.com/rss.xml")
-    feed=feedparser.parse(url)
+    response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response.raise_for_status()
+    if len(response.content)>10_000_000:raise RuntimeError("Exploit-DB RSS response exceeded 10 MB")
+    feed=feedparser.parse(response.content)
     if getattr(feed,"bozo",False) and not feed.entries:
         raise RuntimeError("Exploit-DB RSS feed could not be parsed")
     count=0
@@ -1018,12 +1040,15 @@ def collect_rss():
     logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
         try:
-            feed=feedparser.parse(url); source=feed.feed.get("title",url)[:150]
+            response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+            response.raise_for_status()
+            if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")
+            feed=feedparser.parse(response.content); source=feed.feed.get("title",url)[:150]
             for entry in feed.entries[:100]:
                 link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
                 key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
                 store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
-        except Exception as e:logging.warning("RSS failed %s: %s",url,e)
+        except Exception as e:logging.warning("RSS failed %s: %s",safe_error(url,500),safe_error(e,500))
 
 
 ATTACK_STIX_URL=os.getenv("MITRE_ATTACK_STIX_URL","https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json")
@@ -1676,9 +1701,9 @@ def run_cycle():
     except Exception as exc:
         duration=round(time.monotonic()-started_clock,2)
         update_runtime("failed",cycle_finished_at=datetime.now(timezone.utc),
-            _cycle_increment=1,_failure_increment=1,last_error=str(exc)[:4000],
+            _cycle_increment=1,_failure_increment=1,last_error=safe_error(exc,4000),
             last_cycle_duration_seconds=duration)
-        logging.exception("Unexpected collector cycle failure")
+        logging.error("Unexpected collector cycle failure: %s",safe_error(exc,1000))
         raise
 
 def runtime_heartbeat_loop():
@@ -1686,8 +1711,8 @@ def runtime_heartbeat_loop():
         time.sleep(30)
         try:
             update_runtime()
-        except Exception:
-            logging.exception("Collector heartbeat persistence failed")
+        except Exception as exc:
+            logging.error("Collector heartbeat persistence failed: %s",safe_error(exc,300))
 
 def sleep_with_heartbeat(seconds):
     remaining=max(0,int(seconds))
@@ -1704,12 +1729,14 @@ if __name__ == "__main__":
     update_runtime("starting",process_started_at=process_started,heartbeat_at=process_started,
         consecutive_failures=0,last_error=None)
     logging.info("CyberPulse collector initialized; interval=%s seconds",interval)
+    heartbeat_thread=threading.Thread(target=runtime_heartbeat_loop,name="collector-heartbeat",daemon=True)
+    heartbeat_thread.start()
     while True:
         started=time.monotonic()
         try:
             run_cycle()
-        except Exception:
-            logging.exception("Collector cycle aborted")
+        except Exception as exc:
+            logging.error("Collector cycle aborted: %s",safe_error(exc,1000))
         elapsed=time.monotonic()-started
         next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
         update_runtime(next_cycle_at=next_run)

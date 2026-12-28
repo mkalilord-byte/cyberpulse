@@ -1,6 +1,6 @@
 # CyberPulse
 
-Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional email/Telegram notifications.
+Global Cyber Threat Intelligence platform — public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional Telegram notifications.
 
 ## Current capabilities
 - Collector execution telemetry for CISA KEV, RSS and NVD/FIRST enrichment, exposed through public source-health endpoints.
@@ -72,7 +72,7 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - Daily synchronization, public read-only APIs and an ATT&CK explorer in the dashboard.
 - ATT&CK mappings are not automatically inferred from news text; no attribution is asserted without evidence.
 
-## Included in MVP
+## Core platform capabilities
 - CISA Known Exploited Vulnerabilities (KEV) JSON ingestion.
 - RSS ingestion (BleepingComputer, The Hacker News, Krebs by default).
 - Additional public intelligence feeds: CERT-EU, UK NCSC, German BSI CERT-Bund, CERT Polska, Microsoft MSRC, Siemens ProductCERT, Cisco Talos, Palo Alto Unit 42, AWS Security Blog and Microsoft Security Blog. These are added to operator-configured `RSS_FEEDS` and deduplicated by feed URL.
@@ -82,7 +82,7 @@ Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, 
 - Optional `company` and `country` query parameters on `/api/events` (for example `?company=Microsoft&country=Germany`). These perform mention-based filtering over indexed event text.
 - CISA KEV enrichment with CVSS metrics from NVD and EPSS probability/percentile from FIRST (no API key required; optional NVD key supported).
 - Cross-feed article deduplication by canonical URL, source aggregation and CVE-based correlation indicators.
-- Optional SMTP and Telegram notifications (off by default).
+- Optional Telegram notifications and JSON webhooks (off by default); SMTP delivery is deferred.
 - Docker Compose deployment; services bind to localhost by default.
 
 ## Quick start (Kali/Linux)
@@ -111,7 +111,7 @@ The API is the single owner of database schema upgrades. On startup it runs `ale
 CI exercises both an empty PostgreSQL database and a representative pre-migration schema containing existing event and alert records, then verifies that the collector can read and write against the migrated schema.
 
 ## Notifications
-Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or Telegram variables in `.env`. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
+Notifications are disabled unless `ALERTS_ENABLED=true`. Configure Telegram variables in `.env`; SMTP delivery is deferred and `ALERT_CHANNEL_EMAIL` defaults to false. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
 
 ## Data quality
 - `GET /api/intelligence/data-quality` reports IOC scoring coverage, missing/out-of-range scores, malformed evidence and indicators whose source reliability includes unassessed feeds. Provisional neutral source values are explicitly separated from known feed ratings.
@@ -178,7 +178,7 @@ docker-compose.yml
 - `GET /api/intelligence/data-quality` reports data coverage, stale indicators, missing metadata, dangling correlation references and latest collector source status.
 - `GET /api/intelligence/stix/bundle` exports a STIX 2.1 bundle containing supported ATT&CK objects/relationships and observable IOC indicators (IP, domain, URL and recognized file hashes). Events are not exported as incident claims.
 - The Intelligence Operations Center exposes the data-quality panel and a STIX export link.
-- Email/Telegram notifications remain opt-in through `ALERTS_ENABLED=true`. The Alerting Engine covers priority vulnerabilities, high-confidence IOCs and optionally recent campaign intelligence; see the dedicated configuration section.
+- Telegram notifications remain opt-in through `ALERTS_ENABLED=true`; SMTP delivery is reserved for a later deployment phase. The Alerting Engine covers priority vulnerabilities, high-confidence IOCs and optionally recent campaign intelligence; see the dedicated configuration section.
 - Configure `MALWAREBAZAAR_AUTH_KEY` and `EXPLOITDB_RSS_URL` in `.env`. MalwareBazaar requires an abuse.ch Auth-Key. Do not commit credentials.
 - Scoring, correlations and attack-chain context remain evidence-led heuristics. A feed match or ATT&CK relationship is not attribution and does not prove that a technique occurred in a specific incident.
 
@@ -208,14 +208,14 @@ docker-compose.yml
 - IOC alerts: `ALERT_IOC_REPUTATION_MIN` (90 default) and `ALERT_IOC_CONFIDENCE_MIN` (70 default); evaluated after IOC reputation scoring.
 - Campaign alerts are opt-in separately with `ALERT_CAMPAIGNS_ENABLED=true`; newly modified campaign objects are considered in a rolling 24-hour window.
 - Vulnerability, IOC and campaign notifications are persisted in the shared `alert_events` ledger and delivered through `alert_channel_deliveries`. A stable category/identity fingerprint prevents duplicate alert creation across collector restarts.
-- Each channel has independent delivery status and bounded exponential retry. Successful dashboard persistence does not hide a failed Telegram, email or webhook delivery. The legacy `alert_deliveries` table is retained for compatibility with earlier collector deployments.
+- Each channel has independent delivery status and bounded exponential retry. Successful dashboard persistence does not hide a failed Telegram or webhook delivery; SMTP remains deferred. The legacy `alert_deliveries` table is retained for compatibility with earlier collector deployments.
 - Alerting is prioritization support, not incident detection or attribution. Thresholds should be tuned to source coverage and notification volume.
 
 ## Phase 7 — Unified Proactive Alert Engine
 - The collector routes priority vulnerabilities, public exploit references, high-confidence IOCs, opt-in ATT&CK campaign updates and detected campaign hypotheses into the same persistent alert event ledger.
 - Alert severity is evidence-aware: CISA KEV is critical known-exploitation evidence; a public Exploit-DB reference is high priority but does not prove exploitation in the wild; CVSS and EPSS remain distinct signals.
 - Alert evaluation uses collector observation time for the 48-hour vulnerability review window, so a newly ingested record with an older source publication date is not silently missed.
-- All alert categories use the existing dashboard, Telegram, email and webhook delivery pipeline, with per-channel delivery telemetry and bounded retries.
+- All alert categories use the existing dashboard, Telegram and webhook delivery pipeline, with per-channel delivery telemetry and bounded retries. The SMTP delivery code path is retained but disabled by default and deferred.
 - The Proactive Alert Center provides searchable alert history and severity/category filters. Advanced Threat Intelligence and Alert Center are reachable from the main workspace navigation.
 - Alerting remains opt-in: `ALERTS_ENABLED=false` by default. Thresholds are transparent prioritization rules, not incident confirmation, probability or attribution.
 
@@ -244,7 +244,7 @@ docker-compose.yml
 - The cluster risk index averages available IOC reputation and vulnerability priority scores. Coverage reports the share of cluster entities with a score. Link confidence is the existing correlation heuristic. None of these values is a probability or official severity rating.
 - Each cluster exposes contributing entities, source references, relationship type, recorded correlation confidence where applicable, STIX relationship provenance and supporting evidence for analyst review. Cluster identifiers are deterministic for the same member set.
 - Results are computed on demand from a bounded set of source records and correlations; no new persistent schema or database migration is required. Search retains matching entities and their immediate recorded neighbours.
-- The dashboard includes priority assessments, connected evidence clusters and high-priority observations. The latter is a read-only triage view and does not replace configured email/Telegram alert delivery.
+- The dashboard includes priority assessments, connected evidence clusters and high-priority observations. The latter is a read-only triage view and does not replace configured Telegram/webhook alert delivery.
 - Missing links reflect current source coverage and stored correlations, not proof that no relationship exists. Review original sources before operational decisions.
 
 
@@ -279,16 +279,16 @@ docker-compose.yml
 - The collector evaluates the campaign hypothesis API after feeds and correlation rebuilds. It uses the same evidence-based campaign detection engine as the dashboard, so lifecycle transitions are monitored without an analyst keeping the browser open.
 - Server-side campaign lifecycle is persisted in campaign_lifecycle_states. Successful detection runs update emerging, strengthening, stable, weakening, dormant and not-currently-detected states, with bounded transition history. Failed API calls do not age hypotheses or create false missed checks.
 - Alert events are persisted in alert_events; delivery attempts are tracked independently in alert_channel_deliveries. Each channel has its own status, attempt count, error and delivered timestamp. Failed channels retry with bounded exponential backoff (maximum eight attempts), independently of successful channels.
-- Native channels: dashboard history, Telegram Bot API, SMTP email, and generic JSON webhooks. Dashboard history is exposed through read-only endpoints: GET /api/fusion/alert-events, /api/fusion/alert-summary and /api/fusion/campaign-lifecycle.
+- Native channels: dashboard history, Telegram Bot API and generic JSON webhooks. SMTP delivery code is retained but deferred and disabled by default. Dashboard history is exposed through read-only endpoints: GET /api/fusion/alert-events, /api/fusion/alert-summary and /api/fusion/campaign-lifecycle.
 - Campaign triggers include first observation (minimum confidence threshold), strengthening (confidence delta or new signal family), reappearance after dormancy, high-reputation IOC within a detected hypothesis, and high risk-index observations. Confidence and risk are separate heuristics, not probabilities or attribution.
 - ALERTS_ENABLED is the master opt-in switch and defaults to false. Campaign lifecycle evaluation can run while external notifications remain disabled. Set it to true only after configuring and reviewing the intended recipients/channels.
-- Channel switches: ALERT_CHANNEL_DASHBOARD, ALERT_CHANNEL_TELEGRAM, ALERT_CHANNEL_EMAIL and ALERT_CHANNEL_WEBHOOK (all default true when the master switch is enabled). Telegram requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. Email requires SMTP_HOST, SMTP_PORT, SMTP_FROM, ALERT_EMAIL_TO and optional SMTP credentials. STARTTLS is the default; SMTP_USE_SSL=true enables implicit TLS.
+- Channel switches: ALERT_CHANNEL_DASHBOARD, ALERT_CHANNEL_TELEGRAM, ALERT_CHANNEL_EMAIL and ALERT_CHANNEL_WEBHOOK. Dashboard, Telegram and webhook default to true when the master switch is enabled; email defaults to false and remains deferred. Telegram requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID. SMTP variables are reserved for a later enablement phase.
 - Webhooks: ALERT_WEBHOOK_URLS is a comma-separated list of HTTPS endpoints. Optional ALERT_WEBHOOK_SECRET is sent as a Bearer token. HTTP is rejected unless ALERT_WEBHOOK_ALLOW_HTTP=true, intended only for isolated trusted testing. Configure only endpoints you control or trust; the collector makes outbound POST requests to these destinations.
 - Campaign thresholds: CAMPAIGN_ALERTING_ENABLED=true, CAMPAIGN_DETECTION_WINDOW_DAYS=30, CAMPAIGN_ALERT_MIN_CONFIDENCE=50, CAMPAIGN_ALERT_CONFIDENCE_DELTA=10, CAMPAIGN_ALERT_MIN_RISK=90, CAMPAIGN_ALERT_MIN_IOC_REPUTATION=90.
 - Risk delta thresholds: RISK_DELTA_ENABLED=true, RISK_DELTA_THRESHOLD=8, RISK_DELTA_MIN_COVERAGE=20, RISK_DELTA_ALERT_DECREASES=false. Risk movement notifications also require ALERTS_ENABLED=true.
 - CYBERPULSE_API_URL defaults to the internal Compose service http://api:8000. The collector waits for API service startup and retries failed evaluations in the next collection cycle. API endpoints remain read-only; state changes are written only by the collector.
 - The browser-local Campaign Lifecycle view remains an analyst-local convenience. The server-side lifecycle and alert history are authoritative for autonomous early warning; they are not synchronized into the local casebook.
-- The collector records dashboard alert history only when ALERTS_ENABLED=true. No notification is sent by default. Keep tokens, SMTP credentials, webhook URLs and secrets in the untracked .env; never commit them.
+- The collector records dashboard alert history only when ALERTS_ENABLED=true. No notification is sent by default. Keep Telegram tokens, webhook URLs and secrets in the untracked .env; never commit them. Keep `ALERT_CHANNEL_EMAIL=false` until SMTP is intentionally enabled and validated.
 
 
 ### Strategic Risk Delta Engine
@@ -358,7 +358,7 @@ docker-compose.yml
 - Analysis is bounded to the latest 5,000 event records, 5,000 IOC records, 12,000 stored correlations and 3,000 ATT&CK objects. The UI displays coverage and source limits. The monthly chart shows event volume, not historical risk-score values.
 - The collector automatically persists a strategic snapshot after each successful collection cycle in strategic_risk_snapshots, retaining the latest 1,000 snapshots. The history API returns the recorded global index history; history begins only after this feature is deployed.
 - The API process caches the expensive strategic snapshot for 90 seconds and shares it between the overview and executive-report endpoints. This reduces repeated full-corpus calculations while allowing new collector data to appear after the short cache window. The cache is process-local and is not a historical data store.
-- An executive brief can be generated from the dashboard or GET /api/strategic-risk/report. Automatic daily or weekly executive briefs can be delivered through the existing dashboard, Telegram, email and webhook channels. Telegram messages use real line breaks and distinguish assessed organization/country indices from unassessed text mentions. Configure STRATEGIC_RISK_REPORTS_ENABLED=true and STRATEGIC_RISK_REPORT_FREQUENCY=daily (or weekly). Delivery remains subject to ALERTS_ENABLED=true and the existing per-channel switches/credentials. The period key prevents repeated delivery within the same day/week.
+- An executive brief can be generated from the dashboard or GET /api/strategic-risk/report. Automatic daily or weekly executive briefs can be delivered through the existing dashboard, Telegram and webhook channels; SMTP delivery remains deferred. Telegram messages use real line breaks and distinguish assessed organization/country indices from unassessed text mentions. Configure STRATEGIC_RISK_REPORTS_ENABLED=true and STRATEGIC_RISK_REPORT_FREQUENCY=daily (or weekly). Delivery remains subject to ALERTS_ENABLED=true and the existing per-channel switches/credentials. The period key prevents repeated delivery within the same day/week.
 - Strategic reports are informational public-source intelligence, not an assessment of an organization's internal security posture. Keep all alert credentials in the untracked .env.
 
 
@@ -473,6 +473,7 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - SIEM pull feed: `GET /api/integrations/siem/events?format=json|cef|leef&limit=100&after_id=0`. JSON is paginated with a monotonic `next_after_id`; CEF and LEEF are newline-delimited for ingestion by common SIEM pipelines.
 - IOC feed: `GET /api/integrations/siem/iocs?limit=100&after_id=0`, with IOC type, source, reputation, confidence, timestamps and tags.
 - SOAR polling feed: `GET /api/integrations/soar/alerts` returns high/critical public events only. CyberPulse does not execute external response actions or accept public acknowledgements.
+- Incremental SIEM/IOC/SOAR cursors are append-only by record ID. Later enrichment or reputation changes to an already-exported record are not replayed; SIEM consumers should periodically reconcile existing IDs until a versioned change-feed is introduced.
 - Integration discovery: `GET /api/integrations/health` and `GET /api/integrations/webhook-contract`. Existing collector outbound webhook delivery is configured with `ALERT_WEBHOOK_URLS` and optional `ALERT_WEBHOOK_SECRET`; the collector sends the configured secret as an Authorization Bearer token. Secrets are never returned by the API.
 - These feeds are public and read-only. Deploy behind an authenticated gateway or private network before connecting a private SIEM/SOAR; do not expose internal asset data in the public instance.
 
