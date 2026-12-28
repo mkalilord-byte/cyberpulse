@@ -5,7 +5,7 @@
 2. Run `sh ops/preflight.sh` from the project directory. It validates Docker Compose, required local configuration and secret-file permissions without printing secret values or starting services.
 3. Store `.env` outside version control; set `chmod 600 .env`. Use a unique, high-entropy PostgreSQL password and rotate Telegram/webhook credentials if exposed.
 4. Review `docker compose config -q`, then build and start with `docker compose up -d --build`.
-5. Do not expose PostgreSQL directly to the internet. The default compose bindings for API and web are loopback-only; put a TLS reverse proxy/WAF in front only when intentionally publishing the portal.
+5. Do not expose PostgreSQL directly to the internet. The default compose bindings for API and web are loopback-only; put a TLS reverse proxy/WAF in front only when intentionally publishing the portal. The proxy must overwrite `X-Forwarded-Proto` with the original client scheme; the bundled Nginx preserves that trusted value for absolute TAXII discovery URLs.
 
 ## Health and monitoring
 - `GET /api/health/live`: process liveness, independent of PostgreSQL.
