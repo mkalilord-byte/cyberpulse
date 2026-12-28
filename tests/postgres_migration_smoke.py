@@ -121,14 +121,14 @@ with TestClient(app) as client:
         db.add(gap_event)
         db.flush()
         gap_event_id = gap_event.id  # Capture before commit expires the ORM instance.
-    enriched_severity_event = models.Event(
-        source_key="ci-soar-enriched-severity", source_name="CI severity feed",
-        category="vulnerability", title="CI enriched severity SOAR test",
-        summary="CVSS severity must be used even if source severity is unknown.",
-        url="https://example.invalid/soar-severity", severity="unknown",
-        cvss_severity="critical", cvss_score=9.8, confidence="high", published_at=now,
-    )
-    db.add(enriched_severity_event)
+        enriched_severity_event = models.Event(
+            source_key="ci-soar-enriched-severity", source_name="CI severity feed",
+            category="vulnerability", title="CI enriched severity SOAR test",
+            summary="CVSS severity must be used even if source severity is unknown.",
+            url="https://example.invalid/soar-severity", severity="unknown",
+            cvss_severity="critical", cvss_score=9.8, confidence="high", published_at=now,
+        )
+        db.add(enriched_severity_event)
         db.add(models.IntelligenceCorrelation(
             correlation_key="ci-correlation-quality", ioc_id=fresh_id, event_id=quality_event.id,
             correlation_type="ci_test_link", confidence=85,
