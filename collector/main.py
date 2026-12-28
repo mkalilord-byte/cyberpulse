@@ -609,7 +609,7 @@ def evaluate_detected_campaigns():
         actor_response.raise_for_status()
         actor_context_index=index_actor_context(actor_response.json().get("items",[]))
     except Exception as exc:
-        logging.warning("Campaign actor context unavailable; lifecycle continues without it: %s",str(exc)[:300])
+        logging.warning("Campaign actor context unavailable; lifecycle continues without it: %s",safe_error(exc,300))
         actor_context_index={}
     now=datetime.now(timezone.utc)
     with Session() as session:
