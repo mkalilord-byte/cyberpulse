@@ -111,7 +111,7 @@ The API is the single owner of database schema upgrades. On startup it runs `ale
 CI exercises both an empty PostgreSQL database and a representative pre-migration schema containing existing event and alert records, then verifies that the collector can read and write against the migrated schema.
 
 ## Notifications
-Notifications are disabled unless `ALERTS_ENABLED=true`. Configure SMTP and/or Telegram variables in `.env`. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
+Notifications are disabled unless `ALERTS_ENABLED=true`. Configure Telegram variables in `.env`; SMTP delivery is deferred and `ALERT_CHANNEL_EMAIL` defaults to false. For Telegram, create a bot with BotFather, obtain the bot token, and set the destination chat ID. Never commit `.env`. See the official [Telegram Bot API](https://core.telegram.org/bots/api).
 
 ## Data quality
 - `GET /api/intelligence/data-quality` reports IOC scoring coverage, missing/out-of-range scores, malformed evidence and indicators whose source reliability includes unassessed feeds. Provisional neutral source values are explicitly separated from known feed ratings.
@@ -178,7 +178,7 @@ docker-compose.yml
 - `GET /api/intelligence/data-quality` reports data coverage, stale indicators, missing metadata, dangling correlation references and latest collector source status.
 - `GET /api/intelligence/stix/bundle` exports a STIX 2.1 bundle containing supported ATT&CK objects/relationships and observable IOC indicators (IP, domain, URL and recognized file hashes). Events are not exported as incident claims.
 - The Intelligence Operations Center exposes the data-quality panel and a STIX export link.
-- Email/Telegram notifications remain opt-in through `ALERTS_ENABLED=true`. The Alerting Engine covers priority vulnerabilities, high-confidence IOCs and optionally recent campaign intelligence; see the dedicated configuration section.
+- Telegram notifications remain opt-in through `ALERTS_ENABLED=true`; SMTP delivery is reserved for a later deployment phase. The Alerting Engine covers priority vulnerabilities, high-confidence IOCs and optionally recent campaign intelligence; see the dedicated configuration section.
 - Configure `MALWAREBAZAAR_AUTH_KEY` and `EXPLOITDB_RSS_URL` in `.env`. MalwareBazaar requires an abuse.ch Auth-Key. Do not commit credentials.
 - Scoring, correlations and attack-chain context remain evidence-led heuristics. A feed match or ATT&CK relationship is not attribution and does not prove that a technique occurred in a specific incident.
 
@@ -288,7 +288,7 @@ docker-compose.yml
 - Risk delta thresholds: RISK_DELTA_ENABLED=true, RISK_DELTA_THRESHOLD=8, RISK_DELTA_MIN_COVERAGE=20, RISK_DELTA_ALERT_DECREASES=false. Risk movement notifications also require ALERTS_ENABLED=true.
 - CYBERPULSE_API_URL defaults to the internal Compose service http://api:8000. The collector waits for API service startup and retries failed evaluations in the next collection cycle. API endpoints remain read-only; state changes are written only by the collector.
 - The browser-local Campaign Lifecycle view remains an analyst-local convenience. The server-side lifecycle and alert history are authoritative for autonomous early warning; they are not synchronized into the local casebook.
-- The collector records dashboard alert history only when ALERTS_ENABLED=true. No notification is sent by default. Keep tokens, SMTP credentials, webhook URLs and secrets in the untracked .env; never commit them.
+- The collector records dashboard alert history only when ALERTS_ENABLED=true. No notification is sent by default. Keep Telegram tokens, webhook URLs and secrets in the untracked .env; never commit them. Keep `ALERT_CHANNEL_EMAIL=false` until SMTP is intentionally enabled and validated.
 
 
 ### Strategic Risk Delta Engine
@@ -358,7 +358,7 @@ docker-compose.yml
 - Analysis is bounded to the latest 5,000 event records, 5,000 IOC records, 12,000 stored correlations and 3,000 ATT&CK objects. The UI displays coverage and source limits. The monthly chart shows event volume, not historical risk-score values.
 - The collector automatically persists a strategic snapshot after each successful collection cycle in strategic_risk_snapshots, retaining the latest 1,000 snapshots. The history API returns the recorded global index history; history begins only after this feature is deployed.
 - The API process caches the expensive strategic snapshot for 90 seconds and shares it between the overview and executive-report endpoints. This reduces repeated full-corpus calculations while allowing new collector data to appear after the short cache window. The cache is process-local and is not a historical data store.
-- An executive brief can be generated from the dashboard or GET /api/strategic-risk/report. Automatic daily or weekly executive briefs can be delivered through the existing dashboard, Telegram, email and webhook channels. Telegram messages use real line breaks and distinguish assessed organization/country indices from unassessed text mentions. Configure STRATEGIC_RISK_REPORTS_ENABLED=true and STRATEGIC_RISK_REPORT_FREQUENCY=daily (or weekly). Delivery remains subject to ALERTS_ENABLED=true and the existing per-channel switches/credentials. The period key prevents repeated delivery within the same day/week.
+- An executive brief can be generated from the dashboard or GET /api/strategic-risk/report. Automatic daily or weekly executive briefs can be delivered through the existing dashboard, Telegram and webhook channels; SMTP delivery remains deferred. Telegram messages use real line breaks and distinguish assessed organization/country indices from unassessed text mentions. Configure STRATEGIC_RISK_REPORTS_ENABLED=true and STRATEGIC_RISK_REPORT_FREQUENCY=daily (or weekly). Delivery remains subject to ALERTS_ENABLED=true and the existing per-channel switches/credentials. The period key prevents repeated delivery within the same day/week.
 - Strategic reports are informational public-source intelligence, not an assessment of an organization's internal security posture. Keep all alert credentials in the untracked .env.
 
 
