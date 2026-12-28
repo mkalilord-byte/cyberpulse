@@ -177,7 +177,7 @@ with TestClient(app) as client:
     siem_cef = client.get("/api/integrations/siem/events?format=cef&limit=10")
     assert siem_cef.status_code == 200 and siem_cef.text.startswith("CEF:0|")
     siem_leef = client.get("/api/integrations/siem/events?format=leef&limit=10")
-    assert siem_leef.status_code == 200 and siem_leef.text.startswith("LEEF:2.0\t")
+    assert siem_leef.status_code == 200 and siem_leef.text.startswith("LEEF:2.0|CyberPulse|CTI|1.0|")
     siem_iocs = client.get("/api/integrations/siem/iocs?limit=10")
     assert siem_iocs.status_code == 200 and siem_iocs.json()["count"] >= 1
     soar_alerts = client.get("/api/integrations/soar/alerts?limit=10")
