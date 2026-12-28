@@ -1037,7 +1037,7 @@ def collect_rss():
     logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
         try:
-            feed=feedparser.parse(url); source=feed.feed.get("title",url)[:150]
+            response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})\n            response.raise_for_status()\n            if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")\n            feed=feedparser.parse(response.content); source=feed.feed.get("title",url)[:150]
             for entry in feed.entries[:100]:
                 link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
                 key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
