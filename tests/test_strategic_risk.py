@@ -84,3 +84,10 @@ def test_public_exploit_reference_contributes_to_vulnerability_signal():
     assert result["score"] == 75.0
     assert result["components"]["vulnerability"] == 75.0
     assert result["risk_signal_events"] == 1
+
+
+
+def test_cve_regex_matches_standard_identifiers():
+    from app.strategic_risk import CVE_RE
+
+    assert CVE_RE.findall("CVE-2026-1234 and cve-2025-98765") == ["CVE-2026-1234", "cve-2025-98765"]
