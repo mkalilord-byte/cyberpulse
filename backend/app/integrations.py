@@ -3,7 +3,7 @@ import json
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 from .db import SessionLocal
 from .models import Event, IOC
@@ -23,8 +23,16 @@ def _iso(value):
     return value.isoformat() if isinstance(value, datetime) else None
 
 
+def _json_list(value):
+    try:
+        parsed = json.loads(value or "[]")
+        return parsed if isinstance(parsed, list) else []
+    except (TypeError, ValueError):
+        return []
+
+
 def _cef_escape(value):
-    return str(value or "").replace("\\", "\\\\").replace("=", "\\=").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+    return ("" if value is None else str(value)).replace("\\", "\\\\").replace("=", "\\=").replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
 def _cef_severity(value):
@@ -32,7 +40,7 @@ def _cef_severity(value):
 
 
 def event_to_cef(event):
-    header = "|".join(["CEF:0", "CyberPulse", "CTI", "1.0", str(event.id), _cef_escape(event.title), str(_cef_severity(event.severity))])
+    header = "|".join(["CEF:0", "CyberPulse", "CTI", "1.0", str(event.id), _cef_escape(event.title), str(_cef_severity(event.cvss_severity or event.severity))])
     extension = {
         "cat": event.category, "src": event.source_name, "rt": _iso(event.published_at),
         "msg": event.summary, "request": event.url, "externalId": event.external_id,
@@ -59,7 +67,7 @@ def event_to_json(event):
     return {
         "id": event.id, "source": event.source_name, "category": event.category,
         "title": event.title, "summary": event.summary, "url": event.url,
-        "severity": event.severity, "confidence": event.confidence,
+        "severity": event.cvss_severity or event.severity, "source_severity": event.severity, "cvss_severity": event.cvss_severity, "confidence": event.confidence,
         "published_at": _iso(event.published_at), "collected_at": _iso(event.collected_at),
         "external_id": event.external_id, "cvss_score": event.cvss_score,
         "epss_score": event.epss_score,
@@ -118,7 +126,7 @@ def siem_iocs(
         "malware": row.malware, "confidence": row.confidence,
         "reputation_score": row.reputation_score, "first_seen": _iso(row.first_seen),
         "last_seen": _iso(row.last_seen), "reference": row.reference,
-        "tags": json.loads(row.tags or "[]") if (row.tags or "").startswith("[") else [],
+        "tags": _json_list(row.tags),
         "updated_at": _iso(row.updated_at),
     } for row in rows]
     return {"items": items, "count": len(items), "has_more": has_more,
@@ -133,7 +141,7 @@ def soar_alert_feed(
     db: Session = Depends(get_db),
 ):
     """Polling-friendly alert feed; execution and acknowledgement remain external."""
-    rows = db.scalars(select(Event).where(Event.id > after_id, Event.severity.in_(["critical", "high"])).order_by(Event.id.asc()).limit(limit + 1)).all()
+    rows = db.scalars(select(Event).where(Event.id > after_id, func.lower(func.coalesce(Event.cvss_severity, Event.severity)).in_(["critical", "high"])).order_by(Event.id.asc()).limit(limit + 1)).all()
     has_more = len(rows) > limit
     rows = rows[:limit]
     return {"items": [event_to_json(row) for row in rows], "count": len(rows),
