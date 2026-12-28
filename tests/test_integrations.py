@@ -41,7 +41,7 @@ def test_enriched_cvss_severity_is_used_for_siem_severity():
     result = event_to_json(event)
     assert result["severity"] == "critical"
     assert result["source_severity"] == "unknown"
-    assert event_to_cef(event).startswith("CEF:0|CyberPulse|CTI|1.0|42|Example \\| CVE-2026-1234|10|")
+    assert event_to_cef(event).startswith("CEF:0|CyberPulse|CTI|1.0|vulnerability.critical|Example \\| CVE-2026-1234|10|")
     assert "severity=critical" in event_to_leef(event)
     assert "sev=10" in event_to_leef(event)
     assert "devTimeFormat=yyyy-MM-dd'T'HH:mm:ss.SSSZ" in event_to_leef(event)
