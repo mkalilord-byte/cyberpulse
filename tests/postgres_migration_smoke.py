@@ -151,6 +151,44 @@ with TestClient(app) as client:
     assert gap_item["priority"]["score"] == 91.7, gap_item
     assert gap_item["priority"]["band"] == "urgent_review", gap_item
 
+    # Exercise Sprint J/K/L read-only integrations and operational endpoints on PostgreSQL.
+    assert client.get("/api/health/live").status_code == 200
+    ready = client.get("/api/health/ready")
+    assert ready.status_code == 200, ready.text
+    diagnostics = client.get("/api/health/diagnostics")
+    assert diagnostics.status_code == 200, diagnostics.text
+    assert diagnostics.json()["inventory"]["events"] >= 1
+    metrics = client.get("/api/health/metrics")
+    assert metrics.status_code == 200 and "cyberpulse_events_total" in metrics.text
+
+    integration_health = client.get("/api/integrations/health")
+    assert integration_health.status_code == 200
+    assert integration_health.json()["interfaces"]["soar"]["mode"] == "read_only_polling"
+    siem_json = client.get("/api/integrations/siem/events?format=json&limit=10")
+    assert siem_json.status_code == 200 and siem_json.json()["count"] >= 1
+    siem_cef = client.get("/api/integrations/siem/events?format=cef&limit=10")
+    assert siem_cef.status_code == 200 and siem_cef.text.startswith("CEF:0|")
+    siem_leef = client.get("/api/integrations/siem/events?format=leef&limit=10")
+    assert siem_leef.status_code == 200 and siem_leef.text.startswith("LEEF:2.0\\t")
+    siem_iocs = client.get("/api/integrations/siem/iocs?limit=10")
+    assert siem_iocs.status_code == 200 and siem_iocs.json()["count"] >= 1
+    soar_alerts = client.get("/api/integrations/soar/alerts?limit=10")
+    assert soar_alerts.status_code == 200
+    assert any(item["severity"] == "critical" for item in soar_alerts.json()["items"])
+
+    taxii_discovery = client.get("/taxii2/")
+    assert taxii_discovery.status_code == 200
+    assert taxii_discovery.headers["content-type"].startswith("application/taxii+json")
+    assert taxii_discovery.json()["api_roots"]
+    taxii_collections = client.get("/taxii2/api/collections/")
+    assert taxii_collections.status_code == 200
+    collection_id = taxii_collections.json()["collections"][0]["id"]
+    taxii_objects = client.get(f"/taxii2/api/collections/{collection_id}/objects/?limit=20")
+    assert taxii_objects.status_code == 200
+    assert "objects" in taxii_objects.json() and "more" in taxii_objects.json()
+    taxii_manifest = client.get(f"/taxii2/api/collections/{collection_id}/manifest/?limit=20")
+    assert taxii_manifest.status_code == 200 and "objects" in taxii_manifest.json()
+
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
