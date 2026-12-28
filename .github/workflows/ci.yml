@@ -93,11 +93,11 @@ jobs:
         with:
           node-version: "22"
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Audit resolved frontend dependency versions
         run: |
           npm ls --depth=0
-          node -e "const fs=require('fs');const b=Buffer.from(fs.readFileSync('package-lock.json')).toString('base64');console.log('LOCKFILE_BASE64_BEGIN');for(let i=0;i<b.length;i+=4000)console.log('LOCKFILE_CHUNK='+b.slice(i,i+4000));console.log('LOCKFILE_BASE64_END')"
+          npm ls --depth=0
       - name: TypeScript and Vite production build
         run: npm run build
 
