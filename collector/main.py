@@ -510,7 +510,7 @@ def _persist_campaign_alert(category,severity,title,message,hypothesis_id,eviden
             if escalated:
                 channels=[]
                 if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
-                if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+                if os.getenv("ALERT_CHANNEL_EMAIL","false").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
                 if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
                 for channel in channels:
                     session.add(AlertChannelDelivery(event_id=grouped.id,channel=channel,status="pending"))
@@ -530,7 +530,7 @@ def _persist_campaign_alert(category,severity,title,message,hypothesis_id,eviden
             channels=[]
             if os.getenv("ALERT_CHANNEL_DASHBOARD","true").lower()=="true":channels.append("dashboard")
             if os.getenv("ALERT_CHANNEL_TELEGRAM","true").lower()=="true" and os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID"):channels.append("telegram")
-            if os.getenv("ALERT_CHANNEL_EMAIL","true").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
+            if os.getenv("ALERT_CHANNEL_EMAIL","false").lower()=="true" and os.getenv("SMTP_HOST") and os.getenv("ALERT_EMAIL_TO") and os.getenv("SMTP_FROM"):channels.append("email")
             if os.getenv("ALERT_CHANNEL_WEBHOOK","true").lower()=="true" and os.getenv("ALERT_WEBHOOK_URLS","").strip():channels.append("webhook")
             for channel in channels:
                 session.add(AlertChannelDelivery(event_id=event.id,channel=channel,status="delivered" if channel=="dashboard" else "pending",
