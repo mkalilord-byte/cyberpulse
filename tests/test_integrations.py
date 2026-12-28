@@ -40,6 +40,7 @@ def test_enriched_cvss_severity_is_used_for_siem_severity():
     assert result["severity"] == "critical"
     assert result["source_severity"] == "unknown"
     assert event_to_cef(event).startswith("CEF:0|CyberPulse|CTI|1.0|42|Example \\| CVE-2026-1234|10|")
+    assert "severity=critical" in event_to_leef(event)
 
 
 def test_malformed_ioc_tags_are_safe_for_siem_export():
