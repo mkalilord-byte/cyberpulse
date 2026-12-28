@@ -698,7 +698,10 @@ def record_run(source, fn, count_model=Event):
 def collect_exploitdb():
     """Collect public Exploit-DB RSS references and attach explicit CVE identifiers."""
     url=os.getenv("EXPLOITDB_RSS_URL","https://www.exploit-db.com/rss.xml")
-    feed=feedparser.parse(url)
+    response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response.raise_for_status()
+    if len(response.content)>10_000_000:raise RuntimeError("Exploit-DB RSS response exceeded 10 MB")
+    feed=feedparser.parse(response.content)
     if getattr(feed,"bozo",False) and not feed.entries:
         raise RuntimeError("Exploit-DB RSS feed could not be parsed")
     count=0
@@ -1037,7 +1040,10 @@ def collect_rss():
     logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
         try:
-            response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})\n            response.raise_for_status()\n            if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")\n            feed=feedparser.parse(response.content); source=feed.feed.get("title",url)[:150]
+            response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+            response.raise_for_status()
+            if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")
+            feed=feedparser.parse(response.content); source=feed.feed.get("title",url)[:150]
             for entry in feed.entries[:100]:
                 link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
                 key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
@@ -1695,7 +1701,7 @@ def run_cycle():
     except Exception as exc:
         duration=round(time.monotonic()-started_clock,2)
         update_runtime("failed",cycle_finished_at=datetime.now(timezone.utc),
-            _cycle_increment=1,_failure_increment=1,last_error=str(exc)[:4000],
+            _cycle_increment=1,_failure_increment=1,last_error=safe_error(exc,4000),
             last_cycle_duration_seconds=duration)
         logging.error("Unexpected collector cycle failure: %s",safe_error(exc,1000))
         raise
@@ -1705,8 +1711,8 @@ def runtime_heartbeat_loop():
         time.sleep(30)
         try:
             update_runtime()
-        except Exception:
-            logging.error("Collector heartbeat persistence failed: %s",safe_error(Exception("database heartbeat update failed"),300))
+        except Exception as exc:
+            logging.error("Collector heartbeat persistence failed: %s",safe_error(exc,300))
 
 def sleep_with_heartbeat(seconds):
     remaining=max(0,int(seconds))
@@ -1729,8 +1735,8 @@ if __name__ == "__main__":
         started=time.monotonic()
         try:
             run_cycle()
-        except Exception:
-            logging.error("Collector cycle aborted: %s",safe_error(Exception("cycle execution failed"),300))
+        except Exception as exc:
+            logging.error("Collector cycle aborted: %s",safe_error(exc,1000))
         elapsed=time.monotonic()-started
         next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
         update_runtime(next_cycle_at=next_run)
