@@ -14,9 +14,10 @@ def sample():
 
 def test_cef_serialization_escapes_header_and_extension():
     result = event_to_cef(sample())
-    assert result.startswith("CEF:0|CyberPulse|CTI|1.0|42|Example \\| CVE-2026-1234|10|")
+    assert result.startswith("CEF:0|CyberPulse|CTI|1.0|vulnerability.critical|Example \\| CVE-2026-1234|10|")
     assert "cn1=9.8" in result
     assert "cn2=0.91" in result
+    assert "cs5=42" in result
     assert "msg=A\\=b" in result
 
 
@@ -43,6 +44,7 @@ def test_enriched_cvss_severity_is_used_for_siem_severity():
     assert event_to_cef(event).startswith("CEF:0|CyberPulse|CTI|1.0|42|Example \\| CVE-2026-1234|10|")
     assert "severity=critical" in event_to_leef(event)
     assert "sev=10" in event_to_leef(event)
+    assert "devTimeFormat=yyyy-MM-dd'T'HH:mm:ss.SSSZ" in event_to_leef(event)
 
 
 def test_malformed_ioc_tags_are_safe_for_siem_export():
