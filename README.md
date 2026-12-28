@@ -1,6 +1,6 @@
 # CyberPulse
 
-Global Cyber Threat Intelligence dashboard — MVP. Public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional email/Telegram notifications.
+Global Cyber Threat Intelligence platform — public read-only dashboard, FastAPI backend, PostgreSQL and scheduled collectors. Public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional email/Telegram notifications.
 
 ## Current capabilities
 - Collector execution telemetry for CISA KEV, RSS and NVD/FIRST enrichment, exposed through public source-health endpoints.
