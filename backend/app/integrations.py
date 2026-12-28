@@ -31,6 +31,14 @@ def _epoch_ms(value):
     return int(value.timestamp() * 1000)
 
 
+def _leef_time(value):
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def _json_list(value):
     try:
         parsed = json.loads(value or "[]")
@@ -48,7 +56,7 @@ def _cef_severity(value):
 
 
 def event_to_cef(event):
-    header = "|".join(["CEF:0", "CyberPulse", "CTI", "1.0", str(event.id), _cef_escape(event.title), str(_cef_severity(event.cvss_severity or event.severity))])
+    header = "|".join(["CEF:0", "CyberPulse", "CTI", "1.0", _cef_escape(str(event.category or 'unknown') + '.' + str(event.cvss_severity or event.severity or 'unknown')), _cef_escape(event.title), str(_cef_severity(event.cvss_severity or event.severity))])
     extension = {
         "cat": event.category, "rt": _epoch_ms(event.collected_at),
         "msg": event.summary, "externalId": event.external_id,
@@ -58,6 +66,7 @@ def event_to_cef(event):
         "cs2": event.source_name, "cs2Label": "Source feed",
         "cs3": _iso(event.published_at), "cs3Label": "Published at",
         "cs4": event.url, "cs4Label": "Reference URL",
+        "cs5": event.id, "cs5Label": "CyberPulse event ID",
     }
     return header + "|" + " ".join(f"{key}={_cef_escape(value)}" for key, value in extension.items() if value is not None and value != "")
 
@@ -69,7 +78,7 @@ def event_to_leef(event):
         "severity": event.cvss_severity or event.severity,
         "sev": _cef_severity(event.cvss_severity or event.severity),
         "cat": event.category, "source": event.source_name,
-        "confidence": event.confidence, "devTime": _iso(event.published_at or event.collected_at),
+        "confidence": event.confidence, "devTimeFormat": "yyyy-MM-dd'T'HH:mm:ss.SSSZ", "devTime": _leef_time(event.published_at or event.collected_at),
         "url": event.url, "externalId": event.external_id,
         "cvss": event.cvss_score, "epss": event.epss_score,
         "summary": event.summary,
