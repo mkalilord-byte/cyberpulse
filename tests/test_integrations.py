@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from app.integrations import event_to_cef, event_to_leef, event_to_json
+from app.integrations import event_to_cef, event_to_leef, event_to_json, _json_list
 
 
 def sample():
@@ -8,7 +8,7 @@ def sample():
         title="Example | CVE-2026-1234", summary="A=b\nsecond line",
         url="https://example.test/a?x=1", severity="critical", confidence="high",
         published_at=None, collected_at=None, external_id="CVE-2026-1234",
-        cvss_score=9.8, epss_score=0.91,
+        cvss_score=9.8, cvss_severity="critical", epss_score=0.91,
     )
 
 
@@ -31,3 +31,17 @@ def test_json_serialization_preserves_normalized_fields():
     assert result["id"] == 42
     assert result["severity"] == "critical"
     assert result["cvss_score"] == 9.8
+
+
+def test_enriched_cvss_severity_is_used_for_siem_severity():
+    event = sample()
+    event.severity = "unknown"
+    result = event_to_json(event)
+    assert result["severity"] == "critical"
+    assert result["source_severity"] == "unknown"
+    assert event_to_cef(event).startswith("CEF:0|CyberPulse|CTI|1.0|42|Example \\| CVE-2026-1234|10|")
+
+
+def test_malformed_ioc_tags_are_safe_for_siem_export():
+    assert _json_list("[broken-json") == []
+    assert _json_list('{"not":"a list"}') == []
