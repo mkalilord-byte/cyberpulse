@@ -1704,6 +1704,8 @@ if __name__ == "__main__":
     update_runtime("starting",process_started_at=process_started,heartbeat_at=process_started,
         consecutive_failures=0,last_error=None)
     logging.info("CyberPulse collector initialized; interval=%s seconds",interval)
+    heartbeat_thread=threading.Thread(target=runtime_heartbeat_loop,name="collector-heartbeat",daemon=True)
+    heartbeat_thread.start()
     while True:
         started=time.monotonic()
         try:
