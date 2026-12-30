@@ -26,12 +26,12 @@ export default function CorrelationQuality(){
  return <section className="correlationQuality">
   <div className="toolbar"><div><h3>Correlation Quality & Evidence Review</h3><p>Deduplicated relationships, source provenance and explainable evidence-quality ranking.</p></div><button onClick={()=>setBand('all')}>Reset filter</button></div>
   {summary&&<div className="correlationQualityStats">
-   <div><b>{data?.raw_edges.toLocaleString()}</b><span>RAW OBSERVATIONS</span></div>
-   <div><b>{data?.deduplicated_edges.toLocaleString()}</b><span>UNIQUE RELATIONSHIPS</span></div>
-   <div><b>{data?.duplicate_observations_collapsed.toLocaleString()}</b><span>DUPLICATES GROUPED</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>setBand("all")}><b>{data?.raw_edges.toLocaleString()}</b><span>RAW OBSERVATIONS</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>setBand("all")}><b>{data?.deduplicated_edges.toLocaleString()}</b><span>UNIQUE RELATIONSHIPS</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>setBand("all")}><b>{data?.duplicate_observations_collapsed.toLocaleString()}</b><span>DUPLICATES GROUPED</span></button>
    <div><b>{summary.average_quality_score===null?'—':summary.average_quality_score+'/100'}</b><span>AVERAGE QUALITY INDEX</span></div>
-   <div><b>{summary.weak_review_candidates.toLocaleString()}</b><span>WEAK LINKS TO REVIEW</span></div>
-   <div><b>{summary.context_only_edges.toLocaleString()}</b><span>CONTEXT-ONLY LINKS</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>setBand("weak_review_candidate")}><b>{summary.weak_review_candidates.toLocaleString()}</b><span>WEAK LINKS TO REVIEW</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>setBand("context_only")}><b>{summary.context_only_edges.toLocaleString()}</b><span>CONTEXT-ONLY LINKS</span></button>
   </div>}
   <div className="correlationQualityFilters">
    <label>Evidence quality
