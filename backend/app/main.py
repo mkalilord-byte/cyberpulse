@@ -11,7 +11,7 @@ from fastapi import FastAPI, Depends, Query, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import Session
-from .db import SessionLocal
+from .db import SessionLocal, engine
 from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IOCSourceObservation, IntelligenceCorrelation
 from .ioc_lifecycle import classify_ioc_lifecycle
 from .intelligence import router as intelligence_router
@@ -24,6 +24,9 @@ from .advanced_intel import router as advanced_intel_router
 from .taxii import router as taxii_router
 from .integrations import router as integrations_router
 from .operations import router as operations_router
+from .investigations import router as investigations_router
+from .watchlists import router as watchlists_router
+from .external_surface import router as external_surface_router
 from .data_quality import assess_data_quality
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
@@ -36,7 +39,17 @@ async def lifespan(app: FastAPI):
     backend_dir = Path(__file__).resolve().parents[1]
     migration_config = Config(str(backend_dir / "alembic.ini"))
     migration_config.set_main_option("script_location", str(backend_dir / "migrations"))
-    command.upgrade(migration_config, "head")
+    # Multiple API workers or test clients can start together. Serialize the
+    # migration owner so concurrent startups cannot apply the same revision.
+    if engine.dialect.name == "postgresql":
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as lock_connection:
+            lock_connection.execute(text("SELECT pg_advisory_lock(7410923)"))
+            try:
+                command.upgrade(migration_config, "head")
+            finally:
+                lock_connection.execute(text("SELECT pg_advisory_unlock(7410923)"))
+    else:
+        command.upgrade(migration_config, "head")
     yield
 
 app = FastAPI(title="CyberPulse API", version="0.5.0", lifespan=lifespan)
@@ -50,6 +63,9 @@ app.include_router(advanced_intel_router)
 app.include_router(taxii_router)
 app.include_router(integrations_router)
 app.include_router(operations_router)
+app.include_router(investigations_router)
+app.include_router(watchlists_router)
+app.include_router(external_surface_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]

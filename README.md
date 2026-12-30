@@ -85,6 +85,10 @@ Global Cyber Threat Intelligence platform — public read-only dashboard, FastAP
 - Optional Telegram notifications and JSON webhooks (off by default); SMTP delivery is deferred.
 - Docker Compose deployment; services bind to localhost by default.
 
+## Deployment requirements and network access
+
+See [Deployment, Architecture and Network Requirements](docs/DEPLOYMENT_REQUIREMENTS.md) for the Kubernetes target architecture, initial sizing, inbound/outbound firewall rules, FQDN allowlist, proxy configuration and deployment acceptance checklist.
+
 ## Quick start (Kali/Linux)
 
 The host ports are 18080 (dashboard) and 18000 (API), deliberately avoiding the common 8000/8080 ports used by other local projects.
@@ -483,3 +487,13 @@ ATT&CK coverage is a measure of technique mapping in collected public intelligen
 - Operations: `GET /api/health/diagnostics` exposes safe inventory and last completed collector timestamp; `GET /api/health/metrics` exposes low-cardinality Prometheus gauges.
 - Run `sh ops/preflight.sh` before deployment. The production runbook in `docs/PRODUCTION_RUNBOOK.md` covers deployment gates, monitoring, backups, restore, rollback and target-host acceptance.
 - Runtime acceptance on Kali remains mandatory: database persistence, collector heartbeat/cycle, ingestion, dashboard, TAXII/SIEM and Telegram delivery/retry must be verified on the actual host.
+
+
+## External Attack Surface & Threat-informed Exposure Prioritization
+- Phase 11 inventories explicitly configured domains and globally routable IP addresses using passive Certificate Transparency, RDAP and optional Shodan datasets. No active scans, probes or service handshakes are performed.
+- Asset records retain source provenance and observation history; public APIs expose organization profiles, asset detail, timeline and search.
+- Phase 12 correlates provider-observed CVE references with CyberPulse CVSS, EPSS and CISA KEV data, and combines them with passive service exposure, IOC reputation and stored ATT&CK context.
+- Exposure priorities are explainable heuristics with visible component scores, evidence coverage and confidence. Provisional and insufficient-evidence results are not low-risk verdicts.
+- APIs: `GET /api/surface/summary`, `/api/surface/organizations`, `/api/surface/assets`, `/api/surface/timeline`, `/api/surface/prioritization`, and asset assessment/detail routes.
+- Scope is operator-configured with `EXTERNAL_SURFACE_ORGANIZATION`, `EXTERNAL_SURFACE_DOMAINS`, `EXTERNAL_SURFACE_IPS`; optional `SHODAN_API_KEY` enables passive host enrichment.
+- CVE references do not prove that the exact observed service version is vulnerable. Passive banners may be historical; no missing observation proves an asset is safe. Human validation remains required.
