@@ -141,7 +141,7 @@ def surface_timeline(
     return {"items": [{"id": obs.id, "observed_at": obs.observed_at,
         "organization": asset.organization, "asset_id": asset.id, "asset_type": asset.asset_type,
         "asset_value": asset.asset_value, "source": obs.source_name,
-        "observation_type": obs.observation_type, "evidence": _json_object(obs.evidence_json),
+        "observation_type": obs.observation_type, "type": obs.observation_type, "evidence": _json_object(obs.evidence_json),
         "source_url": obs.source_url} for obs, asset in rows], "count": len(rows)}
 
 
