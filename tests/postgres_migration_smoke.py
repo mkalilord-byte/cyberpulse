@@ -283,7 +283,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin:
     admin.execute(f'CREATE DATABASE "{legacy_database}"')
 
 legacy_engine = create_engine(legacy_url, pool_pre_ping=True)
-legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations"}
+legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments"}
 Base.metadata.create_all(bind=legacy_engine,
     tables=[table for table in Base.metadata.sorted_tables if table.name not in legacy_excluded_tables],
     checkfirst=True)
@@ -372,7 +372,12 @@ import main as collector_main  # noqa: E402
 collector_main.initialize_database()
 watchlist_matches = collector_main.evaluate_watchlists(collector_main.engine, collector_main.assess_alert_priority)
 assert watchlist_matches >= 1, watchlist_matches
+exposure_assessments = collector_main.assess_external_exposure(collector_main.engine)
+assert exposure_assessments >= 1, exposure_assessments
 with collector_main.Session() as session:
+    assert session.query(collector_main.ExternalSurfaceAssessment).count() >= 1
+    assessed_asset = session.query(collector_main.ExternalSurfaceAsset).filter_by(asset_value="example.org").one()
+    assert assessed_asset.risk_score == 0.0
     assert session.execute(text("SELECT COUNT(*) FROM watchlist_alerts")).scalar_one() >= 1
     assert session.query(collector_main.AlertEvent).filter_by(category="watchlist_match").count() >= 1
 collector_main.update_runtime("ci_smoke")
