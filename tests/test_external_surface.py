@@ -20,8 +20,7 @@ def test_external_surface_collection_skips_without_explicit_scope(monkeypatch):
     monkeypatch.delenv("EXTERNAL_SURFACE_DOMAINS", raising=False)
     monkeypatch.delenv("EXTERNAL_SURFACE_IPS", raising=False)
     result = collect_external_surface(None)
-    assert result["skipped"] is True
-    assert result["assets"] == 0
+    assert result is False
 
 
 def test_external_surface_scope_is_bounded(monkeypatch):
