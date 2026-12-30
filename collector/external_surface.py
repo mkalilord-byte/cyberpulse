@@ -33,7 +33,10 @@ def _ips():
     values = []
     for raw in os.getenv("EXTERNAL_SURFACE_IPS", "").split(","):
         try:
-            value = str(ipaddress.ip_address(raw.strip()))
+            parsed = ipaddress.ip_address(raw.strip())
+            if not parsed.is_global:
+                continue
+            value = str(parsed)
         except ValueError:
             continue
         if value not in values:
@@ -58,7 +61,9 @@ def _asset(conn, *, organization, root_domain, asset_type, value, source,
           last_seen = EXCLUDED.last_seen, source_name = EXCLUDED.source_name,
           source_url = EXCLUDED.source_url, confidence = GREATEST(external_surface_assets.confidence, EXCLUDED.confidence),
           risk_score = COALESCE(EXCLUDED.risk_score, external_surface_assets.risk_score),
-          metadata_json = EXCLUDED.metadata_json, status = 'active'
+          root_domain = COALESCE(EXCLUDED.root_domain, external_surface_assets.root_domain),
+          metadata_json = (COALESCE(external_surface_assets.metadata_json, '{}')::jsonb || EXCLUDED.metadata_json::jsonb)::text,
+          status = 'active'
     """), {"key": key, "org": organization, "root": root_domain, "type": asset_type,
         "value": value, "source": source, "url": source_url, "now": observed_at,
         "confidence": confidence, "risk": metadata.get("exposure_score"),
@@ -229,7 +234,10 @@ def collect_external_surface(engine):
                 resolved = _shodan_resolve(sorted(discovered_domains), shodan_key)
                 for hostname, address in resolved.items():
                     try:
-                        ip = str(ipaddress.ip_address(address))
+                        parsed_ip = ipaddress.ip_address(address)
+                        if not parsed_ip.is_global:
+                            continue
+                        ip = str(parsed_ip)
                     except ValueError:
                         continue
                     discovered_ips.add(ip)
@@ -284,7 +292,7 @@ def collect_external_surface(engine):
                             if not isinstance(port, int) or not 1 <= port <= 65535:
                                 continue
                             service_meta = {"transport": service.get("transport"), "product": service.get("product"),
-                                "version": service.get("version"), "module": service.get("_shodan", {}).get("module"),
+                                "version": service.get("version"), "module": (service.get("_shodan") or {}).get("module"),
                                 "ssl": bool(service.get("ssl"))}
                             _asset(conn, organization=organization, root_domain=root,
                                 asset_type="service", value=ip + ":" + str(port),
