@@ -2,6 +2,7 @@
 import hashlib
 import json
 import logging
+import os
 from datetime import datetime, timezone
 
 from sqlalchemy import text
@@ -17,6 +18,9 @@ def _json_list(value):
 
 def evaluate_watchlists(engine, priority_assessor):
     """Persist only new, evidence-backed matches; notification delivery uses the shared queue."""
+    if os.getenv("WATCHLISTS_MONITORING_ENABLED", "true").strip().lower() not in {"1", "true", "yes", "on"}:
+        logging.info("Threat watchlist monitoring disabled by WATCHLISTS_MONITORING_ENABLED")
+        return 0
     now = datetime.now(timezone.utc)
     created = 0
     max_alerts_per_cycle = 500
