@@ -50,3 +50,10 @@ Runtime validation, full test execution, and deployment are part of the consolid
 - `GET /api/health/collectors` and `GET /api/sources/{source_name}/runs` remain available for source execution history.
 - A circuit-breaker skip is recorded as `skipped` with a sanitized explanation in `last_error`; it does not count as a successful refresh.
 - The quality assessment is operational metadata only. It does not modify threat severity, IOC reputation, campaign confidence, or strategic risk scores.
+
+## PostgreSQL backup and recovery
+
+- Create a compressed, completion-marker-verified dump with `bash ops/backup.sh`.
+- Backups are stored under the ignored `backups/` directory by default, with directory mode `0700` and archive mode `0600`. Override the location with `CYBERPULSE_BACKUP_DIR`.
+- Restore with `bash ops/restore.sh backups/<archive>.sql.gz`. The script validates the archive, requires the exact confirmation word `RESTORE`, and creates a safety backup of the current database before applying the restore in one transaction.
+- Restore replaces database objects and data in the configured CyberPulse database. Keep backup archives encrypted and off-host for disaster recovery; the local script does not provide off-site replication or encryption.
