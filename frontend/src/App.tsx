@@ -69,7 +69,7 @@ export default function App(){
  },[activeView]);
  async function load(){
   try{
-   const params=new URLSearchParams({limit:'100'});
+   const params=new URLSearchParams({limit:'200'});
    if(category!=='all')params.set('category',category);
    if(source.trim())params.set('source',source.trim());
    if(severity)params.set('severity',severity);
@@ -97,6 +97,23 @@ export default function App(){
   finally{setLoading(false)}
  }
  useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,company,country,fromDate,toDate,attackQuery,iocQuery,iocType,iocSource,iocMalware,actorQuery]);
+ async function loadMoreEvents(){
+  try{
+   const params=new URLSearchParams({limit:'200',offset:String(events.length)});
+   if(category!=='all')params.set('category',category);
+   if(source.trim())params.set('source',source.trim());
+   if(severity)params.set('severity',severity);
+   if(q.trim())params.set('q',q.trim());
+   if(company.trim())params.set('company',company.trim());
+   if(country.trim())params.set('country',country.trim());
+   if(fromDate)params.set('from_date',fromDate);
+   if(toDate)params.set('to_date',toDate);
+   const response=await fetch(`${API}/events?${params.toString()}`);
+   if(!response.ok)throw new Error('Unable to load more events');
+   const next=await response.json() as Event[];
+   setEvents(current=>[...current,...next]);
+  }catch{setError('Unable to load the next page of events.')}
+ }
  function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setCompany('');setCountry('');setFromDate('');setToDate('')}
  return <div className="appShell">
   <aside className="sidebar">
@@ -141,7 +158,7 @@ export default function App(){
    <label>To <input type="date" value={toDate} onChange={e=>setToDate(e.target.value)}/></label>
    <button onClick={resetFilters}>Reset</button>
   </section>
-  <div className="resultMeta">{events.length} results shown · maximum 100 per query</div>
+  <div className="resultMeta">{events.length} results shown · maximum 200 per page</div>{events.length>=200&&<div className="loadMoreRow"><button onClick={()=>void loadMoreEvents()}>Load next 200 events</button></div>}
   {error&&<div className="error">{error}</div>}
   {loading?<div className="empty">Loading intelligence…</div>:events.length===0?<div className="empty">No events match the selected filters.</div>:<section className="feed">{events.map(e=><article key={e.id}>
    <div className="eventTop"><span className={'tag '+e.category}>{e.category}</span><span className="source">{e.source}</span><span className="date">{e.published_at?new Date(e.published_at).toLocaleString():'Date not supplied'}</span></div>
