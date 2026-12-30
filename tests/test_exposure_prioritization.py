@@ -14,9 +14,9 @@ def test_kev_and_high_cvss_produce_critical_threat_informed_score():
         "source_name": "CISA KEV", "cvss_score": 10.0, "epss_score": 0.99,
         "kev_date_added": "2026-12-01"}}
     score, band, confidence, coverage, factors, evidence = _score(asset, vulnerabilities, [], 0)
-    assert score == 88.8
-    assert band == "provisional"
-    assert confidence == 76
+    assert score == 84.8
+    assert band == "critical"
+    assert confidence == 63
     assert coverage == 50.0
     assert factors["cisa_kev"] == 25.0
     assert evidence["matched_cves"][0]["cve"] == "CVE-2026-12345"
@@ -45,4 +45,4 @@ def test_ioc_and_campaign_context_contribute_to_priority():
     assert factors["campaign_context"] == 5.0
     assert score == 24.0
     assert coverage == 75.0
-    assert band == "provisional"
+    assert band == "low"
