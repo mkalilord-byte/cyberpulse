@@ -29,3 +29,13 @@ This increment improves collector resilience and makes partial source outages vi
 A single failed feed does not fail the whole RSS collection when other feeds succeed. The failed feed is persisted with its own status and sanitized error, allowing operators to distinguish a partial outage from a complete collection failure.
 
 Runtime validation, full test execution, and deployment are part of the consolidated end-of-development verification requested for this project.
+
+## Consolidated verification checklist
+
+- Run the full Python syntax and unit-test workflow, including the source retry and data-quality tests.
+- Run PostgreSQL migration and collector integration smoke tests.
+- Run the frontend TypeScript and production build.
+- Build all production container images.
+- On the deployed stack, verify transient source retry behavior, per-feed RSS run records, the aggregate RSS status, runtime health state, and the Data Quality panel.
+- Confirm that Telegram and webhook delivery still use the original non-retrying path.
+- Verify that no credentials or sensitive query values are exposed in persisted source errors or logs.
