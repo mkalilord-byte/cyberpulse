@@ -9,8 +9,19 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 
+class BoundedSourceRetry(Retry):
+    """Keep server-provided delays and exponential backoff within operational bounds."""
+
+    def get_backoff_time(self):
+        return min(super().get_backoff_time(), 30.0)
+
+    def get_retry_after(self, response):
+        value = super().get_retry_after(response)
+        return min(value, 120.0) if value is not None else None
+
+
 def build_source_session():
-    retry = Retry(
+    retry = BoundedSourceRetry(
         total=3,
         connect=3,
         read=2,
