@@ -1,5 +1,8 @@
 # CyberPulse
 
+> **License:** GNU Affero General Public License v3.0 or later ([AGPL-3.0-or-later](LICENSE)). Third-party dependency licenses and the automated inventory process are documented in [THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md). CyberPulse is provided without warranty; see the full license text.
+
+
 Global Cyber Threat Intelligence platform — public read-only dashboard, FastAPI backend, PostgreSQL, scheduled collectors and optional Telegram notifications.
 
 ## Current capabilities
