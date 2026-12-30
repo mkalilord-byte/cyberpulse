@@ -1015,35 +1015,48 @@ def collect_urlhaus():
 
 
 def update_ioc_reputation():
-    """Update IOC scores using pure, evidence-producing scoring helpers."""
+    """Update IOC scores in bounded batches without per-indicator observation queries."""
     now=datetime.now(timezone.utc)
     with Session() as session:
-        rows=session.query(IOC).all()
-        for row in rows:
-            observations=session.query(IOCSourceObservation).filter_by(ioc_id=row.id).order_by(IOCSourceObservation.source_name.asc()).all()
-            sources=[item.source_name for item in observations]
-            if not sources:
-                sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
-            source_confidences=[float(item.confidence) for item in observations if item.confidence is not None]
-            feed_confidence=max(source_confidences) if source_confidences else row.confidence
-            observed=row.last_seen or row.first_seen or row.updated_at
-            result=score_ioc_reputation(sources,feed_confidence,observed,now=now)
-            row.reputation_score=result["reputation_score"]
-            row.confidence_score=result["confidence_score"]
-            row.freshness_score=result["freshness_score"]
-            row.source_count=len({x.casefold() for x in sources})
-            evidence=dict(result["evidence"])
-            evidence["source_observations"]=[{
-                "source":item.source_name,"confidence":item.confidence,
-                "first_seen":item.first_seen.isoformat() if item.first_seen else None,
-                "last_seen":item.last_seen.isoformat() if item.last_seen else None,
-                "reference":item.reference,"observed_at":item.observed_at.isoformat() if item.observed_at else None
-            } for item in observations]
-            evidence["source_count_basis"]="distinct_persisted_source_observations" if observations else "legacy_source_name_fallback"
-            row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
-            row.scoring_updated_at=now
+        rows=session.query(IOC).order_by(IOC.id.asc()).all()
+        batch_size=max(100,int(os.getenv("IOC_SCORING_BATCH_SIZE","1000")))
+        observation_count=0
+        for offset in range(0,len(rows),batch_size):
+            batch=rows[offset:offset+batch_size]
+            batch_ids=[row.id for row in batch]
+            observations=session.query(IOCSourceObservation).filter(
+                IOCSourceObservation.ioc_id.in_(batch_ids)
+            ).order_by(IOCSourceObservation.ioc_id.asc(),IOCSourceObservation.source_name.asc()).all() if batch_ids else []
+            grouped={}
+            for item in observations:
+                grouped.setdefault(item.ioc_id,[]).append(item)
+            observation_count+=len(observations)
+            for row in batch:
+                row_observations=grouped.get(row.id,[])
+                sources=[item.source_name for item in row_observations]
+                if not sources:
+                    sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
+                source_confidences=[float(item.confidence) for item in row_observations if item.confidence is not None]
+                feed_confidence=max(source_confidences) if source_confidences else row.confidence
+                observed=row.last_seen or row.first_seen or row.updated_at
+                result=score_ioc_reputation(sources,feed_confidence,observed,now=now)
+                row.reputation_score=result["reputation_score"]
+                row.confidence_score=result["confidence_score"]
+                row.freshness_score=result["freshness_score"]
+                row.source_count=len({x.casefold() for x in sources})
+                evidence=dict(result["evidence"])
+                evidence["source_observations"]=[{
+                    "source":item.source_name,"confidence":item.confidence,
+                    "first_seen":item.first_seen.isoformat() if item.first_seen else None,
+                    "last_seen":item.last_seen.isoformat() if item.last_seen else None,
+                    "reference":item.reference,"observed_at":item.observed_at.isoformat() if item.observed_at else None
+                } for item in row_observations]
+                evidence["source_count_basis"]="distinct_persisted_source_observations" if row_observations else "legacy_source_name_fallback"
+                row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
+                row.scoring_updated_at=now
         session.commit()
-    logging.info("IOC reputation scoring updated for %d indicators",len(rows))
+    logging.info("IOC reputation scoring updated for %d indicators using batched source observations (%d observations).",
+        len(rows),observation_count)
 
 # Curated public CERT, government and vendor research feeds. These are additive
 # to operator-configured RSS_FEEDS, with URL-level deduplication.
