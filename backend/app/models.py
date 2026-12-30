@@ -1,5 +1,5 @@
 from datetime import datetime, timezone, date
-from sqlalchemy import String, Text, DateTime, Integer, Float, Date, Index, ForeignKey
+from sqlalchemy import String, Text, DateTime, Integer, BigInteger, Float, Date, Boolean, Index, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
 
@@ -137,6 +137,46 @@ class AttackRelationship(Base):
 
 Index("ix_attack_objects_type_external", AttackObject.object_type, AttackObject.external_id)
 Index("ix_attack_relationship_refs", AttackRelationship.source_ref, AttackRelationship.target_ref)
+
+
+class Watchlist(Base):
+    __tablename__ = "watchlists"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    description: Mapped[str] = mapped_column(Text, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class WatchlistItem(Base):
+    __tablename__ = "watchlist_items"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    watchlist_id: Mapped[int] = mapped_column(Integer, ForeignKey("watchlists.id", ondelete="CASCADE"), index=True)
+    target_type: Mapped[str] = mapped_column(String(24), index=True)
+    target_value: Mapped[str] = mapped_column(String(500))
+    label: Mapped[str | None] = mapped_column(String(240), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    __table_args__ = (UniqueConstraint("watchlist_id", "target_type", "target_value", name="uq_watchlist_item_target"),)
+
+
+class WatchlistAlert(Base):
+    __tablename__ = "watchlist_alerts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    watchlist_id: Mapped[int] = mapped_column(Integer, ForeignKey("watchlists.id", ondelete="CASCADE"), index=True)
+    item_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("watchlist_items.id", ondelete="SET NULL"), nullable=True, index=True)
+    alert_event_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    match_type: Mapped[str] = mapped_column(String(48))
+    matched_entity_id: Mapped[str] = mapped_column(String(160))
+    severity: Mapped[str] = mapped_column(String(24), index=True)
+    title: Mapped[str] = mapped_column(String(500))
+    message: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[str] = mapped_column(Text, default="[]")
+    status: Mapped[str] = mapped_column(String(24), default="new", index=True)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class CollectorRuntime(Base):

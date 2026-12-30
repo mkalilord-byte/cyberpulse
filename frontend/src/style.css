@@ -789,3 +789,50 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 @media(max-width:520px){.huntStats{grid-template-columns:1fr}.huntSummaryGrid{grid-template-columns:1fr 1fr}.huntResultHead{flex-direction:column}}
 
 .huntToolbarActions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.huntToolbarActions button{border:1px solid var(--line,#263342);border-radius:7px;padding:8px 11px;background:transparent;color:inherit;cursor:pointer;font-size:12px}
+
+
+/* Phase 10 — threat watchlists and continuous monitoring */
+.watchlistWorkspace{display:grid;gap:16px}
+.watchlistNotice{padding:12px 14px;border:1px solid var(--line,#263548);border-left:3px solid #d5a85c;border-radius:8px;color:var(--muted,#aab6c6);font-size:12px;background:rgba(255,255,255,.025)}
+.watchlistAdminKey{display:grid;grid-template-columns:160px minmax(0,1fr);gap:8px 12px;align-items:center;padding:12px;border:1px solid var(--line,#263548);border-radius:9px}
+.watchlistAdminKey label{font-size:11px;color:var(--muted,#91a0b5)}
+.watchlistAdminKey input,.watchlistForm input,.watchlistForm textarea,.watchlistForm select{width:100%;min-width:0;background:var(--panel,#101b2a);border:1px solid var(--line,#263548);border-radius:7px;color:var(--text,#edf3fb);padding:10px;font:inherit;font-size:12px}
+.watchlistAdminKey small{grid-column:2;color:var(--muted,#91a0b5);font-size:10px}
+.watchlistColumns{display:grid;grid-template-columns:minmax(250px,.8fr) minmax(0,1.4fr);gap:14px;align-items:start}
+.watchlistPanel{min-width:0;border:1px solid var(--line,#263548);border-radius:10px;padding:16px;background:var(--panel,rgba(255,255,255,.02))}
+.watchlistPanel h4{margin:0 0 12px}
+.watchlistForm{display:grid;gap:9px;margin:0 0 20px}
+.watchlistForm textarea{min-height:70px;resize:vertical}
+.watchlistForm label{display:grid;gap:6px;color:var(--muted,#91a0b5);font-size:11px}
+.watchlistForm button,.watchlistSelectedHead button,.watchlistTargets button,.watchlistAlertList button{border:1px solid var(--line,#263548);border-radius:7px;padding:9px 12px;background:#a8e3d0;color:#07130f;font-weight:700;font-size:11px;cursor:pointer}
+.watchlistForm button:disabled,.watchlistSelectedHead button:disabled,.watchlistTargets button:disabled,.watchlistAlertList button:disabled{opacity:.45;cursor:not-allowed}
+.watchlistList{display:grid;gap:7px}
+.watchlistList>button{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:11px;border:1px solid var(--line,#263548);border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+.watchlistList>button.selected{border-color:var(--accent,#79aaff);background:rgba(121,170,255,.07)}
+.watchlistList>button span,.watchlistTargets>div>span{display:flex;flex-direction:column;gap:5px;min-width:0}
+.watchlistList b,.watchlistTargets b{font-size:12px;overflow-wrap:anywhere}
+.watchlistList small,.watchlistTargets small{font-size:10px;color:var(--muted,#91a0b5)}
+.watchlistList i{font-style:normal;font-size:9px;white-space:nowrap;color:#78d5a7}
+.watchlistList i.disabled{color:#d5a85c}
+.watchlistSelectedHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px}
+.watchlistSelectedHead h4{margin-bottom:5px}
+.watchlistSelectedHead p{margin:0;color:var(--muted,#91a0b5);font-size:11px}
+.watchlistSelectedHead button.secondary,.watchlistTargets button.secondary,.watchlistAlertList button.secondary{background:transparent;color:inherit}
+.watchlistTargets{display:grid;gap:0}
+.watchlistTargets>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line,#263548)}
+.watchlistHistory{margin-top:0}
+.watchlistAlertList{display:grid;gap:0}
+.watchlistAlertList article{display:grid;gap:8px;padding:14px 0;border-top:1px solid var(--line,#263548)}
+.watchlistAlertHead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.watchlistAlertHead b{font-size:12px;flex:1;min-width:180px}
+.watchlistAlertHead small{font-size:10px;color:var(--muted,#91a0b5)}
+.watchlistSeverity{font-size:9px;font-weight:800;padding:5px 7px;border-radius:5px;background:rgba(255,255,255,.06)}
+.watchlistSeverity.severity-critical,.watchlistSeverity.severity-high{color:#f18a72}
+.watchlistSeverity.severity-medium{color:#e6c36b}
+.watchlistSeverity.severity-low{color:#78c7a6}
+.watchlistAlertList article>p{margin:0;color:var(--muted,#aab6c6);font-size:12px;line-height:1.55}
+.watchlistAlertMeta{display:flex;flex-wrap:wrap;gap:8px 14px;color:var(--muted,#91a0b5);font-size:10px}
+.watchlistAlertList details{font-size:11px;color:var(--muted,#91a0b5)}
+.watchlistAlertList pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(0,0,0,.18);padding:10px;border-radius:6px}
+@media(max-width:850px){.watchlistColumns{grid-template-columns:1fr}}
+@media(max-width:560px){.watchlistAdminKey{grid-template-columns:1fr}.watchlistAdminKey small{grid-column:auto}.watchlistSelectedHead{flex-direction:column}}

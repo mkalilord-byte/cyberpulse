@@ -15,6 +15,7 @@ from campaign_intelligence import index_actor_context, actor_context_note, campa
 from secure_logging import redact_error
 from source_http import source_get, source_post
 from source_circuit_breaker import circuit_is_open
+from watchlist_monitor import evaluate_watchlists
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -273,6 +274,7 @@ def initialize_database():
         "alert_deliveries","alert_events","alert_channel_deliveries",
         "strategic_risk_snapshots","risk_delta_states",
         "early_warning_snapshots","early_warning_entity_states","ioc_source_observations",
+        "watchlists","watchlist_items","watchlist_alerts",
     }
     while True:
         attempt+=1
@@ -1896,10 +1898,11 @@ def run_cycle():
         ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation,False),
         ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertEvent,False),
         ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent,False),
-        ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent,False),
         ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event,False),
         ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot,False),
         ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState,False),
+        ("Threat watchlist continuous monitoring",lambda: evaluate_watchlists(engine,assess_alert_priority),Event,False),
+        ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent,False),
     ]
     outcomes=[]
     try:
