@@ -166,7 +166,7 @@ class WatchlistAlert(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     watchlist_id: Mapped[int] = mapped_column(Integer, ForeignKey("watchlists.id", ondelete="CASCADE"), index=True)
     item_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("watchlist_items.id", ondelete="SET NULL"), nullable=True, index=True)
-    alert_event_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("alert_events.id", ondelete="SET NULL"), nullable=True, index=True)
+    alert_event_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     match_type: Mapped[str] = mapped_column(String(48))
     matched_entity_id: Mapped[str] = mapped_column(String(160))
