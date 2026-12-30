@@ -128,7 +128,7 @@ def collect_external_surface(engine):
     seed_ips = _ips()
     if not domains and not seed_ips:
         logging.info("External surface collection skipped: no EXTERNAL_SURFACE_DOMAINS or EXTERNAL_SURFACE_IPS configured")
-        return {"domains": 0, "assets": 0, "observations": 0, "skipped": True}
+        return False
 
     organization = os.getenv("EXTERNAL_SURFACE_ORGANIZATION", "default").strip()[:160] or "default"
     shodan_key = os.getenv("SHODAN_API_KEY", "").strip()
