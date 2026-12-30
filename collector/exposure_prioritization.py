@@ -7,6 +7,12 @@ from datetime import datetime, timezone
 from sqlalchemy import text
 
 
+def _chunks(values, size=1000):
+    values = list(values)
+    for start in range(0, len(values), size):
+        yield values[start:start + size]
+
+
 def _object(value):
     try:
         result = json.loads(value or "{}")
@@ -111,26 +117,28 @@ def assess_external_exposure(engine, max_assets=2000):
 
         vulnerabilities = {}
         if cve_values:
-            rows = conn.execute(text("""
-                SELECT upper(external_id) AS external_id,
-                       string_agg(DISTINCT source_name, ' | ') AS source_name,
-                       max(cvss_score) AS cvss_score,
-                       max(epss_score) AS epss_score,
-                       max(kev_date_added) AS kev_date_added
-                FROM events
-                WHERE category='vulnerability' AND upper(external_id)=ANY(:cves)
-                GROUP BY upper(external_id)
-            """), {"cves": sorted(cve_values)[:10000]}).mappings().all()
-            vulnerabilities = {str(row["external_id"]): dict(row) for row in rows}
+            for cve_batch in _chunks(sorted(cve_values)):
+                rows = conn.execute(text("""
+                    SELECT upper(external_id) AS external_id,
+                           string_agg(DISTINCT source_name, ' | ') AS source_name,
+                           max(cvss_score) AS cvss_score,
+                           max(epss_score) AS epss_score,
+                           max(kev_date_added) AS kev_date_added
+                    FROM events
+                    WHERE category='vulnerability' AND upper(external_id)=ANY(:cves)
+                    GROUP BY upper(external_id)
+                """), {"cves": cve_batch}).mappings().all()
+                vulnerabilities.update({str(row["external_id"]): dict(row) for row in rows})
 
         ioc_map = {}
         if ioc_values:
-            rows = conn.execute(text("""
-                SELECT id, ioc_value, ioc_type, source_name, reputation_score
-                FROM iocs WHERE ioc_value=ANY(:values)
-            """), {"values": sorted(ioc_values)[:10000]}).mappings().all()
-            for row in rows:
-                ioc_map[row["ioc_value"]] = dict(row)
+            for ioc_batch in _chunks(sorted(ioc_values)):
+                rows = conn.execute(text("""
+                    SELECT id, ioc_value, ioc_type, source_name, reputation_score
+                    FROM iocs WHERE ioc_value=ANY(:values)
+                """), {"values": ioc_batch}).mappings().all()
+                for row in rows:
+                    ioc_map[row["ioc_value"]] = dict(row)
 
         ioc_ids = [row["id"] for row in ioc_map.values()]
         campaign_counts = {}
