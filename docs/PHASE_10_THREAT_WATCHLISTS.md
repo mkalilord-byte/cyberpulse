@@ -32,7 +32,7 @@ Mutation requests use the `X-Watchlists-Token` header. Configure a long random `
 - CVE matches distinguish CISA KEV evidence from Exploit-DB public exploit references.
 - New matches are deduplicated by watchlist item, match class and source record/correlation ID.
 - Each match is persisted in `watchlist_alerts` and the shared `alert_events` history.
-- Dashboard and Telegram deliveries use the existing `alert_channel_deliveries` retry mechanism. Telegram still requires the existing alert channel and bot configuration.
+- Dashboard and Telegram deliveries use the existing `alert_channel_deliveries` retry mechanism. Telegram requires `ALERTS_ENABLED=true`, `ALERT_CHANNEL_TELEGRAM=true`, and the existing bot token/chat ID; dashboard history remains available independently.
 - Monitoring can be disabled with `WATCHLISTS_MONITORING_ENABLED=false`.
 
 ## Data model
