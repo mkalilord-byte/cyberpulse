@@ -80,7 +80,15 @@ def _scope_target(payload: ScopeCreate):
         value = value.lower().rstrip(".")
         if value.startswith("*."):
             value = value[2:]
-        if len(value) > 253 or not re.fullmatch(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value):
+        labels = value.split(".")
+        valid_labels = all(
+            1 <= len(label) <= 63
+            and label[0].isalnum()
+            and label[-1].isalnum()
+            and all(char.isascii() and (char.isalnum() or char == "-") for char in label)
+            for label in labels
+        )
+        if len(value) > 253 or len(labels) < 2 or not valid_labels or not labels[-1].isalpha() or not 2 <= len(labels[-1]) <= 63:
             raise HTTPException(status_code=422, detail="Enter a valid public DNS domain")
     return kind, value
 
