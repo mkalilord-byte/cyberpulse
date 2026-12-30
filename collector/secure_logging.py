@@ -2,7 +2,7 @@
 import re
 
 _SENSITIVE_QUERY_VALUE = re.compile(
-    r"(?i)([?&](?:token|api[_-]?key|key|secret|password|auth|access_token|signature|sig)=)[^&\s]+"
+    r"(?i)([?&](?:[a-z0-9_-]+[_-])?(?:token|api[_-]?key|key|secret|password|auth|signature|sig)(?:[_-][a-z0-9_-]+)?=)[^&\s]+"
 )
 _URL_USERINFO = re.compile(r"(?i)(https?://)[^/@\s]+@")
 

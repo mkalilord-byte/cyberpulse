@@ -24,6 +24,7 @@ from .advanced_intel import router as advanced_intel_router
 from .taxii import router as taxii_router
 from .integrations import router as integrations_router
 from .operations import router as operations_router
+from .data_quality import assess_data_quality
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -189,6 +190,27 @@ def collector_runtime_health(db: Session = Depends(get_db)):
             "last_error": run.error if run else None,
         })
 
+    # Include dynamically registered sources (for example individual RSS feeds)
+    # so a partial feed outage is visible instead of hidden behind the aggregate RSS job.
+    expected_names = set(expected)
+    for name, run in sorted(latest_by_source.items()):
+        if name in expected_names:
+            continue
+        age_seconds = max(0, int((now - (run.finished_at or run.started_at)).total_seconds()))
+        status = run.status
+        if age_seconds > interval * 2 and status not in {"running"}:
+            status = "stale"
+        source_rows.append({
+            "name": name, "status": status,
+            "last_started_at": run.started_at,
+            "last_finished_at": run.finished_at,
+            "age_seconds": age_seconds,
+            "items_before": run.items_before,
+            "items_after": run.items_after,
+            "items_added": max(0, (run.items_after - run.items_before)),
+            "last_error": run.error,
+        })
+
     if runtime is None:
         runtime_payload = {
             "status": "not_started", "heartbeat_at": None, "heartbeat_age_seconds": None,
@@ -238,6 +260,7 @@ def collector_runtime_health(db: Session = Depends(get_db)):
         "iocs_fresh_30d": ioc_fresh,
         "iocs_freshness_coverage": round(100 * ioc_fresh / inventory["iocs"], 1) if inventory["iocs"] else None,
     }
+    quality["assessment"] = assess_data_quality(quality, source_rows)
     status_values = [x["status"] for x in source_rows]
     return {
         "runtime": runtime_payload,

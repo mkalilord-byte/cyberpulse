@@ -13,6 +13,8 @@ from early_warning_entities import assess_entity_warning, technology_mentions
 from ioc_scoring import score_ioc_reputation
 from campaign_intelligence import index_actor_context, actor_context_note, campaign_lifecycle_transition
 from secure_logging import redact_error
+from source_http import source_get, source_post
+from source_circuit_breaker import circuit_is_open
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -602,10 +604,10 @@ def retry_pending_alert_deliveries():
 def evaluate_detected_campaigns():
     if os.getenv("CAMPAIGN_ALERTING_ENABLED","true").lower()!="true":return False
     api=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
-    response=requests.get(api+"/api/fusion/detected-campaigns",params={"limit":200,"window_days":int(os.getenv("CAMPAIGN_DETECTION_WINDOW_DAYS","30"))},timeout=90)
+    response=source_get(api+"/api/fusion/detected-campaigns",params={"limit":200,"window_days":int(os.getenv("CAMPAIGN_DETECTION_WINDOW_DAYS","30"))},timeout=90)
     response.raise_for_status();items=response.json().get("items",[])
     try:
-        actor_response=requests.get(api+"/api/fusion/actor-attribution",params={"limit":200,"min_score":0},timeout=90)
+        actor_response=source_get(api+"/api/fusion/actor-attribution",params={"limit":200,"min_score":0},timeout=90)
         actor_response.raise_for_status()
         actor_context_index=index_actor_context(actor_response.json().get("items",[]))
     except Exception as exc:
@@ -675,13 +677,36 @@ def evaluate_detected_campaigns():
     logging.info("Campaign early-warning evaluated %d hypotheses",len(items))
     return True
 
-def record_run(source, fn, count_model=Event):
+def record_run(source, fn, count_model=Event, circuit_breaker=False):
     started=datetime.now(timezone.utc)
     primary_key_column=next(iter(count_model.__table__.primary_key.columns))
     with Session() as session: before=session.query(func.count(primary_key_column)).scalar() or 0
     run=CollectorRun(source_name=source,status="running",started_at=started,items_before=before,items_after=before)
     with Session() as session: session.add(run); session.commit(); run_id=run.id
     try:
+        failure_threshold=max(1,int(os.getenv("SOURCE_CIRCUIT_BREAKER_FAILURES","3")))
+        cooldown_seconds=max(0,int(os.getenv("SOURCE_CIRCUIT_BREAKER_COOLDOWN_SECONDS","1800")))
+        if circuit_breaker and cooldown_seconds:
+            with Session() as session:
+                history=session.query(
+                    CollectorRun.status,CollectorRun.error,CollectorRun.finished_at,CollectorRun.started_at
+                ).filter(
+                    CollectorRun.source_name==source,CollectorRun.id!=run_id
+                ).order_by(CollectorRun.started_at.desc()).limit(max(10,failure_threshold*4)).all()
+                recent=[]
+                for status,error,finished_at,previous_started_at in history:
+                    if status=="skipped" and (error or "").startswith("Circuit breaker open"):
+                        continue
+                    recent.append((status,finished_at or previous_started_at))
+                    if len(recent)>=failure_threshold:break
+                if circuit_is_open(recent,started,failure_threshold,cooldown_seconds):
+                    row=session.get(CollectorRun,run_id)
+                    row.status="skipped";row.finished_at=datetime.now(timezone.utc)
+                    row.error="Circuit breaker open after %d consecutive failures; cooldown=%d seconds."%(failure_threshold,cooldown_seconds)
+                    session.commit()
+                    logging.warning("Collector source %s skipped: circuit breaker open after %d consecutive failures.",
+                        source,failure_threshold)
+                    return "skipped"
         result=fn()
         with Session() as session:
             after=session.query(func.count(primary_key_column)).scalar() or 0
@@ -699,7 +724,7 @@ def record_run(source, fn, count_model=Event):
 def collect_exploitdb():
     """Collect public Exploit-DB RSS references and attach explicit CVE identifiers."""
     url=os.getenv("EXPLOITDB_RSS_URL","https://www.exploit-db.com/rss.xml")
-    response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
     response.raise_for_status()
     if len(response.content)>10_000_000:raise RuntimeError("Exploit-DB RSS response exceeded 10 MB")
     feed=feedparser.parse(response.content)
@@ -730,7 +755,7 @@ def _kev_date(value):
 
 def collect_kev():
     url=os.getenv("CISA_KEV_URL","https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json")
-    r=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/0.4"}); r.raise_for_status()
+    r=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/0.4"}); r.raise_for_status()
     for item in r.json().get("vulnerabilities",[]):
         cve=item.get("cveID","unknown"); link="https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
         added=_kev_date(item.get("dateAdded"))
@@ -785,7 +810,7 @@ def enrich_kev():
     for start in range(0,len(cves),100):
         batch=cves[start:start+100]
         try:
-            response=requests.get(nvd_url,params={"cveIds":",".join(batch)},headers=headers,timeout=45); response.raise_for_status()
+            response=source_get(nvd_url,params={"cveIds":",".join(batch)},headers=headers,timeout=45); response.raise_for_status()
             for item in response.json().get("vulnerabilities",[]):
                 cve=item.get("cve",{}); cve_id=(cve.get("id") or "").upper()
                 if not cve_id:continue
@@ -806,7 +831,7 @@ def enrich_kev():
     for start in range(0,len(cves),100):
         batch=cves[start:start+100]
         try:
-            response=requests.get("https://api.first.org/data/v1/epss",params={"cve":",".join(batch)},timeout=30); response.raise_for_status()
+            response=source_get("https://api.first.org/data/v1/epss",params={"cve":",".join(batch)},timeout=30); response.raise_for_status()
             for item in response.json().get("data",[]):
                 cve_id=(item.get("cve") or "").upper()
                 if not cve_id:continue
@@ -916,7 +941,7 @@ def collect_threatfox():
     if not api_key:
         logging.info("ThreatFox skipped: configure THREATFOX_AUTH_KEY.")
         return False
-    response=requests.post("https://threatfox-api.abuse.ch/api/v1/",
+    response=source_post("https://threatfox-api.abuse.ch/api/v1/",
         headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},
         json={"query":"get_iocs","days":3},timeout=60)
     response.raise_for_status();payload=response.json()
@@ -938,7 +963,7 @@ def collect_malwarebazaar():
     if not api_key:
         logging.info("MalwareBazaar skipped: configure MALWAREBAZAAR_AUTH_KEY.")
         return False
-    response=requests.post("https://mb-api.abuse.ch/api/v1/",
+    response=source_post("https://mb-api.abuse.ch/api/v1/",
         headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},
         data={"query":"recent_detections","hours":48},timeout=60)
     response.raise_for_status()
@@ -974,7 +999,7 @@ def collect_urlhaus():
         logging.info("URLhaus skipped: configure URLHAUS_AUTH_KEY.")
         return False
     # URLhaus recent URL feed is a GET endpoint; POST is reserved for lookup endpoints.
-    response=requests.get("https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/",
+    response=source_get("https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/",
         headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},timeout=60)
     response.raise_for_status();payload=response.json()
     if payload.get("query_status") not in ("ok","no_results"):raise RuntimeError("URLhaus API returned "+str(payload.get("query_status")))
@@ -990,35 +1015,59 @@ def collect_urlhaus():
 
 
 def update_ioc_reputation():
-    """Update IOC scores using pure, evidence-producing scoring helpers."""
+    """Update IOC scores in bounded keyset pages and batched source-observation reads."""
+    started=time.monotonic()
     now=datetime.now(timezone.utc)
+    batch_size=max(100,min(5000,int(os.getenv("IOC_SCORING_BATCH_SIZE","1000"))))
+    processed=0
+    observation_count=0
+    batch_count=0
     with Session() as session:
-        rows=session.query(IOC).all()
-        for row in rows:
-            observations=session.query(IOCSourceObservation).filter_by(ioc_id=row.id).order_by(IOCSourceObservation.source_name.asc()).all()
-            sources=[item.source_name for item in observations]
-            if not sources:
-                sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
-            source_confidences=[float(item.confidence) for item in observations if item.confidence is not None]
-            feed_confidence=max(source_confidences) if source_confidences else row.confidence
-            observed=row.last_seen or row.first_seen or row.updated_at
-            result=score_ioc_reputation(sources,feed_confidence,observed,now=now)
-            row.reputation_score=result["reputation_score"]
-            row.confidence_score=result["confidence_score"]
-            row.freshness_score=result["freshness_score"]
-            row.source_count=len({x.casefold() for x in sources})
-            evidence=dict(result["evidence"])
-            evidence["source_observations"]=[{
-                "source":item.source_name,"confidence":item.confidence,
-                "first_seen":item.first_seen.isoformat() if item.first_seen else None,
-                "last_seen":item.last_seen.isoformat() if item.last_seen else None,
-                "reference":item.reference,"observed_at":item.observed_at.isoformat() if item.observed_at else None
-            } for item in observations]
-            evidence["source_count_basis"]="distinct_persisted_source_observations" if observations else "legacy_source_name_fallback"
-            row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
-            row.scoring_updated_at=now
-        session.commit()
-    logging.info("IOC reputation scoring updated for %d indicators",len(rows))
+        max_id=session.query(func.max(IOC.id)).scalar() or 0
+        last_id=0
+        while last_id<max_id:
+            batch=session.query(IOC).filter(
+                IOC.id>last_id,IOC.id<=max_id
+            ).order_by(IOC.id.asc()).limit(batch_size).all()
+            if not batch:
+                break
+            last_id=batch[-1].id
+            batch_ids=[row.id for row in batch]
+            observations=session.query(IOCSourceObservation).filter(
+                IOCSourceObservation.ioc_id.in_(batch_ids)
+            ).order_by(IOCSourceObservation.ioc_id.asc(),IOCSourceObservation.source_name.asc()).all()
+            grouped={}
+            for item in observations:
+                grouped.setdefault(item.ioc_id,[]).append(item)
+            observation_count+=len(observations)
+            for row in batch:
+                row_observations=grouped.get(row.id,[])
+                sources=[item.source_name for item in row_observations]
+                if not sources:
+                    sources=[x.strip() for x in (row.source_name or "").split(" | ") if x.strip()]
+                source_confidences=[float(item.confidence) for item in row_observations if item.confidence is not None]
+                feed_confidence=max(source_confidences) if source_confidences else row.confidence
+                observed=row.last_seen or row.first_seen or row.updated_at
+                result=score_ioc_reputation(sources,feed_confidence,observed,now=now)
+                row.reputation_score=result["reputation_score"]
+                row.confidence_score=result["confidence_score"]
+                row.freshness_score=result["freshness_score"]
+                row.source_count=len({x.casefold() for x in sources})
+                evidence=dict(result["evidence"])
+                evidence["source_observations"]=[{
+                    "source":item.source_name,"confidence":item.confidence,
+                    "first_seen":item.first_seen.isoformat() if item.first_seen else None,
+                    "last_seen":item.last_seen.isoformat() if item.last_seen else None,
+                    "reference":item.reference,"observed_at":item.observed_at.isoformat() if item.observed_at else None
+                } for item in row_observations]
+                evidence["source_count_basis"]="distinct_persisted_source_observations" if row_observations else "legacy_source_name_fallback"
+                row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
+                row.scoring_updated_at=now
+            session.commit()
+            processed+=len(batch)
+            batch_count+=1
+    logging.info("IOC reputation scoring updated for %d indicators using bounded keyset batches (%d observations, %d batches, batch_size=%d) in %.2fs.",
+        processed,observation_count,batch_count,batch_size,time.monotonic()-started)
 
 # Curated public CERT, government and vendor research feeds. These are additive
 # to operator-configured RSS_FEEDS, with URL-level deduplication.
@@ -1035,21 +1084,39 @@ ADDITIONAL_RSS_FEEDS = [
     "https://www.microsoft.com/en-us/security/blog/feed/",
 ]
 
+def collect_rss_feed(url):
+    response=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response.raise_for_status()
+    if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")
+    feed=feedparser.parse(response.content)
+    if getattr(feed,"bozo",False) and not feed.entries:
+        raise RuntimeError("RSS feed could not be parsed")
+    source=(feed.feed.get("title") or url)[:150]
+    for entry in feed.entries[:100]:
+        link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
+        key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
+        store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
+    if getattr(feed,"bozo",False):
+        logging.warning("RSS feed parsed with warnings: %s",safe_error(url,500))
+    return True
+
+
 def collect_rss():
     configured=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
     feeds=list(dict.fromkeys(configured + ADDITIONAL_RSS_FEEDS))
+    outcomes=[]
     logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
-        try:
-            response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
-            response.raise_for_status()
-            if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")
-            feed=feedparser.parse(response.content); source=feed.feed.get("title",url)[:150]
-            for entry in feed.entries[:100]:
-                link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
-                key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
-                store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
-        except Exception as e:logging.warning("RSS failed %s: %s",safe_error(url,500),safe_error(e,500))
+        source_name=("RSS feed: "+(urlsplit(url).netloc or "unknown"))[:160]
+        outcomes.append(record_run(source_name,lambda feed_url=url:collect_rss_feed(feed_url),Event,circuit_breaker=True))
+    succeeded=outcomes.count("success"); failed=outcomes.count("failed"); skipped=outcomes.count("skipped")
+    logging.info("RSS source health: attempted=%d succeeded=%d failed=%d skipped=%d",
+        len(feeds),succeeded,failed,skipped)
+    if feeds and succeeded==0:
+        raise RuntimeError("All %d RSS feeds failed; no feed data was refreshed."%len(feeds))
+    if failed:
+        logging.warning("RSS collection degraded: %d of %d feeds failed.",failed,len(feeds))
+    return True
 
 
 ATTACK_STIX_URL=os.getenv("MITRE_ATTACK_STIX_URL","https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json")
@@ -1069,7 +1136,7 @@ def collect_attack():
     with Session() as session:
         latest=session.query(CollectorRun).filter_by(source_name="MITRE ATT&CK Enterprise",status="success").order_by(CollectorRun.finished_at.desc()).first()
         if latest and latest.finished_at and datetime.now(timezone.utc)-latest.finished_at < timedelta(hours=24):return False
-    response=requests.get(ATTACK_STIX_URL,timeout=180,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response=source_get(ATTACK_STIX_URL,timeout=180,headers={"User-Agent":"CyberPulse-CTI/1.0"})
     response.raise_for_status()
     objects=response.json().get("objects",[])
     accepted={}
@@ -1372,7 +1439,7 @@ def collect_taxii():
     if token:headers["Authorization"]="Bearer "+token
     timeout=int(os.getenv("TAXII_TIMEOUT_SECONDS","45"))
     def get_json(url,params=None):
-        response=requests.get(url,headers=headers,auth=auth,params=params,timeout=timeout)
+        response=source_get(url,headers=headers,auth=auth,params=params,timeout=timeout)
         response.raise_for_status()
         return response.json(),response
     discovery_data,_=get_json(discovery)
@@ -1540,7 +1607,7 @@ def evaluate_risk_deltas(payload):
 def capture_strategic_risk_snapshot():
     """Persist one executive risk snapshot after the intelligence refresh cycle."""
     base=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
-    response=requests.get(base+"/api/strategic-risk/overview",timeout=90)
+    response=source_get(base+"/api/strategic-risk/overview",timeout=90)
     response.raise_for_status()
     payload=response.json()
     generated=payload.get("generated_at") or datetime.now(timezone.utc).isoformat()
@@ -1815,29 +1882,29 @@ def run_cycle():
     started_clock=time.monotonic()
     update_runtime("running",cycle_started_at=started_at,last_error=None)
     jobs=[
-        ("CISA Known Exploited Vulnerabilities",collect_kev,Event),
-        ("Exploit-DB",collect_exploitdb,Event),
-        ("NVD and FIRST EPSS enrichment",enrich_kev,Event),
-        ("Priority vulnerability alert evaluation",evaluate_vulnerability_alerts,Event),
-        ("RSS threat news",collect_rss,Event),
-        ("MITRE ATT&CK Enterprise",collect_attack,AttackObject),
-        ("TAXII 2.1",collect_taxii,AttackObject),
-        ("ThreatFox",collect_threatfox,IOC),
-        ("URLhaus",collect_urlhaus,IOC),
-        ("MalwareBazaar",collect_malwarebazaar,IOC),
-        ("IOC reputation scoring",update_ioc_reputation,IOC),
-        ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation),
-        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertEvent),
-        ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent),
-        ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
-        ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event),
-        ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot),
-        ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState),
+        ("CISA Known Exploited Vulnerabilities",collect_kev,Event,True),
+        ("Exploit-DB",collect_exploitdb,Event,True),
+        ("NVD and FIRST EPSS enrichment",enrich_kev,Event,True),
+        ("Priority vulnerability alert evaluation",evaluate_vulnerability_alerts,Event,False),
+        ("RSS threat news",collect_rss,Event,False),
+        ("MITRE ATT&CK Enterprise",collect_attack,AttackObject,True),
+        ("TAXII 2.1",collect_taxii,AttackObject,True),
+        ("ThreatFox",collect_threatfox,IOC,True),
+        ("URLhaus",collect_urlhaus,IOC,True),
+        ("MalwareBazaar",collect_malwarebazaar,IOC,True),
+        ("IOC reputation scoring",update_ioc_reputation,IOC,False),
+        ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation,False),
+        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertEvent,False),
+        ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent,False),
+        ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent,False),
+        ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event,False),
+        ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot,False),
+        ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState,False),
     ]
     outcomes=[]
     try:
-        for name,fn,model in jobs:
-            outcomes.append(record_run(name,fn,model))
+        for name,fn,model,use_circuit_breaker in jobs:
+            outcomes.append(record_run(name,fn,model,circuit_breaker=use_circuit_breaker))
         counts={key:outcomes.count(key) for key in ("success","failed","skipped")}
         duration=round(time.monotonic()-started_clock,2)
         failed=counts["failed"]
@@ -1856,23 +1923,32 @@ def run_cycle():
         logging.error("Unexpected collector cycle failure: %s",safe_error(exc,1000))
         raise
 
+_shutdown_event = threading.Event()
+
+def request_shutdown(signum, _frame):
+    logging.info("Collector received shutdown signal %s; finishing the active cycle before exit", signum)
+    _shutdown_event.set()
+
 def runtime_heartbeat_loop():
-    while True:
-        time.sleep(30)
+    while not _shutdown_event.wait(30):
         try:
             update_runtime()
         except Exception as exc:
             logging.error("Collector heartbeat persistence failed: %s",safe_error(exc,300))
 
 def sleep_with_heartbeat(seconds):
+    # Event.wait makes the idle interval interruptible without delaying container shutdown.
     remaining=max(0,int(seconds))
-    while remaining>0:
+    while remaining>0 and not _shutdown_event.is_set():
         chunk=min(30,remaining)
-        time.sleep(chunk)
-        remaining-=chunk
+        if _shutdown_event.wait(chunk):
+            break
         update_runtime()
 
 if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGTERM,request_shutdown)
+    signal.signal(signal.SIGINT,request_shutdown)
     interval=max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900")))
     initialize_database()
     process_started=datetime.now(timezone.utc)
@@ -1881,13 +1957,21 @@ if __name__ == "__main__":
     logging.info("CyberPulse collector initialized; interval=%s seconds",interval)
     heartbeat_thread=threading.Thread(target=runtime_heartbeat_loop,name="collector-heartbeat",daemon=True)
     heartbeat_thread.start()
-    while True:
-        started=time.monotonic()
-        try:
-            run_cycle()
-        except Exception as exc:
-            logging.error("Collector cycle aborted: %s",safe_error(exc,1000))
-        elapsed=time.monotonic()-started
-        next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
-        update_runtime(next_cycle_at=next_run)
-        sleep_with_heartbeat(max(5,interval-elapsed))
+    try:
+        while not _shutdown_event.is_set():
+            started=time.monotonic()
+            try:
+                run_cycle()
+            except Exception as exc:
+                logging.error("Collector cycle aborted: %s",safe_error(exc,1000))
+            if _shutdown_event.is_set():
+                break
+            elapsed=time.monotonic()-started
+            next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
+            update_runtime(next_cycle_at=next_run)
+            sleep_with_heartbeat(max(5,interval-elapsed))
+    finally:
+        _shutdown_event.set()
+        update_runtime("stopped",next_cycle_at=None)
+        heartbeat_thread.join(timeout=5)
+        logging.info("CyberPulse collector stopped cleanly")

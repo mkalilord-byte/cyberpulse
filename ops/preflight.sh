@@ -40,6 +40,23 @@ case "$interval" in
 esac
 [ "$interval" -ge 300 ] || fail "COLLECTOR_INTERVAL_SECONDS must be at least 300 seconds."
 
+batch_size=$(get_env IOC_SCORING_BATCH_SIZE)
+[ -n "$batch_size" ] || batch_size=1000
+case "$batch_size" in *[!0-9]*) fail "IOC_SCORING_BATCH_SIZE must be an integer." ;; esac
+[ "$batch_size" -ge 100 ] || fail "IOC_SCORING_BATCH_SIZE must be at least 100."
+[ "$batch_size" -le 5000 ] || fail "IOC_SCORING_BATCH_SIZE must not exceed 5000."
+
+breaker_failures=$(get_env SOURCE_CIRCUIT_BREAKER_FAILURES)
+[ -n "$breaker_failures" ] || breaker_failures=3
+case "$breaker_failures" in *[!0-9]*) fail "SOURCE_CIRCUIT_BREAKER_FAILURES must be an integer." ;; esac
+[ "$breaker_failures" -ge 1 ] || fail "SOURCE_CIRCUIT_BREAKER_FAILURES must be at least 1."
+[ "$breaker_failures" -le 10 ] || fail "SOURCE_CIRCUIT_BREAKER_FAILURES must not exceed 10."
+
+breaker_cooldown=$(get_env SOURCE_CIRCUIT_BREAKER_COOLDOWN_SECONDS)
+[ -n "$breaker_cooldown" ] || breaker_cooldown=1800
+case "$breaker_cooldown" in *[!0-9]*) fail "SOURCE_CIRCUIT_BREAKER_COOLDOWN_SECONDS must be an integer." ;; esac
+[ "$breaker_cooldown" -le 86400 ] || fail "SOURCE_CIRCUIT_BREAKER_COOLDOWN_SECONDS must not exceed 86400."
+
 alerts=$(get_env ALERTS_ENABLED)
 [ -n "$alerts" ] || alerts=false
 telegram=$(get_env ALERT_CHANNEL_TELEGRAM)

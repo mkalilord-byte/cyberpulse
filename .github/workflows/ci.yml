@@ -2,7 +2,7 @@ name: CyberPulse CI
 
 on:
   push:
-    branches: [main, "feature/phase-6-threat-intelligence", "feature/phase-7-proactive-alert-engine", "sprint-d/intelligence-correlation-quality", "sprint-e/evidence-gap-prioritization", "sprint-f/threat-intelligence-enrichment-2", "sprint-g-campaign-evolution", "sprint-h-predictive-threat-intelligence", "sprint-i-executive-reporting-export", "sprint-j-stix-taxii-intelligence-sharing", "sprint-k-siem-soar-integrations", "sprint-l-production-readiness", "sprint-l-production-readiness-v2"]
+    branches: [main, "feature/phase-6-threat-intelligence", "feature/phase-7-proactive-alert-engine", "sprint-d/intelligence-correlation-quality", "sprint-e/evidence-gap-prioritization", "sprint-f/threat-intelligence-enrichment-2", "sprint-g-campaign-evolution", "sprint-h-predictive-threat-intelligence", "sprint-i-executive-reporting-export", "sprint-j-stix-taxii-intelligence-sharing", "sprint-k-siem-soar-integrations", "sprint-l-production-readiness", "sprint-l-production-readiness-v2", "feature/sprint-m-source-resilience"]
   pull_request:
     branches: [main, "feature/phase-6-threat-intelligence"]
   workflow_dispatch:
@@ -38,8 +38,11 @@ jobs:
           pip install -r backend/requirements.txt -r collector/requirements.txt pytest
       - name: Compile all Python modules
         run: python -m compileall -q backend/app backend/migrations collector
-      - name: Validate deployment shell script syntax
-        run: sh -n ops/preflight.sh
+      - name: Validate deployment and recovery shell script syntax
+        run: |
+          sh -n ops/preflight.sh
+          sh -n ops/backup.sh
+          bash -n ops/restore.sh
       - name: Run strategic risk unit tests
         run: pytest -q
 
