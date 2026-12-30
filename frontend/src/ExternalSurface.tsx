@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useState} from 'react';
 
-type Summary={total_assets:number;total_observations:number;scored_assets:number;by_type:Record<string,number>;by_organization:Record<string,number>;last_observed_at:string|null;configured_domains:number;shodan_enrichment_enabled:boolean;collection_mode:string};
+type Summary={total_assets:number;total_observations:number;scored_assets:number;by_type:Record<string,number>;by_organization:Record<string,number>;last_observed_at:string|null;shodan_assets:number;collection_mode:string};
 type Asset={id:number;asset_key:string;organization:string;root_domain:string|null;asset_type:string;asset_value:string;source:string;source_url:string|null;first_seen:string;last_seen:string;status:string;confidence:number;exposure_score:number|null;exposure_band:string;metadata:Record<string,unknown>};
 type Observation={id:number;observed_at:string;source:string;type:string;evidence:Record<string,unknown>;source_url:string|null};
 type Detail={asset:Asset;observations:Observation[];related_cves:string[];related_vulnerabilities:{id:number;cve:string;title:string;source:string;cvss:number|null;epss:number|null;kev_date_added:string|null;url:string}[];related_iocs:{id:number;ioc:string;type:string;reputation_score:number|null;confidence_score:number|null;source:string;reference:string|null}[];related_campaigns:{name:string;object_type:string;stix_id:string;confidence:number;relationship:string;evidence:string}[]};
