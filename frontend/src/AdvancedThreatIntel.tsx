@@ -22,6 +22,7 @@ export default function AdvancedThreatIntel(){
  const [tab,setTab]=useState<'exploits'|'malware'|'attack'|'campaigns'>('exploits');
  const [query,setQuery]=useState('');
  const [applied,setApplied]=useState('');
+ const [kevOnly,setKevOnly]=useState(false);
  const [exploits,setExploits]=useState<ExploitItem[]>([]);
  const [malware,setMalware]=useState<MalwareItem[]>([]);
  const [coverage,setCoverage]=useState<Coverage|null>(null);
@@ -46,14 +47,15 @@ export default function AdvancedThreatIntel(){
  useEffect(()=>{void load('')},[]);
  function search(){setApplied(query);void load(query)}
  const known=exploits.filter(x=>x.exploitation.known_exploited).length;
+ const visibleExploits=kevOnly?exploits.filter(x=>x.exploitation.known_exploited):exploits;
  const publicRefs=exploits.filter(x=>x.exploitation.public_exploit_reference).length;
  return <section className="advancedThreatIntel">
   <div className="toolbar"><div><h3>Advanced Threat Intelligence</h3><p>Exploit evidence, malware telemetry and source-backed context.</p></div><span className="correlationTotal">PHASE 6</span></div>
   {coverage&&<div className="advancedThreatStats">
-   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setQuery("");setApplied("")}}><b>{coverage.unique_cves.toLocaleString()}</b><span>UNIQUE CVEs</span></button>
-   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setQuery("KEV");setApplied("KEV");void load()}}><b>{coverage.cves_with_kev.toLocaleString()}</b><span>CISA KEV MATCHES</span></button>
-   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setQuery("");setApplied("");void load()}}><b>{coverage.cves_with_public_exploit_reference.toLocaleString()}</b><span>EXPLOIT-DB REFERENCES</span></button>
-   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("malware");setQuery("");setApplied("");void load()}}><b>{coverage.malware_labelled_iocs.toLocaleString()}</b><span>MALWARE-LABELLED IOCs</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setKevOnly(false);setQuery("");setApplied("");void load("")}}><b>{coverage.unique_cves.toLocaleString()}</b><span>UNIQUE CVEs</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setKevOnly(true);setQuery("");setApplied("");void load("")}}><b>{coverage.cves_with_kev.toLocaleString()}</b><span>CISA KEV MATCHES</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setKevOnly(false);setQuery("");setApplied("");void load("")}}><b>{coverage.cves_with_public_exploit_reference.toLocaleString()}</b><span>EXPLOIT-DB REFERENCES</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("malware");setKevOnly(false);setQuery("");setApplied("");void load("")}}><b>{coverage.malware_labelled_iocs.toLocaleString()}</b><span>MALWARE-LABELLED IOCs</span></button>
   </div>}
   <div className="advancedThreatToolbar">
    <div className="strategicTabs"><button className={tab==='exploits'?'active':''} onClick={()=>setTab('exploits')}>Exploit Intelligence</button><button className={tab==='malware'?'active':''} onClick={()=>setTab('malware')}>Malware Intelligence 2.0</button><button className={tab==='attack'?'active':''} onClick={()=>setTab('attack')}>ATT&CK Coverage</button><button className={tab==='campaigns'?'active':''} onClick={()=>setTab('campaigns')}>Campaign Context</button></div>
@@ -62,7 +64,7 @@ export default function AdvancedThreatIntel(){
   {error&&<div className="error">{error}</div>}
   {busy?<div className="empty">Loading advanced threat intelligence…</div>:tab==='exploits'?<>
    <div className="advancedThreatSummary"><span>{exploits.length} CVE profiles</span><span>{known} known exploited</span><span>{publicRefs} public exploit references</span></div>
-   {exploits.length===0?<div className="empty">No CVE profiles match the current search.</div>:<div className="advancedThreatList">{exploits.map(item=><article key={item.cve}>
+   {exploits.length===0?<div className="empty">No CVE profiles match the current search.</div>:<div className="advancedThreatList">{visibleExploits.map(item=><article key={item.cve}>
     <div className="advancedThreatCardHead"><div><b>{item.cve}</b><h4>{item.title}</h4></div><span className={'threatEvidence threat-'+item.exploitation.status}>{item.exploitation.label}</span></div>
     <div className="advancedThreatMetrics"><span>CVSS <b>{item.cvss===null?'—':item.cvss.toFixed(1)}</b></span><span>EPSS <b>{item.epss===null?'—':(item.epss*100).toFixed(2)+'%'}</b></span><span>EPSS percentile <b>{item.epss_percentile===null?'—':(item.epss_percentile*100).toFixed(1)+'%'}</b></span><span>Records <b>{item.event_count}</b></span></div>
     <p>{item.exploitation.interpretation}</p>
