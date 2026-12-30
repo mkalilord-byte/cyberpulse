@@ -179,6 +179,36 @@ class WatchlistAlert(Base):
     acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ExternalSurfaceAsset(Base):
+    __tablename__ = "external_surface_assets"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    asset_key: Mapped[str] = mapped_column(String(512), unique=True, index=True)
+    organization: Mapped[str] = mapped_column(String(160), default="default", index=True)
+    root_domain: Mapped[str | None] = mapped_column(String(253), nullable=True, index=True)
+    asset_type: Mapped[str] = mapped_column(String(32), index=True)
+    asset_value: Mapped[str] = mapped_column(String(512), index=True)
+    source_name: Mapped[str] = mapped_column(String(80))
+    source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    status: Mapped[str] = mapped_column(String(24), default="active")
+    confidence: Mapped[int] = mapped_column(Integer, default=50)
+    risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class ExternalSurfaceObservation(Base):
+    __tablename__ = "external_surface_observations"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("external_surface_assets.id", ondelete="CASCADE"), index=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    source_name: Mapped[str] = mapped_column(String(80))
+    observation_type: Mapped[str] = mapped_column(String(48), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}")
+    source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+
+
 class CollectorRuntime(Base):
     __tablename__ = "collector_runtime_status"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
