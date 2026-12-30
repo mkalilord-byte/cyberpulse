@@ -4,6 +4,7 @@ Country associations are text mentions, not incident origin or victim-location a
 Organization associations are name/alias matches, not confirmation of compromise.
 """
 import re
+import json
 import time
 import copy
 from threading import RLock
