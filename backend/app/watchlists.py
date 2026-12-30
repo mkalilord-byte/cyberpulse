@@ -1,5 +1,4 @@
 """Public read-only threat watchlists with token-protected administration."""
-import hashlib
 import hmac
 import json
 import os
@@ -46,7 +45,7 @@ def require_write_token(x_watchlists_token: str | None = Header(default=None, al
     expected = os.getenv("WATCHLISTS_WRITE_TOKEN", "").strip()
     if not expected:
         raise HTTPException(status_code=503, detail="Watchlist administration is disabled; configure WATCHLISTS_WRITE_TOKEN")
-    if not x_watchlists_token or not hmac.compare_digest(x_watchlists_token, expected):
+    if not x_watchlists_token or not hmac.compare_digest(x_watchlists_token.encode('utf-8'), expected.encode('utf-8')):
         raise HTTPException(status_code=403, detail="A valid watchlist administration token is required")
 
 
