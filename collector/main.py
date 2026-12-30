@@ -1118,7 +1118,11 @@ def correlate_intelligence():
         nonlocal last_heartbeat
         now = time.monotonic()
         if now - last_heartbeat >= 25:
-            update_runtime()
+            try:
+                update_runtime()
+            except Exception as exc:
+                logging.warning("Collector correlation heartbeat persistence failed: %s",
+                                safe_error(exc, 300))
             last_heartbeat = now
 
     # Snapshot source records, then release the database transaction before CPU work.
