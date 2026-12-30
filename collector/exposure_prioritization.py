@@ -110,12 +110,12 @@ def assess_external_exposure(engine, max_assets=2000):
                               if str(v).upper().startswith("CVE-"))
             for value in (asset["asset_value"], asset["root_domain"], metadata.get("observed_hostname")):
                 if isinstance(value, str) and value:
-                    ioc_values.add(value)
+                    ioc_values.add(value.casefold())
             for value in (metadata.get("hostnames") or [])[:20]:
                 if isinstance(value, str) and value:
-                    ioc_values.add(value)
+                    ioc_values.add(value.casefold())
             if asset["asset_type"] == "service" and ":" in asset["asset_value"]:
-                ioc_values.add(asset["asset_value"].rsplit(":", 1)[0])
+                ioc_values.add(asset["asset_value"].rsplit(":", 1)[0].casefold())
 
         vulnerabilities = {}
         if cve_values:
@@ -151,6 +151,7 @@ def assess_external_exposure(engine, max_assets=2000):
                     FROM intelligence_correlations c
                     JOIN attack_objects a ON a.id=c.attack_object_id
                     WHERE c.ioc_id=ANY(:ioc_ids)
+                      AND a.revoked=FALSE AND a.deprecated=FALSE
                       AND a.object_type IN ('intrusion-set','threat-actor','campaign','malware','tool')
                     GROUP BY c.ioc_id
                 """), {"ioc_ids": ioc_batch}).mappings().all()
@@ -159,12 +160,12 @@ def assess_external_exposure(engine, max_assets=2000):
         assessed_at = datetime.now(timezone.utc)
         created = 0
         for asset in assets:
-            candidates = {asset["asset_value"], asset["root_domain"]}
+            candidates = {str(value).casefold() for value in (asset["asset_value"], asset["root_domain"]) if value}
             metadata = _object(asset["metadata_json"])
-            candidates.add(metadata.get("observed_hostname"))
-            candidates.update((metadata.get("hostnames") or [])[:20])
+            candidates.add(str(metadata.get("observed_hostname")).casefold() if metadata.get("observed_hostname") else None)
+            candidates.update(str(value).casefold() for value in (metadata.get("hostnames") or [])[:20] if value)
             if asset["asset_type"] == "service" and ":" in asset["asset_value"]:
-                candidates.add(asset["asset_value"].rsplit(":", 1)[0])
+                candidates.add(asset["asset_value"].rsplit(":", 1)[0].casefold())
             linked_iocs = [ioc_map[value] for value in candidates if value in ioc_map]
             linked_campaigns = sum(campaign_counts.get(row["id"], 0) for row in linked_iocs)
             score, band, confidence, coverage, factors, evidence = _score(
