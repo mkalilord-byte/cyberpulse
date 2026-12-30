@@ -1106,109 +1106,238 @@ def collect_attack():
     logging.info("MITRE ATT&CK Enterprise synced: %d objects, %d relationships",len(accepted),len(relationships))
 
 def correlate_intelligence():
-    """Rebuild evidence-backed IOC/event/ATT&CK links with explicit STIX provenance."""
+    """Rebuild evidence-backed correlations using indexed, bounded-memory matching.
+
+    Expensive matching is performed after read sessions are closed. The final
+    replacement is committed atomically, so readers never observe a partial graph.
+    """
+    started = time.monotonic()
+
+    # Snapshot source records, then release the database transaction before CPU work.
     with Session() as session:
-        iocs=session.query(IOC).all()
-        events=session.query(Event).all()
-        attack=session.query(AttackObject).filter(AttackObject.revoked.is_(False),AttackObject.deprecated.is_(False)).all()
-        relationships=session.query(AttackRelationship).filter(AttackRelationship.revoked.is_(False)).all()
-        by_stix={obj.stix_id:obj for obj in attack}
-        rel_by_pair={}
-        for rel in relationships:
-            rel_by_pair.setdefault((rel.source_ref,rel.target_ref,rel.relationship_type),[]).append(rel)
+        iocs = session.query(IOC).all()
+        events = session.query(Event).all()
+        attack = session.query(AttackObject).filter(
+            AttackObject.revoked.is_(False),
+            AttackObject.deprecated.is_(False)
+        ).all()
+        relationships = session.query(AttackRelationship).filter(
+            AttackRelationship.revoked.is_(False)
+        ).all()
+
+    by_stix = {obj.stix_id: obj for obj in attack}
+    correlations = {}
+
+    def add(key, ioc_id=None, event_id=None, attack_object_id=None,
+            correlation_type="", confidence=50, evidence=None):
+        # A dictionary both deduplicates relationship paths and bounds the
+        # final write set to unique correlation keys.
+        correlations[key] = {
+            "correlation_key": key,
+            "ioc_id": ioc_id,
+            "event_id": event_id,
+            "attack_object_id": attack_object_id,
+            "correlation_type": correlation_type,
+            "confidence": confidence,
+            "evidence": json.dumps(evidence or {}, separators=(",", ":"), ensure_ascii=False),
+        }
+
+    # Build an Aho-Corasick matcher so each event is scanned once rather than
+    # compiling and running one regular expression per IOC/event pair.
+    transitions = [{}]
+    failures = [0]
+    outputs = [[]]
+    ioc_by_id = {ioc.id: ioc for ioc in iocs}
+    for ioc in iocs:
+        value = (ioc.ioc_value or "").lower()
+        if len(value) < 6:
+            continue
+        node = 0
+        for char in value:
+            nxt = transitions[node].get(char)
+            if nxt is None:
+                nxt = len(transitions)
+                transitions[node][char] = nxt
+                transitions.append({})
+                failures.append(0)
+                outputs.append([])
+            node = nxt
+        outputs[node].append(ioc.id)
+
+    from collections import deque
+    queue = deque()
+    for node in transitions[0].values():
+        queue.append(node)
+    while queue:
+        node = queue.popleft()
+        for char, child in transitions[node].items():
+            queue.append(child)
+            fallback = failures[node]
+            while fallback and char not in transitions[fallback]:
+                fallback = failures[fallback]
+            failures[child] = transitions[fallback].get(char, 0)
+            outputs[child].extend(outputs[failures[child]])
+
+    boundary_chars = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+    event_ioc_matches = {}
+    for event in events:
+        haystack = " ".join((event.title or "", event.summary or "",
+                             event.url or "", event.external_id or ""))
+        lowered = haystack.lower()
+        node = 0
+        matched_ids = set()
+        for index, char in enumerate(lowered):
+            while node and char not in transitions[node]:
+                node = failures[node]
+            node = transitions[node].get(char, 0)
+            for ioc_id in outputs[node]:
+                value_len = len((ioc_by_id[ioc_id].ioc_value or "").lower())
+                left = index - value_len
+                right = index + 1
+                if ((left < 0 or haystack[left] not in boundary_chars) and
+                        (right >= len(haystack) or haystack[right] not in boundary_chars)):
+                    matched_ids.add(ioc_id)
+        if matched_ids:
+            event_ioc_matches[event.id] = matched_ids
+            for ioc_id in matched_ids:
+                ioc = ioc_by_id[ioc_id]
+                add(
+                    f"ioc-event:{ioc.id}:{event.id}",
+                    ioc_id=ioc.id, event_id=event.id,
+                    correlation_type="ioc_event_exact", confidence=95,
+                    evidence={"method":"exact_indicator_match",
+                              "matched_fields":["title","summary","url","external_id"],
+                              "indicator_type":ioc.ioc_type,"source":ioc.source_name,
+                              "interpretation":"Observed indicator string in event content."}
+                )
+
+    # Index ATT&CK malware/tool names and actor/campaign relationships once.
+    software_by_family = {}
+    for obj in attack:
+        if obj.object_type not in {"malware", "tool"}:
+            continue
+        try:
+            aliases = json.loads(obj.aliases or "[]")
+        except (TypeError, ValueError):
+            aliases = []
+        for name in [obj.name] + [x for x in aliases if isinstance(x, str)]:
+            normalized = name.strip().casefold()
+            if normalized:
+                software_by_family.setdefault(normalized, []).append(obj)
+
+    actors_by_software = {}
+    campaigns_by_actor = {}
+    for rel in relationships:
+        if rel.relationship_type not in {"uses", "attributed-to"}:
+            continue
+        if rel.relationship_type == "uses":
+            for software_ref, actor_ref in ((rel.target_ref, rel.source_ref),
+                                            (rel.source_ref, rel.target_ref)):
+                actor = by_stix.get(actor_ref)
+                if actor and actor.object_type == "intrusion-set":
+                    actors_by_software.setdefault(software_ref, []).append((actor, rel))
+        else:
+            for actor_ref, campaign_ref in ((rel.target_ref, rel.source_ref),
+                                            (rel.source_ref, rel.target_ref)):
+                actor = by_stix.get(actor_ref)
+                campaign = by_stix.get(campaign_ref)
+                if actor and actor.object_type == "intrusion-set" and campaign and campaign.object_type == "campaign":
+                    campaigns_by_actor.setdefault(actor_ref, []).append((campaign, rel))
+
+    for ioc in iocs:
+        family = (ioc.malware or "").strip().casefold()
+        if len(family) < 4:
+            continue
+        for software in software_by_family.get(family, []):
+            add(
+                f"ioc-attack-software:{ioc.id}:{software.id}",
+                ioc_id=ioc.id, attack_object_id=software.id,
+                correlation_type="ioc_attack_software", confidence=85,
+                evidence={"method":"exact_malware_family_name","feed_malware":ioc.malware,
+                          "matched_name":software.name,"software_stix_id":software.stix_id,
+                          "software_type":software.object_type,
+                          "interpretation":"Exact name/alias match only; does not establish that the actor operated this indicator."}
+            )
+            for actor, uses_rel in actors_by_software.get(software.stix_id, []):
+                evidence = {
+                    "method":"ioc_malware_exact_match_plus_attack_uses_relationship",
+                    "feed_malware":ioc.malware,"matched_software":software.name,
+                    "software_stix_id":software.stix_id,"actor_stix_id":actor.stix_id,
+                    "stix_relationship":{"id":uses_rel.stix_id,"type":uses_rel.relationship_type,
+                        "source_ref":uses_rel.source_ref,"target_ref":uses_rel.target_ref,
+                        "description":(uses_rel.description or "")[:1000]},
+                    "interpretation":"Contextual actor association derived from an exact malware-family match and an official ATT&CK uses relationship. Not attribution of this IOC to the actor."
+                }
+                add(
+                    f"ioc-actor-stix:{ioc.id}:{actor.id}:{software.id}:{uses_rel.id}",
+                    ioc_id=ioc.id, attack_object_id=actor.id,
+                    correlation_type="ioc_actor_stix_chain", confidence=75,
+                    evidence=evidence
+                )
+                for campaign, campaign_rel in campaigns_by_actor.get(actor.stix_id, []):
+                    campaign_evidence = {**evidence,"campaign_stix_id":campaign.stix_id,
+                        "campaign_actor_relationship":{"id":campaign_rel.stix_id,
+                            "type":campaign_rel.relationship_type,"source_ref":campaign_rel.source_ref,
+                            "target_ref":campaign_rel.target_ref,
+                            "description":(campaign_rel.description or "")[:1000]},
+                        "interpretation":"Campaign context follows ATT&CK campaign-to-group attributed-to relation plus exact IOC malware-family-to-software name/alias match. It is not proof this IOC belongs to the campaign or actor."}
+                    add(
+                        f"ioc-campaign-stix:{ioc.id}:{campaign.id}:{actor.id}:{software.id}:{campaign_rel.id}",
+                        ioc_id=ioc.id, attack_object_id=campaign.id,
+                        correlation_type="ioc_campaign_stix_chain", confidence=70,
+                        evidence=campaign_evidence
+                    )
+
+    # Index ATT&CK CVE references, then join by CVE instead of scanning every
+    # ATT&CK description for every event.
+    attack_by_cve = {}
+    for obj in attack:
+        if obj.object_type not in {"malware","tool","attack-pattern","intrusion-set","campaign"}:
+            continue
+        for cve in set(re.findall(r"\bCVE-\d{4}-\d{4,}\b", obj.description or "", re.IGNORECASE)):
+            attack_by_cve.setdefault(cve.upper(), []).append(obj)
+
+    for event in events:
+        event_text = " ".join((event.title or "", event.summary or "", event.external_id or ""))
+        event_cves = {value.upper() for value in re.findall(
+            r"\bCVE-\d{4}-\d{4,}\b", event_text, re.IGNORECASE)}
+        if not event_cves:
+            continue
+        full_event_text = " ".join((event.title or "", event.summary or "",
+                                    event.url or "", event.external_id or ""))
+        matched_iocs = event_ioc_matches.get(event.id, set())
+        for cve in event_cves:
+            for obj in attack_by_cve.get(cve, []):
+                add(
+                    f"event-attack-cve:{event.id}:{obj.id}:{cve}",
+                    event_id=event.id, attack_object_id=obj.id,
+                    correlation_type="event_attack_cve", confidence=90,
+                    evidence={"method":"explicit_cve_overlap","cve":cve,
+                              "interpretation":"Same CVE explicitly appears in event content and ATT&CK object description."}
+                )
+                for ioc_id in matched_iocs:
+                    ioc = ioc_by_id[ioc_id]
+                    add(
+                        f"ioc-event-cve-attack:{ioc.id}:{event.id}:{obj.id}:{cve}",
+                        ioc_id=ioc.id, event_id=event.id, attack_object_id=obj.id,
+                        correlation_type="ioc_event_cve_attack", confidence=95,
+                        evidence={"method":"exact_ioc_and_cve_overlap","cve":cve,
+                                  "interpretation":"Exact IOC and CVE appear in the same event; CVE also appears in ATT&CK description."}
+                    )
+
+    # Replace the graph atomically. No database transaction is held while
+    # Python performs the expensive matching above.
+    rows = list(correlations.values())
+    with Session() as session:
         session.query(IntelligenceCorrelation).delete(synchronize_session=False)
-        created=0
-        for ioc in iocs:
-            value=ioc.ioc_value or ""
-            if len(value)>=6:
-                pattern=re.compile(r"(?<![A-Za-z0-9._-])"+re.escape(value)+r"(?![A-Za-z0-9._-])",re.IGNORECASE)
-                for event in events:
-                    haystack=" ".join((event.title or "",event.summary or "",event.url or "",event.external_id or ""))
-                    if pattern.search(haystack):
-                        session.add(IntelligenceCorrelation(correlation_key=f"ioc-event:{ioc.id}:{event.id}",
-                            ioc_id=ioc.id,event_id=event.id,correlation_type="ioc_event_exact",confidence=95,
-                            evidence=json.dumps({"method":"exact_indicator_match","matched_fields":["title","summary","url","external_id"],
-                                "indicator_type":ioc.ioc_type,"source":ioc.source_name,"interpretation":"Observed indicator string in event content."})))
-                        created+=1
-            family=(ioc.malware or "").strip().casefold()
-            if not family or len(family)<4:continue
-            matched_software=[]
-            for obj in attack:
-                if obj.object_type not in {"malware","tool"}:continue
-                try: aliases=json.loads(obj.aliases or "[]")
-                except (TypeError,ValueError):aliases=[]
-                names=[obj.name]+[x for x in aliases if isinstance(x,str)]
-                exact=[name for name in names if name.strip().casefold()==family]
-                if not exact:continue
-                matched_software.append(obj)
-                session.add(IntelligenceCorrelation(correlation_key=f"ioc-attack-software:{ioc.id}:{obj.id}",
-                    ioc_id=ioc.id,attack_object_id=obj.id,correlation_type="ioc_attack_software",confidence=85,
-                    evidence=json.dumps({"method":"exact_malware_family_name","feed_malware":ioc.malware,
-                        "matched_name":exact[0],"software_stix_id":obj.stix_id,"software_type":obj.object_type,
-                        "interpretation":"Exact name/alias match only; does not establish that the actor operated this indicator."})))
-                created+=1
-            for software in matched_software:
-                actor_links=[]
-                for rel in relationships:
-                    if rel.relationship_type!="uses":continue
-                    actor_ref=rel.source_ref if rel.target_ref==software.stix_id else rel.target_ref if rel.source_ref==software.stix_id else None
-                    actor=by_stix.get(actor_ref) if actor_ref else None
-                    if actor and actor.object_type=="intrusion-set":
-                        actor_links.append((actor,rel))
-                for actor,uses_rel in actor_links:
-                    evidence={"method":"ioc_malware_exact_match_plus_attack_uses_relationship",
-                        "feed_malware":ioc.malware,"matched_software":software.name,
-                        "software_stix_id":software.stix_id,"actor_stix_id":actor.stix_id,
-                        "stix_relationship":{"id":uses_rel.stix_id,"type":uses_rel.relationship_type,
-                            "source_ref":uses_rel.source_ref,"target_ref":uses_rel.target_ref,
-                            "description":uses_rel.description[:1000]},
-                        "interpretation":"Contextual actor association derived from an exact malware-family match and an official ATT&CK uses relationship. Not attribution of this IOC to the actor."}
-                    session.add(IntelligenceCorrelation(correlation_key=f"ioc-actor-stix:{ioc.id}:{actor.id}:{software.id}:{uses_rel.id}",
-                        ioc_id=ioc.id,attack_object_id=actor.id,correlation_type="ioc_actor_stix_chain",confidence=75,
-                        evidence=json.dumps(evidence)))
-                    created+=1
-                    for rel in relationships:
-                        if rel.relationship_type!="attributed-to":continue
-                        campaign_ref=rel.source_ref if rel.target_ref==actor.stix_id else rel.target_ref if rel.source_ref==actor.stix_id else None
-                        campaign=by_stix.get(campaign_ref) if campaign_ref else None
-                        if not campaign or campaign.object_type!="campaign":continue
-                        campaign_evidence={**evidence,"campaign_stix_id":campaign.stix_id,
-                            "campaign_actor_relationship":{"id":rel.stix_id,"type":rel.relationship_type,
-                                "source_ref":rel.source_ref,"target_ref":rel.target_ref,
-                                "description":rel.description[:1000]},
-                            "interpretation":"Campaign context follows ATT&CK campaign-to-group attributed-to relation plus exact IOC malware-family-to-software name/alias match. It is not proof this IOC belongs to the campaign or actor."}
-                        session.add(IntelligenceCorrelation(correlation_key=f"ioc-campaign-stix:{ioc.id}:{campaign.id}:{actor.id}:{software.id}:{rel.id}",
-                            ioc_id=ioc.id,attack_object_id=campaign.id,correlation_type="ioc_campaign_stix_chain",confidence=70,
-                            evidence=json.dumps(campaign_evidence)))
-                        created+=1
-        for event in events:
-            text_value=" ".join((event.title or "",event.summary or "",event.external_id or ""))
-            cves=set(re.findall(r"\bCVE-\d{4}-\d{4,}\b",text_value,re.IGNORECASE))
-            if not cves:continue
-            event_text=" ".join((event.title or "",event.summary or "",event.url or "",event.external_id or ""))
-            for obj in attack:
-                if obj.object_type not in {"malware","tool","attack-pattern","intrusion-set","campaign"}:continue
-                refs=set(re.findall(r"\bCVE-\d{4}-\d{4,}\b",obj.description or "",re.IGNORECASE))
-                for cve in cves & refs:
-                    session.add(IntelligenceCorrelation(correlation_key=f"event-attack-cve:{event.id}:{obj.id}:{cve.upper()}",
-                        event_id=event.id,attack_object_id=obj.id,correlation_type="event_attack_cve",confidence=90,
-                        evidence=json.dumps({"method":"explicit_cve_overlap","cve":cve.upper(),
-                            "interpretation":"Same CVE explicitly appears in event content and ATT&CK object description."})))
-                    created+=1
-                    for ioc in iocs:
-                        indicator=ioc.ioc_value or ""
-                        if len(indicator)<6:continue
-                        if re.search(r"(?<![A-Za-z0-9._-])"+re.escape(indicator)+r"(?![A-Za-z0-9._-])",event_text,re.IGNORECASE):
-                            key=f"ioc-event-cve-attack:{ioc.id}:{event.id}:{obj.id}:{cve.upper()}"
-                            session.add(IntelligenceCorrelation(correlation_key=key,ioc_id=ioc.id,event_id=event.id,
-                                attack_object_id=obj.id,correlation_type="ioc_event_cve_attack",confidence=95,
-                                evidence=json.dumps({"method":"exact_ioc_and_cve_overlap","cve":cve.upper(),
-                                    "interpretation":"Exact IOC and CVE appear in the same event; CVE also appears in ATT&CK description."})))
-                            created+=1
+        for offset in range(0, len(rows), 1000):
+            session.bulk_insert_mappings(IntelligenceCorrelation, rows[offset:offset + 1000])
         session.commit()
-    logging.info("Evidence-backed intelligence correlation rebuild completed: %d links",created)
 
-
+    logging.info(
+        "Evidence-backed intelligence correlation rebuild completed: %d links in %.2fs",
+        len(rows), time.monotonic() - started
+    )
 
 def collect_taxii():
     discovery=os.getenv("TAXII_DISCOVERY_URL","").strip()
