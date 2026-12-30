@@ -25,8 +25,8 @@ export default function CampaignAlertCenter(){
   <div className="toolbar"><div><h3>Proactive Alert Center</h3><p>Unified vulnerability, IOC and campaign alerts with evidence provenance and per-channel delivery telemetry.</p></div><button onClick={load}>Refresh alerts</button></div>
   {error&&<p className="analystError">{error}</p>}
   <div className="alertCenterStats">
-   <div><b>{summary?.total??0}</b><span>STORED ALERTS</span></div><div><b>{summary?.critical??0}</b><span>CRITICAL</span></div>
-   <div><b>{summary?.high??0}</b><span>HIGH</span></div><div><b>{summary?.last_24h??0}</b><span>LAST 24 HOURS</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{summary?.total??0}</b><span>STORED ALERTS</span></button><button type="button" className="kpiDrilldown" onClick={()=>setSeverityFilter("critical")}><b>{summary?.critical??0}</b><span>CRITICAL</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>setSeverityFilter("high")}><b>{summary?.high??0}</b><span>HIGH</span></button><button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{summary?.last_24h??0}</b><span>LAST 24 HOURS</span></button>
    <div><b>{pending}</b><span>PENDING / FAILED</span></div><div><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></div>
   </div>
   <div className="alertFilters">
