@@ -11,7 +11,7 @@ from fastapi import FastAPI, Depends, Query, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_, text
 from sqlalchemy.orm import Session
-from .db import SessionLocal
+from .db import SessionLocal, engine
 from .models import Event, CollectorRun, CollectorRuntime, AttackObject, AttackRelationship, IOC, IOCSourceObservation, IntelligenceCorrelation
 from .ioc_lifecycle import classify_ioc_lifecycle
 from .intelligence import router as intelligence_router
@@ -38,7 +38,17 @@ async def lifespan(app: FastAPI):
     backend_dir = Path(__file__).resolve().parents[1]
     migration_config = Config(str(backend_dir / "alembic.ini"))
     migration_config.set_main_option("script_location", str(backend_dir / "migrations"))
-    command.upgrade(migration_config, "head")
+    # Multiple API workers or test clients can start together. Serialize the
+    # migration owner so concurrent startups cannot apply the same revision.
+    if engine.dialect.name == "postgresql":
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as lock_connection:
+            lock_connection.execute(text("SELECT pg_advisory_lock(7410923)"))
+            try:
+                command.upgrade(migration_config, "head")
+            finally:
+                lock_connection.execute(text("SELECT pg_advisory_unlock(7410923)"))
+    else:
+        command.upgrade(migration_config, "head")
     yield
 
 app = FastAPI(title="CyberPulse API", version="0.5.0", lifespan=lifespan)
