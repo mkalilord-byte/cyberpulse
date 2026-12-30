@@ -217,11 +217,12 @@ def investigation_timeline(
     limit: int = Query(100, ge=1, le=300),
     db: Session = Depends(get_db),
 ):
-    """Evidence timeline composed from source events and IOC source observations."""
+    """Evidence timeline composed from source events, IOC observations and STIX relationships."""
     if not any((q and q.strip(), ioc_id, stix_id)):
         raise HTTPException(status_code=422, detail="Provide q, ioc_id or stix_id to scope the timeline")
     events = []
     observations = []
+    framework_relationships = []
     if ioc_id:
         if db.get(IOC, ioc_id) is None:
             raise HTTPException(status_code=404, detail="IOC not found")
@@ -243,6 +244,10 @@ def investigation_timeline(
         links = db.scalars(select(IntelligenceCorrelation).where(
             IntelligenceCorrelation.attack_object_id == entity.id
         ).limit(500)).all()
+        framework_relationships = db.scalars(select(AttackRelationship).where(
+            AttackRelationship.revoked.is_(False),
+            or_(AttackRelationship.source_ref == stix_id, AttackRelationship.target_ref == stix_id),
+        ).order_by(AttackRelationship.modified_at.desc().nullslast()).limit(limit)).all()
         event_ids = sorted({link.event_id for link in links if link.event_id})
         ioc_ids = sorted({link.ioc_id for link in links if link.ioc_id})
         if event_ids:
@@ -285,6 +290,13 @@ def investigation_timeline(
         "source": item.source_name, "url": item.reference, "event_id": None,
         "ioc_id": item.ioc_id, "confidence": item.confidence,
     } for item in observations)
+    items.extend({
+        "timestamp": rel.modified_at, "kind": "stix_relationship",
+        "title": f"Published framework relationship: {rel.relationship_type}",
+        "detail": f"{rel.source_ref} -> {rel.target_ref}. {rel.description or ''}".strip(),
+        "source": "MITRE ATT&CK / TAXII STIX", "url": None,
+        "event_id": None, "ioc_id": None, "confidence": None,
+    } for rel in framework_relationships)
     items.sort(key=lambda item: item["timestamp"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     return {
         "query": q, "ioc_id": ioc_id, "stix_id": stix_id,
