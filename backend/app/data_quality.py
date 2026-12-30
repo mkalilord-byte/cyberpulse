@@ -7,22 +7,25 @@ _DIMENSIONS = (
     ("ioc_scoring_coverage", "iocs_scoring_coverage", 20.0),
     ("ioc_freshness_coverage", "iocs_freshness_coverage", 15.0),
 )
+_TOTAL_WEIGHT = 100.0
 
 
 def assess_data_quality(metrics, sources):
-    """Return a transparent, coverage-based quality score and actionable findings.
+    """Return a weighted coverage score and disclose how much evidence was measurable.
 
-    Missing dimensions are excluded rather than treated as zero. Intentionally skipped
-    and not-yet-run sources do not reduce source availability.
+    Missing dimensions are excluded from the score but reduce measurement coverage.
+    Intentionally skipped and not-yet-run sources do not reduce source availability.
     """
     dimensions = {}
     weighted_values = []
     total_weight = 0.0
     findings = []
+    unassessed = []
 
     for name, metric_key, weight in _DIMENSIONS:
         value = metrics.get(metric_key)
         if value is None:
+            unassessed.append(name)
             continue
         score = max(0.0, min(100.0, float(value)))
         dimensions[name] = round(score, 1)
@@ -53,16 +56,30 @@ def assess_data_quality(metrics, sources):
                     "source": item.get("name"),
                     "message": f"Source {item.get('name')} is {item.get('status')}.",
                 })
+    else:
+        unassessed.append("source_availability")
 
+    coverage = round(100.0 * total_weight / _TOTAL_WEIGHT, 1)
     if not weighted_values or total_weight <= 0:
-        return {"score": None, "band": "unassessed", "dimensions": dimensions, "findings": findings}
+        return {
+            "score": None, "band": "unassessed", "coverage_percent": coverage,
+            "assessed_dimensions": 0, "unassessed_dimensions": unassessed,
+            "dimensions": dimensions, "findings": findings,
+            "method": "weighted observed coverage; unavailable dimensions excluded from score",
+        }
 
     score = sum(value * weight for value, weight in weighted_values) / total_weight
-    band = "excellent" if score >= 95 else "good" if score >= 85 else "fair" if score >= 70 else "degraded"
+    if coverage < 50.0:
+        band = "provisional"
+    else:
+        band = "excellent" if score >= 95 else "good" if score >= 85 else "fair" if score >= 70 else "degraded"
     return {
         "score": round(score, 1),
         "band": band,
+        "coverage_percent": coverage,
+        "assessed_dimensions": len(weighted_values),
+        "unassessed_dimensions": unassessed,
         "dimensions": dimensions,
         "findings": findings,
-        "method": "weighted observed coverage; unavailable dimensions excluded",
+        "method": "weighted observed coverage; unavailable dimensions excluded from score",
     }
