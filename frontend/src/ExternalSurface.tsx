@@ -1,15 +1,17 @@
 import {useCallback,useEffect,useState} from 'react';
 
-type Summary={total_assets:number;total_observations:number;scored_assets:number;by_type:Record<string,number>;by_organization:Record<string,number>;last_observed_at:string|null;shodan_assets:number;collection_mode:string};
+type Summary={total_assets:number;total_observations:number;scored_assets:number;assessment_snapshots:number;risk_bands:Record<string,number>;by_type:Record<string,number>;by_organization:Record<string,number>;last_observed_at:string|null;shodan_assets:number;collection_mode:string};
 type Asset={id:number;asset_key:string;organization:string;root_domain:string|null;asset_type:string;asset_value:string;source:string;source_url:string|null;first_seen:string;last_seen:string;status:string;confidence:number;exposure_score:number|null;exposure_band:string;metadata:Record<string,unknown>};
 type Observation={id:number;observed_at:string;source:string;type:string;evidence:Record<string,unknown>;source_url:string|null};
-type Detail={asset:Asset;observations:Observation[];related_cves:string[];related_vulnerabilities:{id:number;cve:string;title:string;source:string;cvss:number|null;epss:number|null;kev_date_added:string|null;url:string}[];related_iocs:{id:number;ioc:string;type:string;reputation_score:number|null;confidence_score:number|null;source:string;reference:string|null}[];related_campaigns:{name:string;object_type:string;stix_id:string;confidence:number;relationship:string;evidence:string}[]};
+type Assessment={id:number;asset_id:number;assessed_at:string;risk_score:number;risk_band:string;confidence:number;coverage_percent:number;factors:Record<string,number>;evidence:Record<string,unknown>};
+type Detail={asset:Asset;assessment:Assessment|null;observations:Observation[];related_cves:string[];related_vulnerabilities:{id:number;cve:string;title:string;source:string;cvss:number|null;epss:number|null;kev_date_added:string|null;url:string}[];related_iocs:{id:number;ioc:string;type:string;reputation_score:number|null;confidence_score:number|null;source:string;reference:string|null}[];related_campaigns:{name:string;object_type:string;stix_id:string;confidence:number;relationship:string;evidence:string}[]};
 type Organization={organization:string;asset_count:number;subdomains:number;certificates:number;ips:number;services:number;last_seen:string|null};
 const API='/api/surface';
 const date=(v:string|null|undefined)=>v?new Date(v).toLocaleString():'Not available';
 export default function ExternalSurface(){
  const [summary,setSummary]=useState<Summary|null>(null),[assets,setAssets]=useState<Asset[]>([]);
  const [organizations,setOrganizations]=useState<Organization[]>([]);
+ const [priorities,setPriorities]=useState<{asset:Asset;assessment:Assessment}[]>([]);
  const [selectedOrg,setSelectedOrg]=useState(''),[query,setQuery]=useState(''),[type,setType]=useState('all');
  const [selected,setSelected]=useState<Detail|null>(null),[timeline,setTimeline]=useState<Observation[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
@@ -19,12 +21,12 @@ export default function ExternalSurface(){
    if(query.trim())params.set('q',query.trim());
    if(type!=='all')params.set('asset_type',type);
    if(selectedOrg)params.set('organization',selectedOrg);
-   const [s,a,o,t]=await Promise.all([
+   const [s,a,o,t,p]=await Promise.all([
     fetch(API+'/summary'),fetch(API+'/assets?'+params.toString()),fetch(API+'/organizations'),
-    fetch(API+'/timeline?limit=80'+(selectedOrg?'&organization='+encodeURIComponent(selectedOrg):''))]);
-   if(!s.ok||!a.ok||!o.ok||!t.ok)throw new Error('External surface API unavailable');
-   const [sd,ad,od,td]=await Promise.all([s.json(),a.json(),o.json(),t.json()]);
-   setSummary(sd);setAssets(ad.items||[]);setOrganizations(od.items||[]);setTimeline(td.items||[]);
+    fetch(API+'/timeline?limit=80'+(selectedOrg?'&organization='+encodeURIComponent(selectedOrg):'')),fetch(API+'/prioritization?limit=12'+(selectedOrg?'&organization='+encodeURIComponent(selectedOrg):''))]);
+   if(!s.ok||!a.ok||!o.ok||!t.ok||!p.ok)throw new Error('External surface API unavailable');
+   const [sd,ad,od,td,pd]=await Promise.all([s.json(),a.json(),o.json(),t.json(),p.json()]);
+   setSummary(sd);setAssets(ad.items||[]);setOrganizations(od.items||[]);setTimeline(td.items||[]);setPriorities(pd.items||[]);
    if(!selectedOrg&&od.items?.length)setSelectedOrg(od.items[0].organization);
    setError('');
   }catch(e){setError(e instanceof Error?e.message:'Unable to load external surface intelligence')}
@@ -55,6 +57,16 @@ export default function ExternalSurface(){
    <select aria-label="Organization profile" value={selectedOrg} onChange={e=>{setSelectedOrg(e.target.value);setSelected(null)}}><option value="">All organizations</option>{organizations.map(o=><option key={o.organization} value={o.organization}>{o.organization}</option>)}</select>
    <select aria-label="Asset type" value={type} onChange={e=>setType(e.target.value)}><option value="all">All asset types</option><option value="domain">Domains</option><option value="subdomain">Subdomains</option><option value="certificate">Certificates</option><option value="ip">IP addresses</option><option value="service">Services</option><option value="nameserver">Nameservers</option></select>
   </div>
+  <div className="surfacePanel surfacePriorities">
+   <div className="toolbar"><div><h3>Threat-informed exposure priorities</h3><p>Evidence-weighted triage using CVSS, EPSS, CISA KEV, passive service exposure, IOC reputation and ATT&amp;CK context.</p></div><span className="correlationTotal">{summary?.assessment_snapshots?.toLocaleString()||0} ASSESSMENTS</span></div>
+   {priorities.length?<div className="surfacePriorityList">{priorities.map(item=><button key={item.asset.id} className="surfacePriority" onClick={()=>void openAsset(item.asset.id)}>
+    <span><b>{item.asset.asset_value}</b><small>{item.asset.organization} · {item.asset.asset_type}</small></span>
+    <strong className={'surfaceRiskBand band-'+item.assessment.risk_band}>{item.assessment.risk_band.replaceAll('_',' ').toUpperCase()}</strong>
+    <span className="surfacePriorityScore">{item.assessment.risk_score.toFixed(1)}<small>score</small></span>
+    <span className="surfacePriorityCoverage">{item.assessment.coverage_percent.toFixed(0)}%<small>coverage</small></span>
+   </button>)}</div>:<p className="empty">No exposure assessments yet. Configure an authorized scope and allow the collector to complete a cycle.</p>}
+   <p className="attackFoot">A provisional or insufficient-evidence result is not a low-risk verdict. CVE references from passive providers are not proof that the observed software version is vulnerable.</p>
+  </div>
   <div className="surfaceLayout">
    <div className="surfaceAssetList">
     <div className="surfaceListHeader"><b>Observed assets</b><span>{assets.length} shown · max 250</span></div>
@@ -67,6 +79,12 @@ export default function ExternalSurface(){
    <aside className="surfaceInspector">
     {selected?<><div className="surfaceDetailTitle"><span>{selected.asset.asset_type.toUpperCase()}</span><h4>{selected.asset.asset_value}</h4><small>{selected.asset.organization} · {selected.asset.source}</small></div>
      <div className="surfaceDetailGrid"><div><b>{selected.asset.confidence}%</b><span>CONFIDENCE</span></div><div><b>{selected.asset.exposure_score===null?'—':selected.asset.exposure_score.toFixed(0)}</b><span>EXPOSURE SIGNAL</span></div></div>
+     {selected.assessment&&<div className="surfaceAssessment">
+      <h5>Threat-informed assessment</h5>
+      <div className="surfaceAssessmentTop"><b>{selected.assessment.risk_score.toFixed(1)}/100</b><strong className={'surfaceRiskBand band-'+selected.assessment.risk_band}>{selected.assessment.risk_band.replaceAll('_',' ').toUpperCase()}</strong></div>
+      <p>Confidence {selected.assessment.confidence}% · Evidence coverage {selected.assessment.coverage_percent}% · Assessed {date(selected.assessment.assessed_at)}</p>
+      <div className="surfaceFactors">{Object.entries(selected.assessment.factors).map(([key,value])=><div key={key}><span>{key.replaceAll('_',' ')}</span><b>{value.toFixed(1)}</b></div>)}</div>
+     </div>}
      {selected.asset.root_domain&&<p>Root domain: <b>{selected.asset.root_domain}</b></p>}
      {selected.asset.metadata.registrar&&<p>Registrar: {String(selected.asset.metadata.registrar)}</p>}
      {Array.isArray(selected.asset.metadata.nameservers)&&<p>Nameservers: {(selected.asset.metadata.nameservers as string[]).join(', ')}</p>}
