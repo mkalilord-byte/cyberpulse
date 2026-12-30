@@ -40,6 +40,11 @@ with TestClient(app) as client:
     assert early_warning.json().get("latest") is None, early_warning.json()
     entity_warning = client.get("/api/fusion/early-warning/entities")
     assert entity_warning.status_code == 200, entity_warning.text
+    surface_summary = client.get("/api/surface/summary")
+    assert surface_summary.status_code == 200, surface_summary.text
+    assert surface_summary.json()["total_assets"] == 0
+    assert client.get("/api/surface/assets").status_code == 200
+    assert client.get("/api/surface/organizations").status_code == 200
 
     # Exercise public watchlist reads and token-protected administration.
     watchlist_read = client.get("/api/watchlists")
@@ -83,6 +88,16 @@ with TestClient(app) as client:
                 confidence=75, first_seen=now - timedelta(days=5), last_seen=now - timedelta(days=1),
                 reference="https://urlhaus.abuse.ch/", metadata_json='{"feed":"URLhaus"}'),
         ])
+        surface_asset = models.ExternalSurfaceAsset(
+            asset_key="ci:domain:example.org", organization="CI Org", root_domain="example.org",
+            asset_type="domain", asset_value="example.org", source_name="RDAP",
+            source_url="https://rdap.org/domain/example.org", first_seen=now, last_seen=now,
+            status="active", confidence=90, metadata_json='{"registrar":"CI"}')
+        db.add(surface_asset)
+        db.flush()
+        db.add(models.ExternalSurfaceObservation(asset_id=surface_asset.id, observed_at=now,
+            source_name="RDAP", observation_type="rdap_domain_registration", fingerprint="a"*64,
+            evidence_json='{"domain":"example.org"}', source_url="https://rdap.org/domain/example.org"))
         db.commit()
     lifecycle_summary = client.get("/api/iocs/lifecycle/summary")
     assert lifecycle_summary.status_code == 200, lifecycle_summary.text
@@ -98,6 +113,16 @@ with TestClient(app) as client:
     assert source_evidence.json()["source_count"] == 2, source_evidence.json()
     assert {x["source"] for x in source_evidence.json()["sources"]} == {"ThreatFox", "URLhaus"}
     assert source_evidence.json()["provenance_complete"] is True
+    surface_assets = client.get("/api/surface/assets?organization=CI%20Org")
+    assert surface_assets.status_code == 200 and surface_assets.json()["count"] == 1
+    surface_asset_id = surface_assets.json()["items"][0]["id"]
+    surface_detail = client.get(f"/api/surface/assets/{surface_asset_id}")
+    assert surface_detail.status_code == 200 and surface_detail.json()["asset"]["asset_value"] == "example.org"
+    assert surface_detail.json()["observations"][0]["type"] == "rdap_domain_registration"
+    surface_profile = client.get("/api/surface/organizations/CI%20Org")
+    assert surface_profile.status_code == 200 and surface_profile.json()["asset_count"] == 1
+    surface_timeline = client.get("/api/surface/timeline?organization=CI%20Org")
+    assert surface_timeline.status_code == 200 and surface_timeline.json()["count"] == 1
     quality_report = client.get("/api/intelligence/data-quality")
     assert quality_report.status_code == 200, quality_report.text
     assert quality_report.json()["ioc_scoring"]["scored"] >= 0
@@ -219,7 +244,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261230_0005", revision
+    assert revision == "20261230_0006", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -228,6 +253,7 @@ with clean_engine.connect() as connection:
         "alert_channel_deliveries", "strategic_risk_snapshots", "risk_delta_states",
         "early_warning_snapshots", "early_warning_entity_states", "ioc_source_observations",
         "watchlists", "watchlist_items", "watchlist_alerts",
+        "external_surface_assets", "external_surface_observations",
     }
     assert expected <= tables, sorted(expected - tables)
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
@@ -246,7 +272,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin:
     admin.execute(f'CREATE DATABASE "{legacy_database}"')
 
 legacy_engine = create_engine(legacy_url, pool_pre_ping=True)
-legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts"}
+legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations"}
 Base.metadata.create_all(bind=legacy_engine,
     tables=[table for table in Base.metadata.sorted_tables if table.name not in legacy_excluded_tables],
     checkfirst=True)
@@ -320,7 +346,8 @@ with legacy_engine.connect() as connection:
             "nvd_status", "nvd_published_at", "nvd_last_modified", "kev_date_added",
             "kev_due_date", "kev_required_action", "kev_ransomware_use"} <= event_columns
     legacy_tables = set(inspect(connection).get_table_names())
-    assert {"watchlists", "watchlist_items", "watchlist_alerts"} <= legacy_tables
+    assert {"watchlists", "watchlist_items", "watchlist_alerts",
+            "external_surface_assets", "external_surface_observations"} <= legacy_tables
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
     assert {"correlation_key", "priority_score", "priority_band", "priority_reasons",
             "occurrences", "first_seen_at", "last_seen_at", "updated_at"} <= alert_columns

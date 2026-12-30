@@ -836,3 +836,46 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .watchlistAlertList pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:rgba(0,0,0,.18);padding:10px;border-radius:6px}
 @media(max-width:850px){.watchlistColumns{grid-template-columns:1fr}}
 @media(max-width:560px){.watchlistAdminKey{grid-template-columns:1fr}.watchlistAdminKey small{grid-column:auto}.watchlistSelectedHead{flex-direction:column}}
+
+
+/* Phase 11 — passive external attack surface intelligence */
+.surfaceWorkspace{display:grid;gap:14px}
+.surfaceStats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px}
+.surfaceStats>div,.surfaceDetailGrid>div{background:#0d1726;border:1px solid #1b2b40;border-radius:9px;padding:13px;min-width:0}
+.surfaceStats b,.surfaceDetailGrid b{display:block;font-size:23px;overflow-wrap:anywhere}
+.surfaceStats span,.surfaceDetailGrid span{display:block;margin-top:5px;color:#8296ac;font:9px 'DM Mono',monospace;letter-spacing:.07em}
+.surfaceSources{display:flex;gap:8px;flex-wrap:wrap}
+.surfaceSources span{font:9px 'DM Mono',monospace;color:#91a5bc;border:1px solid #263a50;border-radius:6px;padding:7px 9px;background:#0d1726}
+.surfaceControls{display:grid;grid-template-columns:minmax(220px,2fr) minmax(170px,1fr) minmax(150px,1fr);gap:9px}
+.surfaceControls input,.surfaceControls select{min-width:0;background:#101d2d;border:1px solid #263a50;color:#dce7f3;border-radius:7px;padding:10px 12px;font:12px Manrope,sans-serif}
+.surfaceLayout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(320px,.9fr);gap:12px;align-items:start}
+.surfaceAssetList,.surfaceInspector,.surfacePanel{min-width:0;background:#0d1726;border:1px solid #1b2b40;border-radius:10px;padding:14px}
+.surfaceListHeader{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:12px}
+.surfaceListHeader span{color:#8296ac;font:9px 'DM Mono',monospace}
+.surfaceAsset{display:grid;gap:7px;width:100%;text-align:left;color:#e8eef8;background:transparent;border:1px solid #1b2b40;border-radius:8px;padding:11px;margin:0 0 7px;cursor:pointer}
+.surfaceAsset:hover,.surfaceAsset.selected{border-color:#4bcac4;background:#102234}
+.surfaceAssetTop{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.surfaceAssetTop b{font-size:12px;overflow-wrap:anywhere}
+.surfaceAssetTop i{font-style:normal;font:9px 'DM Mono',monospace;color:#5ed4cb;white-space:nowrap}
+.surfaceAssetMeta{font:9px 'DM Mono',monospace;color:#8296ac}
+.surfaceAssetBottom{display:flex;flex-wrap:wrap;gap:6px 12px;color:#6f849b;font:9px 'DM Mono',monospace}
+.surfaceInspector{position:sticky;top:14px;max-height:calc(100vh - 130px);overflow:auto}
+.surfaceDetailTitle>span{font:9px 'DM Mono',monospace;color:#59d1c9}
+.surfaceDetailTitle h4{font-size:16px;overflow-wrap:anywhere;margin:8px 0}
+.surfaceDetailTitle small{color:#8296ac;font:9px 'DM Mono',monospace}
+.surfaceDetailGrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:13px 0}
+.surfaceInspector>p{font-size:11px;color:#a6b6c8;line-height:1.55;overflow-wrap:anywhere}
+.surfaceInspector h5{margin:19px 0 8px;font-size:11px;color:#d9e5f1}
+.surfaceInspector>a,.surfaceRelated a,.surfaceTimeline a{color:#55d1cb;text-decoration:none;font:9px 'DM Mono',monospace}
+.surfaceRelated{display:grid;gap:5px;padding:9px 0;border-top:1px solid #1b2b40}
+.surfaceRelated b{font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+.surfaceRelated small{font:9px 'DM Mono',monospace;color:#8296ac;overflow-wrap:anywhere}
+.surfaceTimeline{display:grid;gap:0}
+.surfaceTimeline>div{display:grid;gap:4px;padding:9px 0;border-top:1px solid #1b2b40}
+.surfaceTimeline b{font-size:10px}
+.surfaceTimeline small{font:9px 'DM Mono',monospace;color:#8296ac}
+.surfacePanel .toolbar{margin:0 0 10px}
+.surfaceTimelineRow{display:grid;grid-template-columns:1fr 1fr 1.4fr auto;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #1b2b40;font-size:10px}
+.surfaceTimelineRow b{color:#5ed4cb}.surfaceTimelineRow span,.surfaceTimelineRow small{font:9px 'DM Mono',monospace;color:#8296ac}.surfaceTimelineRow strong{overflow-wrap:anywhere}
+@media(max-width:950px){.surfaceStats{grid-template-columns:repeat(3,minmax(0,1fr))}.surfaceLayout{grid-template-columns:1fr}.surfaceInspector{position:static;max-height:none}}
+@media(max-width:600px){.surfaceControls{grid-template-columns:1fr}.surfaceStats{grid-template-columns:repeat(2,minmax(0,1fr))}.surfaceTimelineRow{grid-template-columns:1fr 1fr}.surfaceTimelineRow strong{grid-column:1/-1}}
