@@ -183,7 +183,7 @@ def add_watchlist_item(watchlist_id: int, payload: WatchlistItemCreate, db: Sess
     return item_payload(row)
 
 
-@router.delete("/{watchlist_id}/items/{item_id}", status_code=204, dependencies=[Depends(require_write_token)])
+@router.delete("/{watchlist_id}/items/{item_id}", status_code=200, dependencies=[Depends(require_write_token)])
 def delete_watchlist_item(watchlist_id: int, item_id: int, db: Session = Depends(get_db)):
     row = db.scalar(select(WatchlistItem).where(
         WatchlistItem.id == item_id, WatchlistItem.watchlist_id == watchlist_id))
@@ -194,7 +194,7 @@ def delete_watchlist_item(watchlist_id: int, item_id: int, db: Session = Depends
     if watchlist:
         watchlist.updated_at = datetime.now(timezone.utc)
     db.commit()
-    return None
+    return {"deleted": True}
 
 
 @router.post("/alerts/{alert_id}/acknowledge", dependencies=[Depends(require_write_token)])
