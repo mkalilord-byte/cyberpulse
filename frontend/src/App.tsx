@@ -26,6 +26,20 @@ type ThreatActor={stix_id:string;id:string|null;name:string;description:string;u
 type Campaign={stix_id:string;id:string|null;name:string;description:string;url:string|null;related_intelligence:{type:string;name:string;external_id:string|null;url:string|null;relationship:string}[];relationship_count:number;modified_at:string|null};
 type Correlation={id:number;type:string;confidence:number;evidence:string;ioc:string|null;ioc_type:string|null;malware:string|null;event_title:string|null;event_url:string|null;event_source:string|null;attack_name:string|null;attack_id:string|null;attack_type:string|null;attack_url:string|null};
 type CorrelationSummary={total:number;by_type:Record<string,number>};
+const navigationGroups=[
+ {id:'intelligence',label:'INTELLIGENCE',icon:'◈',items:[
+  {id:'feed',label:'Threat Feed',icon:'◉'},{id:'attack',label:'ATT&CK & Actors',icon:'⌘'},{id:'iocs',label:'IOC Intelligence',icon:'⌁'},{id:'graph',label:'Intelligence Graph',icon:'⌘'},{id:'correlations',label:'Correlations',icon:'⇄'},{id:'correlationquality',label:'Correlation Quality',icon:'◈'},{id:'evidencegaps',label:'Evidence Gaps',icon:'⌕'},{id:'enrichment',label:'Enrichment Quality',icon:'✧'},{id:'advanced',label:'Advanced Threat Intel',icon:'⌘'}
+ ]},
+ {id:'operations',label:'OPERATIONS',icon:'▦',items:[
+  {id:'operations',label:'Operations Center',icon:'▦'},{id:'hunting',label:'Threat Hunting',icon:'⌕'},{id:'watchlists',label:'Threat Watchlists',icon:'◉'},{id:'surface',label:'External Attack Surface',icon:'⌖'},{id:'sources',label:'Collector & Data Quality',icon:'◌'}
+ ]},
+ {id:'risk',label:'RISK & RESPONSE',icon:'◎',items:[
+  {id:'orgintel',label:'Organization & Country',icon:'◎'},{id:'strategic',label:'Strategic Risk',icon:'◈'},{id:'earlywarning',label:'Threat Early Warning',icon:'◉'},{id:'alerts',label:'Proactive Alerts',icon:'⚑'}
+ ]},
+ {id:'reports',label:'REPORTING',icon:'▤',items:[
+  {id:'reports',label:'Executive Reports',icon:'▤'}
+ ]}
+];
 const API='/api';
 export default function App(){
  const [events,setEvents]=useState<Event[]>([]);
@@ -46,6 +60,13 @@ export default function App(){
  const [category,setCategory]=useState('all'),[source,setSource]=useState(''),[severity,setSeverity]=useState(''),[q,setQ]=useState(''),[company,setCompany]=useState(''),[country,setCountry]=useState(''),[fromDate,setFromDate]=useState(''),[toDate,setToDate]=useState('');
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
  const [activeView,setActiveView]=useState('overview');
+ const [theme,setTheme]=useState<'dark'|'light'>(()=>window.localStorage.getItem('cyberpulse-theme')==='light'?'light':'dark');
+ const [expandedGroups,setExpandedGroups]=useState<Record<string,boolean>>({});
+ useEffect(()=>{document.documentElement.dataset.theme=theme;window.localStorage.setItem('cyberpulse-theme',theme)},[theme]);
+ useEffect(()=>{
+  const activeGroup=navigationGroups.find(group=>group.items.some(item=>item.id===activeView));
+  if(activeGroup)setExpandedGroups(current=>({...current,[activeGroup.id]:true}));
+ },[activeView]);
  async function load(){
   try{
    const params=new URLSearchParams({limit:'100'});
@@ -80,33 +101,20 @@ export default function App(){
  return <div className="appShell">
   <aside className="sidebar">
    <div className="sidebarBrand"><div className="logo">C</div><div><b>CyberPulse</b><small>THREAT INTELLIGENCE</small></div></div>
-   <div className="sidebarLabel">WORKSPACE</div>
-   <nav className="sideNav">
-    <button className={activeView==='overview'?'active':''} onClick={()=>setActiveView('overview')}><span>◫</span> Overview</button>
-    <button className={activeView==='feed'?'active':''} onClick={()=>setActiveView('feed')}><span>◉</span> Threat feed</button>
-    <button className={activeView==='attack'?'active':''} onClick={()=>setActiveView('attack')}><span>⌘</span> ATT&CK & Actors</button>
-    <button className={activeView==='iocs'?'active':''} onClick={()=>setActiveView('iocs')}><span>⌁</span> IOC Intelligence</button>
-    <button className={activeView==='operations'?'active':''} onClick={()=>setActiveView('operations')}><span>▦</span> Operations Center</button>
-    <button className={activeView==='graph'?'active':''} onClick={()=>setActiveView('graph')}><span>⌘</span> Intelligence Graph</button>
-    <button className={activeView==='hunting'?'active':''} onClick={()=>setActiveView('hunting')}><span>⌕</span> Threat Hunting & Investigations</button>
-    <button className={activeView==='watchlists'?'active':''} onClick={()=>setActiveView('watchlists')}><span>◉</span> Threat Watchlists</button>
-    <button className={activeView==='surface'?'active':''} onClick={()=>setActiveView('surface')}><span>⌖</span> External Attack Surface</button>
-    <button className={activeView==='correlations'?'active':''} onClick={()=>setActiveView('correlations')}><span>⇄</span> Correlations</button>
-    <button className={activeView==='correlationquality'?'active':''} onClick={()=>setActiveView('correlationquality')}><span>◈</span> Correlation Quality</button>
-    <button className={activeView==='evidencegaps'?'active':''} onClick={()=>setActiveView('evidencegaps')}><span>⌕</span> Evidence Gaps</button>
-    <button className={activeView==='enrichment'?'active':''} onClick={()=>setActiveView('enrichment')}><span>✧</span> Enrichment Quality</button>
-    <button className={activeView==='sources'?'active':''} onClick={()=>setActiveView('sources')}><span>◌</span> Collector & Data Quality</button>
-    <button className={activeView==='orgintel'?'active':''} onClick={()=>setActiveView('orgintel')}><span>◎</span> Organization & Country</button>
-    <button className={activeView==='strategic'?'active':''} onClick={()=>setActiveView('strategic')}><span>◈</span> Strategic Risk Intelligence</button>
-    <button className={activeView==='earlywarning'?'active':''} onClick={()=>setActiveView('earlywarning')}><span>◉</span> Threat Early Warning</button>
-    <button className={activeView==='alerts'?'active':''} onClick={()=>setActiveView('alerts')}><span>⚑</span> Proactive Alerts</button>
-    <button className={activeView==='advanced'?'active':''} onClick={()=>setActiveView('advanced')}><span>⌘</span> Advanced Threat Intel</button>
-    <button className={activeView==='reports'?'active':''} onClick={()=>setActiveView('reports')}><span>▤</span> Executive Reports</button>
+   <div className="sidebarLabel">NAVIGATION</div>
+   <nav className="sideNav" aria-label="Main navigation">
+    <button className={`navItem navOverview ${activeView==='overview'?'active':''}`} onClick={()=>setActiveView('overview')}><span>◫</span> Overview</button>
+    {navigationGroups.map(group=><section className={`navGroup ${expandedGroups[group.id]?'expanded':''}`} key={group.id}>
+     <button className="navGroupToggle" aria-expanded={!!expandedGroups[group.id]} onClick={()=>setExpandedGroups(current=>({...current,[group.id]:!current[group.id]}))}>
+      <span className="navGroupIcon">{group.icon}</span><span>{group.label}</span><span className="navGroupChevron">⌄</span>
+     </button>
+     {expandedGroups[group.id]&&<div className="navGroupItems">{group.items.map(item=><button key={item.id} className={`navItem ${activeView===item.id?'active':''}`} onClick={()=>setActiveView(item.id)}><span>{item.icon}</span>{item.label}</button>)}</div>}
+    </section>)}
    </nav>
    <div className="sidebarBottom"><i/> SYSTEM ONLINE <small>PUBLIC CTI WORKSPACE</small></div>
   </aside>
   <main className="workspace">
-  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div></header>
+  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="topbarActions"><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div><button className="themeToggle" type="button" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} title={theme==='dark'?'Switch to light mode':'Switch to dark mode'}><span aria-hidden="true">{theme==='dark'?'☀':'☾'}</span><b>{theme==='dark'?'Light mode':'Dark mode'}</b></button></div></header>
   {activeView==='overview' && <>
   <section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section>
   <section className="stats"><Stat label="TOTAL EVENTS" value={summary.total_events}/><Stat label="PUBLISHED TODAY" value={summary.published_today}/><Stat label="CISA KEV ENTRIES" value={summary.kev_entries}/><Stat label="CONNECTED SOURCES" value={summary.connected_sources}/><Stat label="IOC INDICATORS" value={iocSummary.total}/><Stat label="ATT&CK OBJECTS" value={Object.values(attack.objects).reduce((total,count)=>total+count,0)}/></section>

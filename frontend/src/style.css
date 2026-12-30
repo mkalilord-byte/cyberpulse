@@ -907,3 +907,239 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .surfaceFactors span{color:#8296ac;text-transform:capitalize}
 .surfaceFactors b{color:#dce7f3}
 @media(max-width:600px){.surfacePriority{grid-template-columns:minmax(0,1fr) auto;gap:7px}.surfacePriorityScore,.surfacePriorityCoverage{text-align:left}.surfacePriority>span:first-child{grid-column:1/-1}}
+
+/* Navigation groups and persistent theme switch */
+.sideNav{display:flex;flex-direction:column;gap:7px;min-height:0;overflow-y:auto;padding-right:2px;scrollbar-width:thin;scrollbar-color:#294158 transparent}
+.sideNav>.navItem{flex:0 0 auto}
+.navItem{display:flex;align-items:center;gap:11px;width:100%;border:1px solid transparent;background:transparent;color:var(--nav-text,#91a5ba);border-radius:8px;padding:10px 11px;text-align:left;font:12px Manrope,sans-serif;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.navItem>span{width:18px;flex:0 0 18px;text-align:center;color:var(--nav-icon,#6d8da8);font-size:15px}
+.navItem:hover{background:var(--nav-hover,#101f31);color:var(--text,#e5eef8)}
+.navItem.active{background:var(--nav-active,#12303b);border-color:var(--nav-active-border,#20515a);color:var(--accent,#70ddd5)}
+.navItem.active>span{color:var(--accent,#70ddd5)}
+.navGroup{border-top:1px solid var(--line,#1b2b40);padding-top:6px}
+.navGroupToggle{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:7px;background:transparent;color:var(--muted,#8296ac);font:9px 'DM Mono',monospace;letter-spacing:.09em;text-align:left;cursor:pointer}
+.navGroupToggle:hover{background:var(--nav-hover,#101f31);color:var(--text,#e5eef8)}
+.navGroupIcon{width:18px;text-align:center;color:var(--accent,#55d1cb);font-size:14px}
+.navGroupChevron{margin-left:auto;font-size:15px;transition:transform .15s}
+.navGroup.expanded .navGroupChevron{transform:rotate(180deg)}
+.navGroupItems{display:grid;gap:3px;padding:3px 0 7px 9px}
+.navGroupItems .navItem{padding:9px 10px;font-size:11px}
+.sidebar{overflow:hidden}
+.sidebarBottom{flex:0 0 auto}
+.topbarActions{display:flex;align-items:center;gap:16px}
+.themeToggle{display:inline-flex;align-items:center;gap:9px;border:1px solid var(--line,#294158);border-radius:9px;padding:9px 12px;background:var(--panel,#101b2a);color:var(--text,#e8eef8);font:11px Manrope,sans-serif;cursor:pointer;transition:background .15s,border-color .15s}
+.themeToggle:hover{border-color:var(--accent,#55d1cb);background:var(--panel-hover,#152438)}
+.themeToggle span{font-size:16px;color:var(--accent,#55d1cb);line-height:1}
+.themeToggle b{font-weight:650}
+:root{color-scheme:dark;--page:#080e19;--sidebar:#091321;--panel:#0d1726;--panel-strong:#0b1523;--input:#101d2d;--line:#1b2b40;--text:#e8eef8;--muted:#91a5ba;--accent:#55d1cb;--nav-text:#91a5ba;--nav-icon:#6d8da8;--nav-hover:#101f31;--nav-active:#12303b;--nav-active-border:#20515a}
+html[data-theme="light"]{color-scheme:light;--page:#f3f6fa;--sidebar:#ffffff;--panel:#ffffff;--panel-strong:#f8fafc;--input:#ffffff;--line:#d9e1eb;--text:#172638;--muted:#607187;--accent:#087f86;--nav-text:#53657a;--nav-icon:#71849a;--nav-hover:#edf3f8;--nav-active:#e1f3f2;--nav-active-border:#a9d8d5;--panel-hover:#f1f6fa}
+html[data-theme="light"] body{background:#f3f6fa;color:#172638}
+html[data-theme="light"] .sidebar{background:#fff;border-right-color:#d9e1eb}
+html[data-theme="light"] .sidebarBrand{border-bottom-color:#d9e1eb}
+html[data-theme="light"] .sidebarBrand b,html[data-theme="light"] .topbar h1{color:#172638}
+html[data-theme="light"] .sidebarBrand small,html[data-theme="light"] .sidebarLabel,html[data-theme="light"] .sidebarBottom small{color:#718096}
+html[data-theme="light"] .sidebarBottom{border-top-color:#d9e1eb;color:#087f67}
+html[data-theme="light"] .topbar{border-bottom-color:#d9e1eb}
+html[data-theme="light"] .live{color:#607187}
+html[data-theme="light"] .workspace{color:#172638}
+html[data-theme="light"] .hero h2,html[data-theme="light"] .stat strong,html[data-theme="light"] .toolbar h3,html[data-theme="light"] .feed h4,html[data-theme="light"] .actorTop b,html[data-theme="light"] .attackStats b{color:#172638}
+html[data-theme="light"] .hero p,html[data-theme="light"] .toolbar p,html[data-theme="light"] .feed article>p,html[data-theme="light"] .actorList p,html[data-theme="light"] .attackList p{color:#53657a}
+html[data-theme="light"] :is(.stat,.feed article,.sourceCard,.attackStats>div,.attackList article,.actorList article,.graphInspector,.graphCanvas,.intelBlock,.intelBlock>article,.intelVulns>article,.casebook,.analystPanel,.watchlistPanel,.surfaceAssetList,.surfaceInspector,.surfacePanel,.executiveMetrics article,.collectorQualityAssessment,.huntResults,.huntProfile,.huntEntity,.evidenceSummary,.overviewCollector){background:#fff;border-color:#d9e1eb;color:#172638}
+html[data-theme="light"] :is(.filters input,.filters select,.filters button,.attackSearch,.iocFilters input,.iocFilters select,.graphControls input,.graphControls select,.graphControls button,.intelSearch,.casebook button,.casebook select,.casebook input,.casebook textarea,.analystQuery input,.analystQuery button,.watchlistAdminKey input,.watchlistForm input,.watchlistForm textarea,.watchlistForm select,.surfaceControls input,.surfaceControls select){background:#fff;border-color:#cbd6e2;color:#172638}
+html[data-theme="light"] :is(.iocList article,.intelBlock,.intelBlock>article,.intelVulns>article,.chainSteps>div,.surfaceStats>div,.surfaceDetailGrid>div,.surfacePriority,.surfaceAssessment,.surfaceFactors>div,.graphInspector,.graphNodeList button,.graphCanvas,.evidenceSummary pre,.casebookBody pre,.analystResult pre){background:#f8fafc;border-color:#d9e1eb;color:#172638}
+html[data-theme="light"] :is(.actorColumns h4,.graphInspector h4,.surfaceInspector h5,.surfaceInspector h4,.surfaceRelated b,.surfaceTimeline b,.intelHeading h4,.intelItemHead b,.casebookHead h4,.casebookCaseHead b,.analystHead h4,.watchlistPanel h4,.huntResults h4,.huntProfile h4,.huntEntity h4){color:#172638}
+html[data-theme="light"] :is(.actorList small,.actorList p,.actorList a,.actorTags span,.attackList small,.attackList article>div span,.iocMeta,.iocList article p,.intelBlock article p,.intelBlock article small,.intelHeading span,.intelItemHead span,.intelIOC code,.intelIOC span,.surfaceStats span,.surfaceDetailGrid span,.surfaceInspector>p,.surfaceRelated small,.surfaceTimeline small,.huntResults article p,.huntEvidence p,.huntResults article small,.huntEvidence small,.executiveMetrics article>small){color:#53657a}
+html[data-theme="light"] :is(.feed h4 a,.eventBottom,.eventTop,.source,.date,.resultMeta,.empty,.overviewCollector,.stat span){color:#53657a}
+html[data-theme="light"] :is(.feed article,.sourceCard,.attackStats>div,.attackList article,.actorList article,.iocList article,.graphInspector,.intelBlock,.casebook,.analystPanel,.watchlistPanel,.surfaceAssetList,.surfaceInspector,.surfacePanel,.huntResults,.huntProfile,.huntEntity){box-shadow:0 2px 8px rgba(28,48,72,.045)}
+html[data-theme="light"] .hero h2 em{color:#087f86}
+html[data-theme="light"] .eyebrow,html[data-theme="light"] .attackSource,html[data-theme="light"] .intelBlock article a,html[data-theme="light"] .surfaceInspector>a,html[data-theme="light"] .surfaceRelated a{color:#087f86}
+html[data-theme="light"] .tag{background:#e2f2f2;color:#087f86}
+html[data-theme="light"] .tag.vulnerability{background:#fff0d9;color:#9a5a08}
+html[data-theme="light"] .status-success{background:#e3f6ed;color:#08764b}
+html[data-theme="light"] .status-failed{background:#fde9e9;color:#a52e36}
+html[data-theme="light"] .status-running{background:#fff4d8;color:#8a5a00}
+html[data-theme="light"] .graphNode rect{fill:#e9f1f7;stroke:#9bb2c8}
+html[data-theme="light"] .graphNode text{fill:#087f86}
+html[data-theme="light"] .graphNode .graphNodeLabel{fill:#172638}
+html[data-theme="light"] .graphEdge line{stroke:#9aabba}
+html[data-theme="light"] .graphEdge text{fill:#53657a}
+html[data-theme="light"] footer{border-top-color:#d9e1eb;color:#718096}
+html[data-theme="light"] .empty,html[data-theme="light"] .error{background:#fff;border-color:#cbd6e2;color:#53657a}
+html[data-theme="light"] .risk-critical,html[data-theme="light"] .risk-high{color:#a52e36}
+@media(max-width:900px){.topbarActions{gap:8px}.themeToggle b{display:none}.themeToggle{padding:9px 10px}}
+@media(max-width:760px){.appShell{grid-template-columns:1fr}.sidebar{position:relative;height:auto;max-height:54vh;border-right:0;border-bottom:1px solid var(--line);padding:14px}.sidebarBrand{padding-bottom:12px}.sideNav{max-height:34vh}.sidebarLabel{padding-top:12px}.sidebarBottom{display:none}.topbar{height:auto;min-height:78px;gap:10px}.topbarActions{flex:0 0 auto}.topbar .live{display:none}}
+
+/* Extended light-theme coverage for existing feature panels */
+html[data-theme="light"] .toolbar select,
+html[data-theme="light"] .filters input,
+html[data-theme="light"] .filters select,
+html[data-theme="light"] .filters button,
+html[data-theme="light"] .attackSearch,
+html[data-theme="light"] .iocFilters input,
+html[data-theme="light"] .iocFilters select,
+html[data-theme="light"] .actorTags span,
+html[data-theme="light"] .evidenceSummary pre,
+html[data-theme="light"] .graphControls input,
+html[data-theme="light"] .graphControls select,
+html[data-theme="light"] .graphControls button,
+html[data-theme="light"] .graphLegend span:before,
+html[data-theme="light"] .graphInspector pre,
+html[data-theme="light"] .graphNodeList button,
+html[data-theme="light"] .intelSearch,
+html[data-theme="light"] .chainSteps>div,
+html[data-theme="light"] .chainSteps>div>span,
+html[data-theme="light"] .timelineDot,
+html[data-theme="light"] .casebook button,
+html[data-theme="light"] .casebook select,
+html[data-theme="light"] .casebook input,
+html[data-theme="light"] .casebook textarea,
+html[data-theme="light"] .analystQuery input,
+html[data-theme="light"] .analystQuery button,
+html[data-theme="light"] .campaignAlertCenter>.toolbar button,
+html[data-theme="light"] .alertCenterStats>div,
+html[data-theme="light"] .sideNav button:hover,
+html[data-theme="light"] .sideNav button.active,
+html[data-theme="light"] .orgRefresh,
+html[data-theme="light"] .orgIntelTabs button,
+html[data-theme="light"] .orgBack,
+html[data-theme="light"] .orgIntelFilters input,
+html[data-theme="light"] .orgIntelFilters select,
+html[data-theme="light"] .collectorHealth>.toolbar button,
+html[data-theme="light"] .health-degraded,
+html[data-theme="light"] .health-failed,
+html[data-theme="light"] .health-heartbeat_stale,
+html[data-theme="light"] .collectorRuntimeError,
+html[data-theme="light"] .collectorSourceHeader,
+html[data-theme="light"] .advancedCorrSearch input:not([type=checkbox]),
+html[data-theme="light"] .advancedCorrSearch select,
+html[data-theme="light"] .advancedCorrSearch button,
+html[data-theme="light"] .advancedHypotheses button,
+html[data-theme="light"] .advancedLeadEntities>div,
+html[data-theme="light"] .strategicActions button,
+html[data-theme="light"] .strategicTabs button,
+html[data-theme="light"] .strategicHero,
+html[data-theme="light"] .trendStack,
+html[data-theme="light"] .trendStack i,
+html[data-theme="light"] .strategicTabs button.active,
+html[data-theme="light"] .advancedThreatSearch button,
+html[data-theme="light"] .advancedThreatMetrics>span,
+html[data-theme="light"] .advancedThreatRelations,
+html[data-theme="light"] .alertFilters input,
+html[data-theme="light"] .alertFilters select,
+html[data-theme="light"] .alertFilters button,
+html[data-theme="light"] .earlyWarningCenter>.toolbar button,
+html[data-theme="light"] .earlyWarningHero,
+html[data-theme="light"] .earlyWarningStats>div,
+html[data-theme="light"] .earlyWarningSignals article,
+html[data-theme="light"] .earlyWarningEmpty,
+html[data-theme="light"] .evidenceGapFilters select,
+html[data-theme="light"] .enrichmentFilters input,
+html[data-theme="light"] .enrichmentFilters select,
+html[data-theme="light"] .executiveReportToolbar>button,
+html[data-theme="light"] .watchlistAdminKey input,
+html[data-theme="light"] .watchlistForm input,
+html[data-theme="light"] .watchlistForm textarea,
+html[data-theme="light"] .watchlistForm select,
+html[data-theme="light"] .surfaceControls input,
+html[data-theme="light"] .surfaceControls select,
+html[data-theme="light"] .surfacePriority{background:#ffffff!important;border-color:#d9e1eb!important;color:#172638!important}
+html[data-theme="light"] .brand p,
+html[data-theme="light"] .hero p,
+html[data-theme="light"] .toolbar select,
+html[data-theme="light"] .feed article>p,
+html[data-theme="light"] .empty,
+html[data-theme="light"] .error,
+html[data-theme="light"] footer,
+html[data-theme="light"] .filters input,
+html[data-theme="light"] .filters select,
+html[data-theme="light"] .filters button,
+html[data-theme="light"] .sourceCard>div,
+html[data-theme="light"] .attackSearch,
+html[data-theme="light"] .attackList p,
+html[data-theme="light"] .iocFilters input,
+html[data-theme="light"] .iocFilters select,
+html[data-theme="light"] .actorColumns h4,
+html[data-theme="light"] .actorTags span,
+html[data-theme="light"] .evidenceSummary details,
+html[data-theme="light"] .evidenceSummary pre,
+html[data-theme="light"] .graphControls input,
+html[data-theme="light"] .graphControls select,
+html[data-theme="light"] .graphControls button,
+html[data-theme="light"] .graphInspector pre,
+html[data-theme="light"] .graphNodeList button,
+html[data-theme="light"] .intelSearch,
+html[data-theme="light"] .intelBlock article p,
+html[data-theme="light"] .intelPills span,
+html[data-theme="light"] .intelPills code,
+html[data-theme="light"] .casebook button,
+html[data-theme="light"] .casebook select,
+html[data-theme="light"] .casebook input,
+html[data-theme="light"] .casebook textarea,
+html[data-theme="light"] .analystQuery input,
+html[data-theme="light"] .analystQuery button,
+html[data-theme="light"] .analystEvidence a,
+html[data-theme="light"] .analystEvidence span,
+html[data-theme="light"] .fusionCenter details,
+html[data-theme="light"] .fusion-critical,
+html[data-theme="light"] .fusion-high,
+html[data-theme="light"] .fusionEvidence>span,
+html[data-theme="light"] .fusionAlertList p,
+html[data-theme="light"] .detectedRelated,
+html[data-theme="light"] .lifecycle-emerging,
+html[data-theme="light"] .lifecycle-strengthening,
+html[data-theme="light"] .lifecycle-weakening,
+html[data-theme="light"] .lifecycle-dormant,
+html[data-theme="light"] .campaignAlertCenter>.toolbar button,
+html[data-theme="light"] .alertChannelLegend span,
+html[data-theme="light"] .alertDeliveryList span,
+html[data-theme="light"] .alert-critical,
+html[data-theme="light"] .alertDeliveryList .delivery-failed,
+html[data-theme="light"] .alertDeliveryList .delivery-delivered,
+html[data-theme="light"] .sideNav button span,
+html[data-theme="light"] .sidebarBottom,
+html[data-theme="light"] .overviewCollector small,
+html[data-theme="light"] .orgRefresh,
+html[data-theme="light"] .orgIntelTabs button,
+html[data-theme="light"] .orgBack,
+html[data-theme="light"] .orgIntelFilters input,
+html[data-theme="light"] .orgIntelFilters select,
+html[data-theme="light"] .orgIntelRow,
+html[data-theme="light"] .orgIntelCard,
+html[data-theme="light"] .collectorHealth>.toolbar button,
+html[data-theme="light"] .collectorSourceDetails p,
+html[data-theme="light"] .advancedCorrSearch button,
+html[data-theme="light"] .advancedHypotheses button,
+html[data-theme="light"] .advancedPathEdge,
+html[data-theme="light"] .advancedPathEdge i,
+html[data-theme="light"] .advancedEdgeEvidence b,
+html[data-theme="light"] .advancedLeadEntities span,
+html[data-theme="light"] .strategicActions button,
+html[data-theme="light"] .strategicTabs button,
+html[data-theme="light"] .strategicHero small,
+html[data-theme="light"] .strategicMethod b,
+html[data-theme="light"] .strategicFoot>b,
+html[data-theme="light"] .strategicHero strong i,
+html[data-theme="light"] .strategicHistory span,
+html[data-theme="light"] .strategicHistory small,
+html[data-theme="light"] .strategicIdentity>b,
+html[data-theme="light"] .strategicFoot p,
+html[data-theme="light"] .advancedThreatCardHead>div>b,
+html[data-theme="light"] .advancedThreatEvidence b,
+html[data-theme="light"] .alertCorrelationMeta,
+html[data-theme="light"] .earlyWarningCenter>.toolbar button,
+html[data-theme="light"] .earlyWarningScore>strong small,
+html[data-theme="light"] .earlyWarningSignals article>div,
+html[data-theme="light"] .earlyWarningMetrics>div b,
+html[data-theme="light"] .earlyWarningHistoryList article>strong,
+html[data-theme="light"] .earlyWarningAlertFlag,
+html[data-theme="light"] .executiveReportToolbar>button,
+html[data-theme="light"] .executiveExportOptions a,
+html[data-theme="light"] .collectorQualityDimensions>div>b,
+html[data-theme="light"] .watchlistAdminKey input,
+html[data-theme="light"] .watchlistForm input,
+html[data-theme="light"] .watchlistForm textarea,
+html[data-theme="light"] .watchlistForm select,
+html[data-theme="light"] .surfaceControls input,
+html[data-theme="light"] .surfaceControls select,
+html[data-theme="light"] .surfaceAssetTop i,
+html[data-theme="light"] .surfaceAssetBottom{color:#25364a!important}
