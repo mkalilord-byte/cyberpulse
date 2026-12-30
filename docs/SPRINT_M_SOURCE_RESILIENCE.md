@@ -14,7 +14,7 @@ This increment improves collector resilience and makes partial source outages vi
 - The collector logs attempted, successful, failed, and skipped RSS feed counts.
 - If every RSS feed fails, the aggregate RSS task is marked failed rather than reporting a misleading success.
 - The collector runtime health API includes dynamically registered sources, including individual RSS feeds, and computes their freshness using the existing interval policy.
-- IOC reputation refresh now loads source observations in bounded batches (1000 indicators by default), replacing the previous per-indicator N+1 query pattern.
+- IOC reputation refresh now loads indicators with bounded keyset pagination and source observations in batches (1000 indicators by default), replacing the previous per-indicator N+1 query pattern and avoiding loading the full IOC inventory into memory. Each completed batch is committed so an interrupted run can safely resume on the next cycle.
 - The Docker collector healthcheck now reports unhealthy when the persisted runtime state is a fatal cycle failure, even if the heartbeat is still fresh.
 
 ## Retry policy
@@ -41,7 +41,7 @@ Runtime validation, full test execution, and deployment are part of the consolid
 - Build all production container images.
 - On the deployed stack, verify transient source retry behavior, per-feed RSS run records, the aggregate RSS status, runtime health state, and the Data Quality panel.
 - Confirm that Telegram and webhook delivery still use the original non-retrying path.
-- Verify that no credentials or sensitive query values are exposed in persisted source errors or logs.
+- Verify that no credentials or sensitive query values are exposed in persisted source errors or logs; common prefixed forms such as `client_secret`, `x-api-key`, and `access-token` are redacted.
 
 ## API visibility
 
