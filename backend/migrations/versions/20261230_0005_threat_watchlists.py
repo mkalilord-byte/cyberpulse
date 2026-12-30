@@ -40,7 +40,7 @@ def upgrade() -> None:
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("watchlist_id", sa.Integer(), sa.ForeignKey("watchlists.id", ondelete="CASCADE"), nullable=False),
         sa.Column("item_id", sa.Integer(), sa.ForeignKey("watchlist_items.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("alert_event_id", sa.Integer(), sa.ForeignKey("alert_events.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("alert_event_id", sa.BigInteger(), sa.ForeignKey("alert_events.id", ondelete="SET NULL"), nullable=True),
         sa.Column("fingerprint", sa.String(64), nullable=False, unique=True),
         sa.Column("match_type", sa.String(48), nullable=False),
         sa.Column("matched_entity_id", sa.String(160), nullable=False),
