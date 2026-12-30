@@ -86,6 +86,17 @@ def _ct_records(domain):
     return payload[:3000] if isinstance(payload, list) else []
 
 
+def _rdap(resource_type, value):
+    url = "https://rdap.org/" + resource_type + "/" + quote(value, safe="")
+    response = source_get(url, timeout=(8, 20),
+        headers={"Accept": "application/rdap+json", "User-Agent": "CyberPulse-CTI/1.0"})
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    payload = response.json()
+    return payload if isinstance(payload, dict) else None
+
+
 def _shodan_resolve(hostnames, key):
     if not hostnames:
         return {}
@@ -132,6 +143,40 @@ def collect_external_surface(engine):
                     observation_type="configured_scope", observed_at=now,
                     evidence={"domain": domain, "scope": "administrator_configured"})
                 assets += 1
+                try:
+                    rdap = _rdap("domain", domain)
+                    if rdap:
+                        registrar = None
+                        for entity in rdap.get("entities") or []:
+                            if "registrar" in (entity.get("roles") or []):
+                                vcard = entity.get("vcardArray") or []
+                                registrar = next((entry[3] for entry in (vcard[1] if len(vcard)>1 else [])
+                                    if len(entry)>3 and entry[0]=="fn"), None)
+                                if registrar:
+                                    break
+                        nameservers = []
+                        for nameserver in rdap.get("nameservers") or []:
+                            name = str(nameserver.get("ldhName") or "").lower().rstrip(".")
+                            if DOMAIN_RE.fullmatch(name):
+                                nameservers.append(name)
+                                _asset(conn, organization=organization, root_domain=domain,
+                                    asset_type="nameserver", value=name, source="RDAP",
+                                    source_url="https://rdap.org/domain/" + quote(domain),
+                                    confidence=90, metadata={"registrar": registrar},
+                                    observation_type="rdap_nameserver", observed_at=now,
+                                    evidence={"domain": domain, "nameserver": name, "registrar": registrar})
+                                assets += 1
+                        _asset(conn, organization=organization, root_domain=domain,
+                            asset_type="domain", value=domain, source="RDAP",
+                            source_url="https://rdap.org/domain/" + quote(domain),
+                            confidence=90, metadata={"registrar": registrar,
+                            "nameservers": nameservers[:100], "status": rdap.get("status") or [],
+                            "events": rdap.get("events") or []},
+                            observation_type="rdap_domain_registration", observed_at=now,
+                            evidence={"domain": domain, "registrar": registrar,
+                            "nameservers": nameservers[:100], "status": rdap.get("status") or []})
+                except Exception as exc:
+                    logging.warning("RDAP domain lookup failed for %s: %s", domain, str(exc)[:300])
                 records = _ct_records(domain)
                 seen_names = set()
                 for cert in records:
@@ -200,6 +245,20 @@ def collect_external_surface(engine):
 
                 for ip in sorted(discovered_ips)[:200]:
                     try:
+                        rdap = _rdap("ip", ip)
+                        if rdap:
+                            _asset(conn, organization=organization, root_domain=None,
+                                asset_type="ip", value=ip, source="RDAP",
+                                source_url="https://rdap.org/ip/" + quote(ip),
+                                confidence=90, metadata={"network_name": rdap.get("name"),
+                                "network_handle": rdap.get("handle"), "country_code": rdap.get("country"),
+                                "start_address": rdap.get("startAddress"), "end_address": rdap.get("endAddress"),
+                                "rdap_status": rdap.get("status") or []},
+                                observation_type="rdap_network_registration", observed_at=now,
+                                evidence={"ip": ip, "network_name": rdap.get("name"),
+                                "network_handle": rdap.get("handle"), "country": rdap.get("country"),
+                                "start_address": rdap.get("startAddress"), "end_address": rdap.get("endAddress")})
+                            assets += 1
                         host = _shodan_host(ip, shodan_key)
                         if not host:
                             continue
@@ -244,7 +303,24 @@ def collect_external_surface(engine):
                 logging.warning("Passive Shodan DNS resolution failed: %s", str(exc)[:300])
 
         else:
-            logging.info("Shodan enrichment disabled: SHODAN_API_KEY not configured; CT inventory remains available")
+            logging.info("Shodan enrichment disabled: SHODAN_API_KEY not configured; CT and RDAP inventory remains available")
+            for ip in sorted(discovered_ips)[:200]:
+                try:
+                    rdap = _rdap("ip", ip)
+                    if rdap:
+                        _asset(conn, organization=organization, root_domain=None,
+                            asset_type="ip", value=ip, source="RDAP",
+                            source_url="https://rdap.org/ip/" + quote(ip),
+                            confidence=90, metadata={"network_name": rdap.get("name"),
+                            "network_handle": rdap.get("handle"), "country_code": rdap.get("country"),
+                            "start_address": rdap.get("startAddress"), "end_address": rdap.get("endAddress")},
+                            observation_type="rdap_network_registration", observed_at=now,
+                            evidence={"ip": ip, "network_name": rdap.get("name"),
+                            "network_handle": rdap.get("handle"), "country": rdap.get("country")})
+                        assets += 1
+                except Exception as exc:
+                    failures.append(ip)
+                    logging.warning("RDAP IP lookup failed for %s: %s", ip, str(exc)[:300])
 
     logging.info("External surface collection completed: domains=%d names=%d ips=%d assets=%d failures=%d",
         len(domains), len(discovered_domains), len(discovered_ips), assets, len(failures))
