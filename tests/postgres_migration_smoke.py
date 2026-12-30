@@ -55,7 +55,7 @@ with TestClient(app) as client:
         headers={"X-Watchlists-Token": "ci-watchlist-secret"},
         json={"target_type": "cve", "target_value": "cve-2026-99999"})
     assert created_target.status_code == 201, created_target.text
-    assert created_target.json()["target_value"] == "CVE-2026-12345"
+    assert created_target.json()["target_value"] == "CVE-2026-99999"
     assert client.get("/api/watchlists").json()["items"][0]["item_count"] == 1
 
     # Exercise IOC lifecycle API against real PostgreSQL rows and date boundaries.
