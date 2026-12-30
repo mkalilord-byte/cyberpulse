@@ -1143,3 +1143,37 @@ html[data-theme="light"] .surfaceControls input,
 html[data-theme="light"] .surfaceControls select,
 html[data-theme="light"] .surfaceAssetTop i,
 html[data-theme="light"] .surfaceAssetBottom{color:#25364a!important}
+
+
+/* Clickable KPI cards and drill-down affordance */
+.stat.statClickable{
+  width:100%;
+  min-width:0;
+  text-align:left;
+  color:inherit;
+  font:inherit;
+  cursor:pointer;
+  position:relative;
+  transition:transform .16s ease,border-color .16s ease,background .16s ease,box-shadow .16s ease;
+}
+.stat.statClickable:hover{
+  transform:translateY(-2px);
+  border-color:var(--accent,#35c7c0);
+  box-shadow:0 8px 24px rgba(0,0,0,.14);
+}
+.stat.statClickable:focus-visible{
+  outline:2px solid var(--accent,#35c7c0);
+  outline-offset:3px;
+}
+.stat.statClickable small{
+  display:block;
+  margin-top:8px;
+  color:var(--muted,#8293a8);
+  font-size:9px;
+  letter-spacing:.12em;
+  opacity:.75;
+}
+.stat.statClickable:hover small{color:var(--accent,#35c7c0);opacity:1}
+.iocPanel .actorList article button{
+  margin-top:10px;
+}
