@@ -13,7 +13,7 @@ function saveFile(name:string,content:string,type:string){const blob=new Blob([c
 function clean(value:unknown){return typeof value==='string'?value.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').trim():''}
 function escapeHtml(value:unknown){const entities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'};return String(value??'').replace(/[&<>\"']/g,ch=>entities[ch]||ch)}
 
-export default function ThreatHunting(){
+export default function ThreatHunting({onOpenGraph}:{onOpenGraph:()=>void}){
  const [query,setQuery]=useState('');
  const [data,setData]=useState<SearchData|null>(null);
  const [profile,setProfile]=useState<Profile|null>(null);
@@ -57,7 +57,7 @@ export default function ThreatHunting(){
  const relationships=(profile?.documented_relationships as Array<Record<string,unknown>>|undefined)||[];
  const related=(profile?.related_entities as Entity[]|undefined)||[];
  return <section className="huntPanel">
-  <div className="toolbar"><div><h3>Threat Hunting & Investigation Workspace</h3><p>Pivot across public CTI records, inspect provenance and assemble an evidence-led investigation.</p></div><span className="correlationTotal">READ-ONLY CTI</span></div>
+  <div className="toolbar"><div><h3>Threat Hunting & Investigation Workspace</h3><p>Pivot across public CTI records, inspect provenance and assemble an evidence-led investigation.</p></div><div className="huntToolbarActions"><button className="secondary" onClick={onOpenGraph}>Open Intelligence Graph ↗</button><span className="correlationTotal">READ-ONLY CTI</span></div></div>
   <div className="huntSearch"><input aria-label="Investigation search" placeholder="IOC, IP, domain, URL, hash, malware, actor, campaign or CVE…" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')search()}}/><button disabled={busy||query.trim().length<2} onClick={()=>search()}>{busy?'Searching…':'Investigate'}</button><button className="secondary" disabled={reportBusy||query.trim().length<2} onClick={()=>exportReport('json')}>{reportBusy?'Preparing…':'Export JSON'}</button><button className="secondary" disabled={reportBusy||query.trim().length<2} onClick={()=>exportReport('html')}>Export HTML</button></div>
   {error&&<div className="error">{error}</div>}
   {data&&<><div className="huntStats"><div><b>{data.counts.iocs}</b><span>IOC MATCHES</span></div><div><b>{data.counts.events}</b><span>EVENTS</span></div><div><b>{data.counts.entities}</b><span>ACTORS / CAMPAIGNS / SOFTWARE</span></div></div>
