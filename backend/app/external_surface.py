@@ -6,7 +6,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import (ExternalSurfaceAsset, ExternalSurfaceObservation, Event, IOC,
+from .models import (ExternalSurfaceAsset, ExternalSurfaceObservation, ExternalSurfaceAssessment, Event, IOC,
     AttackObject, IntelligenceCorrelation)
 
 router = APIRouter(prefix="/api/surface", tags=["External attack surface"])
@@ -55,7 +55,14 @@ def surface_summary(db: Session = Depends(get_db)):
     latest = db.scalar(select(func.max(ExternalSurfaceObservation.observed_at)))
     scored = db.scalar(select(func.count(ExternalSurfaceAsset.id)).where(
         ExternalSurfaceAsset.risk_score.is_not(None))) or 0
+    assessment_count = db.scalar(select(func.count(ExternalSurfaceAssessment.id))) or 0
+    risk_bands = dict(db.execute(select(ExternalSurfaceAssessment.risk_band,
+        func.count(ExternalSurfaceAssessment.id)).where(
+        ExternalSurfaceAssessment.id.in_(select(func.max(ExternalSurfaceAssessment.id).group_by(
+            ExternalSurfaceAssessment.asset_id))
+        )).group_by(ExternalSurfaceAssessment.risk_band)).all())
     return {"total_assets": total, "total_observations": observations, "scored_assets": scored,
+        "assessment_snapshots": assessment_count, "risk_bands": risk_bands,
         "by_type": by_type, "by_organization": by_org, "last_observed_at": latest,
         "shodan_assets": db.scalar(select(func.count(ExternalSurfaceAsset.id)).where(
             ExternalSurfaceAsset.source_name.like("Shodan%"))) or 0,
@@ -129,7 +136,11 @@ def surface_asset_detail(asset_id: int, db: Session = Depends(get_db)):
             "stix_id": entity.stix_id, "confidence": link.confidence,
             "relationship": link.correlation_type, "evidence": link.evidence}
             for link, entity in links]
+    latest_assessment = db.scalar(select(ExternalSurfaceAssessment).where(
+        ExternalSurfaceAssessment.asset_id == asset_id).order_by(
+        ExternalSurfaceAssessment.assessed_at.desc(), ExternalSurfaceAssessment.id.desc()).limit(1))
     return {"asset": _asset_payload(row),
+        "assessment": _assessment_payload(latest_assessment) if latest_assessment else None,
         "observations": [{"id": item.id, "observed_at": item.observed_at,
             "source": item.source_name, "type": item.observation_type,
             "evidence": _json_object(item.evidence_json), "source_url": item.source_url}
@@ -142,6 +153,42 @@ def surface_asset_detail(asset_id: int, db: Session = Depends(get_db)):
             "reputation_score": item.reputation_score, "confidence_score": item.confidence_score,
             "source": item.source_name, "reference": item.reference} for item in iocs],
         "related_campaigns": related_campaigns}
+
+
+@router.get("/prioritization")
+def surface_prioritization(
+    risk_band: str | None = Query(None, pattern="^(critical|high|moderate|low|provisional|insufficient_evidence)$"),
+    organization: str | None = Query(None, min_length=1, max_length=160),
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0, le=100000),
+    db: Session = Depends(get_db),
+):
+    latest_ids = select(func.max(ExternalSurfaceAssessment.id).label("assessment_id")).group_by(
+        ExternalSurfaceAssessment.asset_id).subquery()
+    query = select(ExternalSurfaceAssessment, ExternalSurfaceAsset).join(
+        latest_ids, latest_ids.c.assessment_id == ExternalSurfaceAssessment.id
+    ).join(ExternalSurfaceAsset, ExternalSurfaceAsset.id == ExternalSurfaceAssessment.asset_id)
+    if risk_band:
+        query = query.where(ExternalSurfaceAssessment.risk_band == risk_band)
+    if organization:
+        query = query.where(ExternalSurfaceAsset.organization == organization)
+    rows = db.execute(query.order_by(ExternalSurfaceAssessment.risk_score.desc(),
+        ExternalSurfaceAssessment.assessed_at.desc()).offset(offset).limit(limit)).all()
+    return {"items": [{"asset": _asset_payload(asset), "assessment": _assessment_payload(assessment)}
+        for assessment, asset in rows], "count": len(rows), "limit": limit, "offset": offset,
+        "ordering": "risk_score_desc", "interpretation": "Evidence-weighted triage score; provisional and insufficient-evidence bands must not be interpreted as low risk."}
+
+
+@router.get("/assets/{asset_id}/assessment")
+def surface_asset_assessment(asset_id: int, db: Session = Depends(get_db)):
+    if db.get(ExternalSurfaceAsset, asset_id) is None:
+        raise HTTPException(status_code=404, detail="External surface asset not found")
+    row = db.scalar(select(ExternalSurfaceAssessment).where(
+        ExternalSurfaceAssessment.asset_id == asset_id).order_by(
+        ExternalSurfaceAssessment.assessed_at.desc(), ExternalSurfaceAssessment.id.desc()).limit(1))
+    if row is None:
+        raise HTTPException(status_code=404, detail="No exposure assessment is available for this asset")
+    return _assessment_payload(row)
 
 
 @router.get("/timeline")
