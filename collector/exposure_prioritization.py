@@ -28,7 +28,9 @@ def _score(asset, vulnerabilities, iocs, campaign_count):
     matched_vulns = [vulnerabilities[cve] for cve in cves if cve in vulnerabilities]
     max_cvss = max((float(v["cvss_score"] or 0) for v in matched_vulns), default=0.0)
     max_epss = max((float(v["epss_score"] or 0) for v in matched_vulns), default=0.0)
-    known_exploited = any(v["kev_date_added"] is not None for v in matched_vulns)
+    known_exploited = any(v["kev_date_added"] is not None
+                          or "cisa kev" in str(v["source_name"] or "").casefold()
+                          for v in matched_vulns)
     exploit_reference = any("exploit-db" in str(v["source_name"] or "").casefold()
                             for v in matched_vulns)
 
