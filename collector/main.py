@@ -1112,6 +1112,14 @@ def correlate_intelligence():
     replacement is committed atomically, so readers never observe a partial graph.
     """
     started = time.monotonic()
+    last_heartbeat = started
+
+    def heartbeat_if_due():
+        nonlocal last_heartbeat
+        now = time.monotonic()
+        if now - last_heartbeat >= 25:
+            update_runtime()
+            last_heartbeat = now
 
     # Snapshot source records, then release the database transaction before CPU work.
     with Session() as session:
@@ -1149,6 +1157,7 @@ def correlate_intelligence():
     outputs = [[]]
     ioc_by_id = {ioc.id: ioc for ioc in iocs}
     for ioc in iocs:
+        heartbeat_if_due()
         value = (ioc.ioc_value or "").lower()
         if len(value) < 6:
             continue
@@ -1168,8 +1177,12 @@ def correlate_intelligence():
     queue = deque()
     for node in transitions[0].values():
         queue.append(node)
+    processed_nodes = 0
     while queue:
         node = queue.popleft()
+        processed_nodes += 1
+        if processed_nodes % 50000 == 0:
+            heartbeat_if_due()
         for char, child in transitions[node].items():
             queue.append(child)
             fallback = failures[node]
@@ -1180,7 +1193,9 @@ def correlate_intelligence():
 
     boundary_chars = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
     event_ioc_matches = {}
-    for event in events:
+    for event_index, event in enumerate(events):
+        if event_index % 100 == 0:
+            heartbeat_if_due()
         haystack = " ".join((event.title or "", event.summary or "",
                              event.url or "", event.external_id or ""))
         lowered = haystack.lower()
@@ -1244,7 +1259,9 @@ def correlate_intelligence():
                 if actor and actor.object_type == "intrusion-set" and campaign and campaign.object_type == "campaign":
                     campaigns_by_actor.setdefault(actor_ref, []).append((campaign, rel))
 
-    for ioc in iocs:
+    for ioc_index, ioc in enumerate(iocs):
+        if ioc_index % 250 == 0:
+            heartbeat_if_due()
         family = (ioc.malware or "").strip().casefold()
         if len(family) < 4:
             continue
@@ -1291,20 +1308,22 @@ def correlate_intelligence():
     # Index ATT&CK CVE references, then join by CVE instead of scanning every
     # ATT&CK description for every event.
     attack_by_cve = {}
-    for obj in attack:
+    for attack_index, obj in enumerate(attack):
+        if attack_index % 100 == 0:
+            heartbeat_if_due()
         if obj.object_type not in {"malware","tool","attack-pattern","intrusion-set","campaign"}:
             continue
         for cve in set(re.findall(r"\bCVE-\d{4}-\d{4,}\b", obj.description or "", re.IGNORECASE)):
             attack_by_cve.setdefault(cve.upper(), []).append(obj)
 
-    for event in events:
+    for event_index, event in enumerate(events):
+        if event_index % 100 == 0:
+            heartbeat_if_due()
         event_text = " ".join((event.title or "", event.summary or "", event.external_id or ""))
         event_cves = {value.upper() for value in re.findall(
             r"\bCVE-\d{4}-\d{4,}\b", event_text, re.IGNORECASE)}
         if not event_cves:
             continue
-        full_event_text = " ".join((event.title or "", event.summary or "",
-                                    event.url or "", event.external_id or ""))
         matched_iocs = event_ioc_matches.get(event.id, set())
         for cve in event_cves:
             for obj in attack_by_cve.get(cve, []):
