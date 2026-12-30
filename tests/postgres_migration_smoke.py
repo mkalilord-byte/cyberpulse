@@ -40,6 +40,11 @@ with TestClient(app) as client:
     assert early_warning.json().get("latest") is None, early_warning.json()
     entity_warning = client.get("/api/fusion/early-warning/entities")
     assert entity_warning.status_code == 200, entity_warning.text
+    surface_summary = client.get("/api/surface/summary")
+    assert surface_summary.status_code == 200, surface_summary.text
+    assert surface_summary.json()["total_assets"] == 0
+    assert client.get("/api/surface/assets").status_code == 200
+    assert client.get("/api/surface/organizations").status_code == 200
 
     # Exercise public watchlist reads and token-protected administration.
     watchlist_read = client.get("/api/watchlists")
@@ -219,7 +224,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261230_0005", revision
+    assert revision == "20261230_0006", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -228,6 +233,7 @@ with clean_engine.connect() as connection:
         "alert_channel_deliveries", "strategic_risk_snapshots", "risk_delta_states",
         "early_warning_snapshots", "early_warning_entity_states", "ioc_source_observations",
         "watchlists", "watchlist_items", "watchlist_alerts",
+        "external_surface_assets", "external_surface_observations",
     }
     assert expected <= tables, sorted(expected - tables)
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
@@ -246,7 +252,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin:
     admin.execute(f'CREATE DATABASE "{legacy_database}"')
 
 legacy_engine = create_engine(legacy_url, pool_pre_ping=True)
-legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts"}
+legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations"}
 Base.metadata.create_all(bind=legacy_engine,
     tables=[table for table in Base.metadata.sorted_tables if table.name not in legacy_excluded_tables],
     checkfirst=True)
@@ -320,7 +326,8 @@ with legacy_engine.connect() as connection:
             "nvd_status", "nvd_published_at", "nvd_last_modified", "kev_date_added",
             "kev_due_date", "kev_required_action", "kev_ransomware_use"} <= event_columns
     legacy_tables = set(inspect(connection).get_table_names())
-    assert {"watchlists", "watchlist_items", "watchlist_alerts"} <= legacy_tables
+    assert {"watchlists", "watchlist_items", "watchlist_alerts",
+            "external_surface_assets", "external_surface_observations"} <= legacy_tables
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
     assert {"correlation_key", "priority_score", "priority_band", "priority_reasons",
             "occurrences", "first_seen_at", "last_seen_at", "updated_at"} <= alert_columns
