@@ -14,6 +14,7 @@ from ioc_scoring import score_ioc_reputation
 from campaign_intelligence import index_actor_context, actor_context_note, campaign_lifecycle_transition
 from secure_logging import redact_error
 from source_http import source_get, source_post
+from source_circuit_breaker import circuit_is_open
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -683,6 +684,29 @@ def record_run(source, fn, count_model=Event):
     run=CollectorRun(source_name=source,status="running",started_at=started,items_before=before,items_after=before)
     with Session() as session: session.add(run); session.commit(); run_id=run.id
     try:
+        failure_threshold=max(1,int(os.getenv("SOURCE_CIRCUIT_BREAKER_FAILURES","3")))
+        cooldown_seconds=max(0,int(os.getenv("SOURCE_CIRCUIT_BREAKER_COOLDOWN_SECONDS","1800")))
+        if cooldown_seconds:
+            with Session() as session:
+                history=session.query(
+                    CollectorRun.status,CollectorRun.error,CollectorRun.finished_at,CollectorRun.started_at
+                ).filter(
+                    CollectorRun.source_name==source,CollectorRun.id!=run_id
+                ).order_by(CollectorRun.started_at.desc()).limit(max(10,failure_threshold*4)).all()
+                recent=[]
+                for status,error,finished_at,previous_started_at in history:
+                    if status=="skipped" and (error or "").startswith("Circuit breaker open"):
+                        continue
+                    recent.append((status,finished_at or previous_started_at))
+                    if len(recent)>=failure_threshold:break
+                if circuit_is_open(recent,started,failure_threshold,cooldown_seconds):
+                    row=session.get(CollectorRun,run_id)
+                    row.status="skipped";row.finished_at=datetime.now(timezone.utc)
+                    row.error="Circuit breaker open after %d consecutive failures; cooldown=%d seconds."%(failure_threshold,cooldown_seconds)
+                    session.commit()
+                    logging.warning("Collector source %s skipped: circuit breaker open after %d consecutive failures.",
+                        source,failure_threshold)
+                    return "skipped"
         result=fn()
         with Session() as session:
             after=session.query(func.count(primary_key_column)).scalar() or 0
