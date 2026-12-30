@@ -98,6 +98,11 @@ with TestClient(app) as client:
         db.add(models.ExternalSurfaceObservation(asset_id=surface_asset.id, observed_at=now,
             source_name="RDAP", observation_type="rdap_domain_registration", fingerprint="a"*64,
             evidence_json='{"domain":"example.org"}', source_url="https://rdap.org/domain/example.org"))
+        db.add(models.ExternalSurfaceAssessment(asset_id=surface_asset.id, assessed_at=now,
+            risk_score=78.0, risk_band="high", confidence=85, coverage_percent=75.0,
+            fingerprint="b"*64, factors_json='{"cisa_kev":25,"cvss":30}',
+            evidence_json='{"matched_cves":["CVE-2026-99999"]}'))
+        surface_asset.risk_score = 78.0
         db.commit()
     lifecycle_summary = client.get("/api/iocs/lifecycle/summary")
     assert lifecycle_summary.status_code == 200, lifecycle_summary.text
@@ -119,6 +124,12 @@ with TestClient(app) as client:
     surface_detail = client.get(f"/api/surface/assets/{surface_asset_id}")
     assert surface_detail.status_code == 200 and surface_detail.json()["asset"]["asset_value"] == "example.org"
     assert surface_detail.json()["observations"][0]["type"] == "rdap_domain_registration"
+    assert surface_detail.json()["assessment"]["risk_band"] == "high"
+    assert surface_detail.json()["assessment"]["risk_score"] == 78.0
+    assert client.get("/api/surface/assets/" + str(surface_asset_id) + "/assessment").json()["confidence"] == 85
+    prioritized = client.get("/api/surface/prioritization?risk_band=high")
+    assert prioritized.status_code == 200 and prioritized.json()["count"] == 1
+    assert prioritized.json()["items"][0]["asset"]["asset_value"] == "example.org"
     surface_profile = client.get("/api/surface/organizations/CI%20Org")
     assert surface_profile.status_code == 200 and surface_profile.json()["asset_count"] == 1
     surface_timeline = client.get("/api/surface/timeline?organization=CI%20Org")
@@ -244,7 +255,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261230_0006", revision
+    assert revision == "20261230_0007", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -253,7 +264,7 @@ with clean_engine.connect() as connection:
         "alert_channel_deliveries", "strategic_risk_snapshots", "risk_delta_states",
         "early_warning_snapshots", "early_warning_entity_states", "ioc_source_observations",
         "watchlists", "watchlist_items", "watchlist_alerts",
-        "external_surface_assets", "external_surface_observations",
+        "external_surface_assets", "external_surface_observations", "external_surface_assessments",
     }
     assert expected <= tables, sorted(expected - tables)
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
@@ -272,7 +283,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin:
     admin.execute(f'CREATE DATABASE "{legacy_database}"')
 
 legacy_engine = create_engine(legacy_url, pool_pre_ping=True)
-legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations"}
+legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments"}
 Base.metadata.create_all(bind=legacy_engine,
     tables=[table for table in Base.metadata.sorted_tables if table.name not in legacy_excluded_tables],
     checkfirst=True)
@@ -347,7 +358,8 @@ with legacy_engine.connect() as connection:
             "kev_due_date", "kev_required_action", "kev_ransomware_use"} <= event_columns
     legacy_tables = set(inspect(connection).get_table_names())
     assert {"watchlists", "watchlist_items", "watchlist_alerts",
-            "external_surface_assets", "external_surface_observations"} <= legacy_tables
+            "external_surface_assets", "external_surface_observations",
+            "external_surface_assessments"} <= legacy_tables
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
     assert {"correlation_key", "priority_score", "priority_band", "priority_reasons",
             "occurrences", "first_seen_at", "last_seen_at", "updated_at"} <= alert_columns
@@ -360,7 +372,12 @@ import main as collector_main  # noqa: E402
 collector_main.initialize_database()
 watchlist_matches = collector_main.evaluate_watchlists(collector_main.engine, collector_main.assess_alert_priority)
 assert watchlist_matches >= 1, watchlist_matches
+exposure_assessments = collector_main.assess_external_exposure(collector_main.engine)
+assert exposure_assessments >= 1, exposure_assessments
 with collector_main.Session() as session:
+    assert session.query(collector_main.ExternalSurfaceAssessment).count() >= 1
+    assessed_asset = session.query(collector_main.ExternalSurfaceAsset).filter_by(asset_value="example.org").one()
+    assert assessed_asset.risk_score == 0.0
     assert session.execute(text("SELECT COUNT(*) FROM watchlist_alerts")).scalar_one() >= 1
     assert session.query(collector_main.AlertEvent).filter_by(category="watchlist_match").count() >= 1
 collector_main.update_runtime("ci_smoke")

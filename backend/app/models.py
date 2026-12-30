@@ -209,6 +209,20 @@ class ExternalSurfaceObservation(Base):
     source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
 
 
+class ExternalSurfaceAssessment(Base):
+    __tablename__ = "external_surface_assessments"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    asset_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("external_surface_assets.id", ondelete="CASCADE"), index=True)
+    assessed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    risk_score: Mapped[float] = mapped_column(Float)
+    risk_band: Mapped[str] = mapped_column(String(32), index=True)
+    confidence: Mapped[int] = mapped_column(Integer)
+    coverage_percent: Mapped[float] = mapped_column(Float)
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    factors_json: Mapped[str] = mapped_column(Text, default="{}")
+    evidence_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
 class CollectorRuntime(Base):
     __tablename__ = "collector_runtime_status"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
