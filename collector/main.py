@@ -17,6 +17,7 @@ from source_http import source_get, source_post
 from source_circuit_breaker import circuit_is_open
 from watchlist_monitor import evaluate_watchlists
 from external_surface import collect_external_surface
+from exposure_prioritization import assess_external_exposure
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -266,6 +267,19 @@ class ExternalSurfaceAsset(Base):
     risk_score:Mapped[float|None]=mapped_column(Float,nullable=True)
     metadata_json:Mapped[str]=mapped_column(Text,default="{}")
 
+class ExternalSurfaceAssessment(Base):
+    __tablename__="external_surface_assessments"
+    id:Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    asset_id:Mapped[int]=mapped_column(BigInteger,index=True)
+    assessed_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    risk_score:Mapped[float]=mapped_column(Float)
+    risk_band:Mapped[str]=mapped_column(String(32),index=True)
+    confidence:Mapped[int]=mapped_column(Integer)
+    coverage_percent:Mapped[float]=mapped_column(Float)
+    fingerprint:Mapped[str]=mapped_column(String(64),unique=True,index=True)
+    factors_json:Mapped[str]=mapped_column(Text,default="{}")
+    evidence_json:Mapped[str]=mapped_column(Text,default="{}")
+
 class CollectorRuntime(Base):
     __tablename__="collector_runtime_status"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -293,7 +307,7 @@ def initialize_database():
         "strategic_risk_snapshots","risk_delta_states",
         "early_warning_snapshots","early_warning_entity_states","ioc_source_observations",
         "watchlists","watchlist_items","watchlist_alerts",
-        "external_surface_assets","external_surface_observations",
+        "external_surface_assets","external_surface_observations","external_surface_assessments",
     }
     while True:
         attempt+=1
@@ -1921,6 +1935,7 @@ def run_cycle():
         ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot,False),
         ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState,False),
         ("Passive External Attack Surface Intelligence",lambda: collect_external_surface(engine),ExternalSurfaceAsset,True),
+        ("Threat-informed Exposure Prioritization",lambda: assess_external_exposure(engine),ExternalSurfaceAssessment,False),
         ("Threat watchlist continuous monitoring",lambda: evaluate_watchlists(engine,assess_alert_priority),Event,False),
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent,False),
     ]
