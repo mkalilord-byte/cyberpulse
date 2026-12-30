@@ -189,6 +189,27 @@ def collector_runtime_health(db: Session = Depends(get_db)):
             "last_error": run.error if run else None,
         })
 
+    # Include dynamically registered sources (for example individual RSS feeds)
+    # so a partial feed outage is visible instead of hidden behind the aggregate RSS job.
+    expected_names = set(expected)
+    for name, run in sorted(latest_by_source.items()):
+        if name in expected_names:
+            continue
+        age_seconds = max(0, int((now - (run.finished_at or run.started_at)).total_seconds()))
+        status = run.status
+        if age_seconds > interval * 2 and status not in {"running"}:
+            status = "stale"
+        source_rows.append({
+            "name": name, "status": status,
+            "last_started_at": run.started_at,
+            "last_finished_at": run.finished_at,
+            "age_seconds": age_seconds,
+            "items_before": run.items_before,
+            "items_after": run.items_after,
+            "items_added": max(0, (run.items_after - run.items_before)),
+            "last_error": run.error,
+        })
+
     if runtime is None:
         runtime_payload = {
             "status": "not_started", "heartbeat_at": None, "heartbeat_age_seconds": None,
