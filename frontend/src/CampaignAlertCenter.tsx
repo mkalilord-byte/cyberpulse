@@ -27,7 +27,7 @@ export default function CampaignAlertCenter(){
   <div className="alertCenterStats">
    <button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{summary?.total??0}</b><span>STORED ALERTS</span></button><button type="button" className="kpiDrilldown" onClick={()=>setSeverityFilter("critical")}><b>{summary?.critical??0}</b><span>CRITICAL</span></button>
    <button type="button" className="kpiDrilldown" onClick={()=>setSeverityFilter("high")}><b>{summary?.high??0}</b><span>HIGH</span></button><button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{summary?.last_24h??0}</b><span>LAST 24 HOURS</span></button>
-   <div><b>{pending}</b><span>PENDING / FAILED</span></div><div><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{pending}</b><span>PENDING / FAILED</span></button><button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("campaign-lifecycle-list")?.scrollIntoView({behavior:"smooth"})}><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></button>
   </div>
   <div className="alertFilters">
    <input aria-label="Search alerts" placeholder="Search CVE, IOC, campaign or evidence…" value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -37,7 +37,7 @@ export default function CampaignAlertCenter(){
   </div>
   <div className="alertChannelLegend"><span>Dashboard · persistent</span><span>Telegram · immediate</span><span>Email · detailed</span><span>Webhook · integrations</span></div>
   {summary?.deliveries?.length>0&&<div className="alertDeliveryList">{summary.deliveries.map((d:any,i:number)=><span key={d.channel+i}>{d.channel}: {d.status} · {d.count}</span>)}</div>}
-  <div className="intelBlock riskDeltaPanel">
+  <div id="campaign-lifecycle-list" className="intelBlock riskDeltaPanel">
    <div className="intelHeading"><h4>Strategic Risk Movement</h4><span>{riskSummary?.increased??0} rising · {riskSummary?.decreased??0} improving</span></div>
    <p className="riskDeltaIntro">Movement in the evidence-weighted index between successful collection snapshots. Alerts accumulate material changes since the last emitted notification.</p>
    {riskDeltas.length===0?<p className="intelEmpty">Risk movement baselines will appear after the first successful strategic snapshot.</p>:<div className="riskDeltaList">{riskDeltas.slice(0,40).map(x=><article key={x.entity_key}>
