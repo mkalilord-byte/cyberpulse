@@ -48,7 +48,7 @@ export default function ExternalSurface(){
    <div><b>{summary.total_observations.toLocaleString()}</b><span>OBSERVATIONS</span></div>
   </div>}
   <div className="surfaceSources">
-   <span>Certificate Transparency: crt.sh</span><span>RDNS / services: {summary?.shodan_enrichment_enabled?'Shodan passive datasets enabled':'Shodan not configured'}</span><span>Last observation: {date(summary?.last_observed_at)}</span>
+   <span>Certificate Transparency: crt.sh</span><span>RDNS / services: {summary?.shodan_assets?summary.shodan_assets+' assets observed':'none observed'}</span><span>Last observation: {date(summary?.last_observed_at)}</span>
   </div>
   <div className="surfaceControls">
    <input aria-label="Search external assets" placeholder="Search domain, hostname, IP or certificate…" value={query} onChange={e=>setQuery(e.target.value)}/>
