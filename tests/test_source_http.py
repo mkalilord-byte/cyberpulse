@@ -1,4 +1,6 @@
-from source_http import build_source_session
+from types import SimpleNamespace
+
+from source_http import BoundedSourceRetry, build_source_session
 
 
 def test_source_session_retries_transient_http_failures():
@@ -19,3 +21,11 @@ def test_source_session_retries_only_explicitly_idempotent_methods():
     retry = session.get_adapter("https://").max_retries
 
     assert retry.allowed_methods == frozenset({"GET", "HEAD", "OPTIONS", "POST"})
+
+
+def test_source_retry_caps_server_retry_after_delay():
+    session = build_source_session()
+    retry = session.get_adapter("https://").max_retries
+
+    assert isinstance(retry, BoundedSourceRetry)
+    assert retry.get_retry_after(SimpleNamespace(headers={"Retry-After": "600"})) == 120.0
