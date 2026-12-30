@@ -134,7 +134,7 @@ def collect_external_surface(engine):
     shodan_key = os.getenv("SHODAN_API_KEY", "").strip()
     now = datetime.now(timezone.utc)
     assets = 0
-    discovered_domains = set()
+    discovered_domains = set(domains)
     discovered_ips = set(seed_ips)
     failures = []
 
