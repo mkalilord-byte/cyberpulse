@@ -152,7 +152,7 @@ export default function App(){
   {activeView==='earlywarning' && <EarlyWarningCenter />}
   {activeView==='advanced' && <AdvancedThreatIntel />}
   {activeView==='graph' && <GraphExplorer />}
-  {activeView==='hunting' && <ThreatHunting />}
+  {activeView==='hunting' && <ThreatHunting onOpenGraph={()=>setActiveView('graph')} />}
   {activeView==='correlationquality' && <CorrelationQuality />}
   {activeView==='evidencegaps' && <EvidenceGaps />}
   {activeView==='enrichment' && <EnrichmentQuality />}
