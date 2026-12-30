@@ -80,6 +80,16 @@ def _correlation_payload(row, ioc=None, event=None, entity=None):
     }
 
 
+def _timeline_sort_key(item):
+    """Return a comparable UTC timestamp for nullable/naive DB datetimes."""
+    value = item.get("timestamp")
+    if value is None:
+        return float("-inf")
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.timestamp()
+
+
 @router.get("/search")
 def investigation_search(
     q: str = Query(..., min_length=2, max_length=160),
@@ -263,15 +273,42 @@ def investigation_timeline(
         if len(term) < 2:
             raise HTTPException(status_code=422, detail="Search term must contain at least two non-wildcard characters")
         pattern = f"%{term}%"
-        events = db.scalars(select(Event).where(or_(
+        direct_event_ids = db.scalars(select(Event.id).where(or_(
             Event.title.ilike(pattern), Event.summary.ilike(pattern), Event.external_id.ilike(pattern)
         )).order_by(Event.published_at.desc().nullslast(), Event.id.desc()).limit(limit)).all()
-        ioc_ids = db.scalars(select(IOC.id).where(or_(
+        direct_ioc_ids = db.scalars(select(IOC.id).where(or_(
             IOC.ioc_value.ilike(pattern), IOC.malware.ilike(pattern)
         )).limit(300)).all()
-        if ioc_ids:
+        matched_entities = db.scalars(select(AttackObject).where(
+            AttackObject.revoked.is_(False), AttackObject.deprecated.is_(False),
+            or_(AttackObject.name.ilike(pattern), AttackObject.description.ilike(pattern),
+                AttackObject.external_id.ilike(pattern), AttackObject.aliases.ilike(pattern)),
+        ).limit(100)).all()
+        matched_entity_ids = [item.id for item in matched_entities]
+        matched_entity_refs = [item.stix_id for item in matched_entities]
+        if matched_entity_ids:
+            links = db.scalars(select(IntelligenceCorrelation).where(
+                IntelligenceCorrelation.attack_object_id.in_(matched_entity_ids)
+            ).limit(500)).all()
+            direct_ioc_ids = list(set(direct_ioc_ids) | {
+                link.ioc_id for link in links if link.ioc_id
+            })
+            direct_event_ids = list(set(direct_event_ids) | {
+                link.event_id for link in links if link.event_id
+            })
+        if matched_entity_refs:
+            framework_relationships = db.scalars(select(AttackRelationship).where(
+                AttackRelationship.revoked.is_(False),
+                or_(AttackRelationship.source_ref.in_(matched_entity_refs),
+                    AttackRelationship.target_ref.in_(matched_entity_refs)),
+            ).order_by(AttackRelationship.modified_at.desc().nullslast()).limit(300)).all()
+        if direct_event_ids:
+            events = db.scalars(select(Event).where(Event.id.in_(direct_event_ids)).order_by(
+                Event.published_at.desc().nullslast(), Event.id.desc()
+            ).limit(limit)).all()
+        if direct_ioc_ids:
             observations = db.scalars(select(IOCSourceObservation).where(
-                IOCSourceObservation.ioc_id.in_(ioc_ids)
+                IOCSourceObservation.ioc_id.in_(direct_ioc_ids)
             ).order_by(IOCSourceObservation.observed_at.desc()).limit(limit)).all()
     items = [{
         "timestamp": event.published_at or event.collected_at, "kind": "event",
@@ -297,7 +334,7 @@ def investigation_timeline(
         "source": "MITRE ATT&CK / TAXII STIX", "url": None,
         "event_id": None, "ioc_id": None, "confidence": None,
     } for rel in framework_relationships)
-    items.sort(key=lambda item: item["timestamp"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
+    items.sort(key=_timeline_sort_key, reverse=True)
     return {
         "query": q, "ioc_id": ioc_id, "stix_id": stix_id,
         "generated_at": datetime.now(timezone.utc), "total": len(items),
