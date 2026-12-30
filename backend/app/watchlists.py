@@ -9,11 +9,11 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import AlertChannelDelivery, AlertEvent, Watchlist, WatchlistAlert, WatchlistItem
+from .models import Watchlist, WatchlistAlert, WatchlistItem
 
 router = APIRouter(prefix="/api/watchlists", tags=["Threat watchlists"])
 CVE_PATTERN = re.compile(r"^CVE-\d{4}-\d{4,}$", re.I)
@@ -86,17 +86,18 @@ def watchlist_payload(db: Session, row: Watchlist):
 
 
 def alert_payload(db: Session, row: WatchlistAlert):
-    event = db.get(AlertEvent, row.alert_event_id) if row.alert_event_id else None
-    deliveries = db.scalars(select(AlertChannelDelivery).where(
-        AlertChannelDelivery.event_id == row.alert_event_id).order_by(AlertChannelDelivery.id)).all() if row.alert_event_id else []
+    deliveries = db.execute(text("""
+        SELECT channel, status, attempts, delivered_at, last_error
+        FROM alert_channel_deliveries WHERE event_id = :event_id ORDER BY id
+    """), {"event_id": row.alert_event_id}).mappings().all() if row.alert_event_id else []
     return {"id": row.id, "watchlist_id": row.watchlist_id, "item_id": row.item_id,
             "match_type": row.match_type, "matched_entity_id": row.matched_entity_id,
             "severity": row.severity, "title": row.title, "message": row.message,
             "evidence": _json_list(row.evidence), "status": row.status,
             "detected_at": row.detected_at, "acknowledged_at": row.acknowledged_at,
-            "deliveries": [{"channel": d.channel, "status": d.status, "attempts": d.attempts,
-                            "delivered_at": d.delivered_at, "last_error": d.last_error} for d in deliveries],
-            "alert_event_id": event.id if event else None}
+            "deliveries": [{"channel": d["channel"], "status": d["status"], "attempts": d["attempts"],
+                            "delivered_at": d["delivered_at"], "last_error": d["last_error"]} for d in deliveries],
+            "alert_event_id": row.alert_event_id}
 
 
 def _json_list(value):
