@@ -1923,23 +1923,32 @@ def run_cycle():
         logging.error("Unexpected collector cycle failure: %s",safe_error(exc,1000))
         raise
 
+_shutdown_event = threading.Event()
+
+def request_shutdown(signum, _frame):
+    logging.info("Collector received shutdown signal %s; finishing the active cycle before exit", signum)
+    _shutdown_event.set()
+
 def runtime_heartbeat_loop():
-    while True:
-        time.sleep(30)
+    while not _shutdown_event.wait(30):
         try:
             update_runtime()
         except Exception as exc:
             logging.error("Collector heartbeat persistence failed: %s",safe_error(exc,300))
 
 def sleep_with_heartbeat(seconds):
+    # Event.wait makes the idle interval interruptible without delaying container shutdown.
     remaining=max(0,int(seconds))
-    while remaining>0:
+    while remaining>0 and not _shutdown_event.is_set():
         chunk=min(30,remaining)
-        time.sleep(chunk)
-        remaining-=chunk
+        if _shutdown_event.wait(chunk):
+            break
         update_runtime()
 
 if __name__ == "__main__":
+    import signal
+    signal.signal(signal.SIGTERM,request_shutdown)
+    signal.signal(signal.SIGINT,request_shutdown)
     interval=max(300,int(os.getenv("COLLECTOR_INTERVAL_SECONDS","900")))
     initialize_database()
     process_started=datetime.now(timezone.utc)
@@ -1948,13 +1957,21 @@ if __name__ == "__main__":
     logging.info("CyberPulse collector initialized; interval=%s seconds",interval)
     heartbeat_thread=threading.Thread(target=runtime_heartbeat_loop,name="collector-heartbeat",daemon=True)
     heartbeat_thread.start()
-    while True:
-        started=time.monotonic()
-        try:
-            run_cycle()
-        except Exception as exc:
-            logging.error("Collector cycle aborted: %s",safe_error(exc,1000))
-        elapsed=time.monotonic()-started
-        next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
-        update_runtime(next_cycle_at=next_run)
-        sleep_with_heartbeat(max(5,interval-elapsed))
+    try:
+        while not _shutdown_event.is_set():
+            started=time.monotonic()
+            try:
+                run_cycle()
+            except Exception as exc:
+                logging.error("Collector cycle aborted: %s",safe_error(exc,1000))
+            if _shutdown_event.is_set():
+                break
+            elapsed=time.monotonic()-started
+            next_run=datetime.now(timezone.utc)+timedelta(seconds=max(5,interval-elapsed))
+            update_runtime(next_cycle_at=next_run)
+            sleep_with_heartbeat(max(5,interval-elapsed))
+    finally:
+        _shutdown_event.set()
+        update_runtime("stopped",next_cycle_at=None)
+        heartbeat_thread.join(timeout=5)
+        logging.info("CyberPulse collector stopped cleanly")
