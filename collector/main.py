@@ -16,6 +16,7 @@ from secure_logging import redact_error
 from source_http import source_get, source_post
 from source_circuit_breaker import circuit_is_open
 from watchlist_monitor import evaluate_watchlists
+from external_surface import collect_external_surface
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -23,7 +24,7 @@ DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connec
 SENSITIVE_ENV_VARS = (
     "POSTGRES_PASSWORD", "TELEGRAM_BOT_TOKEN", "SMTP_PASSWORD", "NVD_API_KEY",
     "THREATFOX_AUTH_KEY", "URLHAUS_AUTH_KEY", "MALWAREBAZAAR_AUTH_KEY",
-    "TAXII_TOKEN", "TAXII_PASSWORD", "ALERT_WEBHOOK_SECRET", "AI_ANALYST_API_KEY",
+    "TAXII_TOKEN", "TAXII_PASSWORD", "ALERT_WEBHOOK_SECRET", "AI_ANALYST_API_KEY", "SHODAN_API_KEY",
 )
 
 def safe_error(exc, limit=1000):
@@ -248,6 +249,23 @@ class CollectorRun(Base):
     items_after:Mapped[int]=mapped_column(Integer,default=0)
     error:Mapped[str|None]=mapped_column(Text,nullable=True)
 
+class ExternalSurfaceAsset(Base):
+    __tablename__="external_surface_assets"
+    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    asset_key:Mapped[str]=mapped_column(String(512),unique=True,index=True)
+    organization:Mapped[str]=mapped_column(String(160),default="default")
+    root_domain:Mapped[str|None]=mapped_column(String(253),nullable=True)
+    asset_type:Mapped[str]=mapped_column(String(32))
+    asset_value:Mapped[str]=mapped_column(String(512))
+    source_name:Mapped[str]=mapped_column(String(80))
+    source_url:Mapped[str|None]=mapped_column(String(2048),nullable=True)
+    first_seen:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    last_seen:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    status:Mapped[str]=mapped_column(String(24),default="active")
+    confidence:Mapped[int]=mapped_column(Integer,default=50)
+    risk_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    metadata_json:Mapped[str]=mapped_column(Text,default="{}")
+
 class CollectorRuntime(Base):
     __tablename__="collector_runtime_status"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -275,6 +293,7 @@ def initialize_database():
         "strategic_risk_snapshots","risk_delta_states",
         "early_warning_snapshots","early_warning_entity_states","ioc_source_observations",
         "watchlists","watchlist_items","watchlist_alerts",
+        "external_surface_assets","external_surface_observations",
     }
     while True:
         attempt+=1
@@ -1901,6 +1920,7 @@ def run_cycle():
         ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event,False),
         ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot,False),
         ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState,False),
+        ("Passive External Attack Surface Intelligence",lambda: collect_external_surface(engine),ExternalSurfaceAsset,True),
         ("Threat watchlist continuous monitoring",lambda: evaluate_watchlists(engine,assess_alert_priority),Event,False),
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent,False),
     ]
