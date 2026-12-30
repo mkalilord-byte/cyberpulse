@@ -3,7 +3,7 @@ import {useCallback,useEffect,useState} from 'react';
 type Summary={total_assets:number;total_observations:number;scored_assets:number;by_type:Record<string,number>;by_organization:Record<string,number>;last_observed_at:string|null;configured_domains:number;shodan_enrichment_enabled:boolean;collection_mode:string};
 type Asset={id:number;asset_key:string;organization:string;root_domain:string|null;asset_type:string;asset_value:string;source:string;source_url:string|null;first_seen:string;last_seen:string;status:string;confidence:number;exposure_score:number|null;exposure_band:string;metadata:Record<string,unknown>};
 type Observation={id:number;observed_at:string;source:string;type:string;evidence:Record<string,unknown>;source_url:string|null};
-type Detail={asset:Asset;observations:Observation[];related_cves:string[];related_vulnerabilities:{id:number;cve:string;title:string;source:string;cvss:number|null;epss:number|null;kev_date_added:string|null;url:string}[];related_iocs:{id:number;ioc:string;type:string;reputation_score:number|null;confidence_score:number|null;source:string;reference:string|null}[]};
+type Detail={asset:Asset;observations:Observation[];related_cves:string[];related_vulnerabilities:{id:number;cve:string;title:string;source:string;cvss:number|null;epss:number|null;kev_date_added:string|null;url:string}[];related_iocs:{id:number;ioc:string;type:string;reputation_score:number|null;confidence_score:number|null;source:string;reference:string|null}[];related_campaigns:{name:string;object_type:string;stix_id:string;confidence:number;relationship:string;evidence:string}[]};
 type Organization={organization:string;asset_count:number;subdomains:number;certificates:number;ips:number;services:number;last_seen:string|null};
 const API='/api/surface';
 const date=(v:string|null|undefined)=>v?new Date(v).toLocaleString():'Not available';
@@ -77,6 +77,8 @@ export default function ExternalSurface(){
      {selected.related_vulnerabilities.length?selected.related_vulnerabilities.map(v=><div className="surfaceRelated" key={v.id}><b>{v.cve} · {v.title}</b><small>CVSS {v.cvss??'—'} · EPSS {v.epss===null?'—':(v.epss*100).toFixed(1)+'%'} · KEV {v.kev_date_added||'No'}</small><a href={v.url} target="_blank" rel="noreferrer">Source ↗</a></div>):<p>No direct CVE match in current CyberPulse vulnerability records.</p>}
      <h5>IOC overlap</h5>
      {selected.related_iocs.length?selected.related_iocs.map(i=><div className="surfaceRelated" key={i.id}><b>{i.ioc}</b><small>{i.type} · Reputation {i.reputation_score??'—'} · {i.source}</small></div>):<p>No exact IOC match in the current inventory.</p>}
+     <h5>Related threat actors and campaigns</h5>
+     {selected.related_campaigns.length?selected.related_campaigns.map((item,index)=><div className="surfaceRelated" key={item.stix_id+'-'+index}><b>{item.name}</b><small>{item.object_type} · {item.relationship} · Confidence {item.confidence}%</small></div>):<p>No current IOC-to-framework correlation for this asset.</p>}
      <h5>Observation history</h5>
      <div className="surfaceTimeline">{selected.observations.map(o=><div key={o.id}><b>{o.type.replaceAll('_',' ')}</b><small>{o.source} · {date(o.observed_at)}</small>{o.source_url&&<a href={o.source_url} target="_blank" rel="noreferrer">Evidence ↗</a>}</div>)}</div>
     </>:<div className="empty">Select an asset to inspect its evidence, exposure signals and related CTI.</div>}
