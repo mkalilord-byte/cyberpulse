@@ -9,7 +9,7 @@ Provide a read-only investigation workspace that pivots across CyberPulse's alre
 - Search across stored IOCs, public events, and MITRE ATT&CK/TAXII actor, campaign, malware and tool objects.
 - IOC investigation profile with source observations, reputation/scoring context, explicit correlation links, linked events and related framework objects.
 - Threat actor/campaign/software investigation profile with published STIX relationships separated from CyberPulse telemetry correlations.
-- Evidence timeline assembled from source events and IOC source observations, scoped to a query, IOC or ATT&CK/TAXII object.
+- Evidence timeline assembled from source events, IOC source observations and published STIX relationships, scoped to a query, IOC or ATT&CK/TAXII object. Text searches also pivot through matching ATT&CK/TAXII entities to their explicit telemetry correlations and framework relationships.
 - Export of bounded investigation reports in JSON and standalone HTML from the browser.
 - Dedicated Threat Hunting & Investigations workspace in the application sidebar.
 
@@ -18,7 +18,7 @@ Provide a read-only investigation workspace that pivots across CyberPulse's alre
 - GET /api/investigations/search?q=<term>&limit=25
 - GET /api/investigations/ioc/{ioc_id}
 - GET /api/investigations/entity/{stix_id}
-- GET /api/investigations/timeline?q=<term>
+- GET /api/investigations/timeline?q=<term> (includes matching ATT&CK/TAXII entity pivots and their linked evidence)
 - GET /api/investigations/timeline?ioc_id=<id>
 - GET /api/investigations/timeline?stix_id=<stix-id>
 - GET /api/investigations/report?q=<term>&limit=50
@@ -37,4 +37,4 @@ All endpoints are read-only and bounded. No new database tables or schema migrat
 
 ## Verification status
 
-Unit tests are added for investigation serialization and provenance handling. Full CI, PostgreSQL integration, frontend TypeScript/production build, container builds and deployed runtime verification remain part of the consolidated end-of-development validation. No runtime test or deployment is claimed in this phase increment.
+Unit tests cover investigation serialization, source provenance and timeline ordering across naive/aware database timestamps. Full CI, PostgreSQL integration, frontend TypeScript/production build, container builds and deployed runtime verification remain part of the consolidated end-of-development validation. No runtime test or deployment is claimed in this phase increment.
