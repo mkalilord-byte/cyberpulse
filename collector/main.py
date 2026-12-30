@@ -1016,6 +1016,7 @@ def collect_urlhaus():
 
 def update_ioc_reputation():
     """Update IOC scores in bounded batches without per-indicator observation queries."""
+    started=time.monotonic()
     now=datetime.now(timezone.utc)
     with Session() as session:
         rows=session.query(IOC).order_by(IOC.id.asc()).all()
@@ -1055,8 +1056,8 @@ def update_ioc_reputation():
                 row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
                 row.scoring_updated_at=now
         session.commit()
-    logging.info("IOC reputation scoring updated for %d indicators using batched source observations (%d observations).",
-        len(rows),observation_count)
+    logging.info("IOC reputation scoring updated for %d indicators using batched source observations (%d observations, %d batches) in %.2fs.",
+        len(rows),observation_count,(len(rows)+batch_size-1)//batch_size,time.monotonic()-started)
 
 # Curated public CERT, government and vendor research feeds. These are additive
 # to operator-configured RSS_FEEDS, with URL-level deduplication.
