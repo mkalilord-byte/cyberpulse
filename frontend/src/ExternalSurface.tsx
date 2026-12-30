@@ -68,6 +68,10 @@ export default function ExternalSurface(){
     {selected?<><div className="surfaceDetailTitle"><span>{selected.asset.asset_type.toUpperCase()}</span><h4>{selected.asset.asset_value}</h4><small>{selected.asset.organization} · {selected.asset.source}</small></div>
      <div className="surfaceDetailGrid"><div><b>{selected.asset.confidence}%</b><span>CONFIDENCE</span></div><div><b>{selected.asset.exposure_score===null?'—':selected.asset.exposure_score.toFixed(0)}</b><span>EXPOSURE SIGNAL</span></div></div>
      {selected.asset.root_domain&&<p>Root domain: <b>{selected.asset.root_domain}</b></p>}
+     {selected.asset.metadata.registrar&&<p>Registrar: {String(selected.asset.metadata.registrar)}</p>}
+     {Array.isArray(selected.asset.metadata.nameservers)&&<p>Nameservers: {(selected.asset.metadata.nameservers as string[]).join(', ')}</p>}
+     {selected.asset.metadata.network_name&&<p>Network: {String(selected.asset.metadata.network_name)}</p>}
+     {selected.asset.metadata.country_code&&<p>Country code: {String(selected.asset.metadata.country_code)}</p>}
      {Array.isArray(selected.asset.metadata.ports)&&<p>Observed ports: {(selected.asset.metadata.ports as number[]).join(', ')||'None'}</p>}
      {Array.isArray(selected.asset.metadata.vulnerabilities)&&<p>Passive CVE signals: {(selected.asset.metadata.vulnerabilities as string[]).join(', ')||'None'}</p>}
      {selected.asset.metadata.asn&&<p>ASN: {String(selected.asset.metadata.asn)}</p>}
