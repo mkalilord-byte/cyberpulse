@@ -36,6 +36,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt -r collector/requirements.txt pytest
+          pip install pip-licenses
+      - name: Audit resolved Python dependency licenses
+        run: pip-licenses --format=markdown --with-urls
       - name: Compile all Python modules
         run: python -m compileall -q backend/app backend/migrations collector
       - name: Validate deployment and recovery shell script syntax
@@ -101,6 +104,8 @@ jobs:
       - name: Audit resolved frontend dependency versions
         run: |
           npm ls --depth=0
+      - name: Audit resolved frontend dependency licenses
+        run: npx --yes license-checker --csv
       - name: TypeScript and Vite production build
         run: npm run build
 
