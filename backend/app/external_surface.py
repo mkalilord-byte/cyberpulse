@@ -51,7 +51,7 @@ def surface_summary(db: Session = Depends(get_db)):
         func.count(ExternalSurfaceAsset.id)).group_by(ExternalSurfaceAsset.asset_type)).all())
     by_org = dict(db.execute(select(ExternalSurfaceAsset.organization,
         func.count(ExternalSurfaceAsset.id)).group_by(ExternalSurfaceAsset.organization)).all())
-    observations = db.scalar(select(func.count(ExternalSurfaceObservation.id)) or 0
+    observations = db.scalar(select(func.count(ExternalSurfaceObservation.id))) or 0
     latest = db.scalar(select(func.max(ExternalSurfaceObservation.observed_at)))
     scored = db.scalar(select(func.count(ExternalSurfaceAsset.id)).where(
         ExternalSurfaceAsset.risk_score.is_not(None))) or 0
