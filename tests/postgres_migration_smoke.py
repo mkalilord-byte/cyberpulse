@@ -88,6 +88,16 @@ with TestClient(app) as client:
                 confidence=75, first_seen=now - timedelta(days=5), last_seen=now - timedelta(days=1),
                 reference="https://urlhaus.abuse.ch/", metadata_json='{"feed":"URLhaus"}'),
         ])
+        surface_asset = models.ExternalSurfaceAsset(
+            asset_key="ci:domain:example.org", organization="CI Org", root_domain="example.org",
+            asset_type="domain", asset_value="example.org", source_name="RDAP",
+            source_url="https://rdap.org/domain/example.org", first_seen=now, last_seen=now,
+            status="active", confidence=90, metadata_json='{"registrar":"CI"}')
+        db.add(surface_asset)
+        db.flush()
+        db.add(models.ExternalSurfaceObservation(asset_id=surface_asset.id, observed_at=now,
+            source_name="RDAP", observation_type="rdap_domain_registration", fingerprint="a"*64,
+            evidence_json='{"domain":"example.org"}', source_url="https://rdap.org/domain/example.org"))
         db.commit()
     lifecycle_summary = client.get("/api/iocs/lifecycle/summary")
     assert lifecycle_summary.status_code == 200, lifecycle_summary.text
@@ -103,6 +113,16 @@ with TestClient(app) as client:
     assert source_evidence.json()["source_count"] == 2, source_evidence.json()
     assert {x["source"] for x in source_evidence.json()["sources"]} == {"ThreatFox", "URLhaus"}
     assert source_evidence.json()["provenance_complete"] is True
+    surface_assets = client.get("/api/surface/assets?organization=CI%20Org")
+    assert surface_assets.status_code == 200 and surface_assets.json()["count"] == 1
+    surface_asset_id = surface_assets.json()["items"][0]["id"]
+    surface_detail = client.get(f"/api/surface/assets/{surface_asset_id}")
+    assert surface_detail.status_code == 200 and surface_detail.json()["asset"]["asset_value"] == "example.org"
+    assert surface_detail.json()["observations"][0]["type"] == "rdap_domain_registration"
+    surface_profile = client.get("/api/surface/organizations/CI%20Org")
+    assert surface_profile.status_code == 200 and surface_profile.json()["asset_count"] == 1
+    surface_timeline = client.get("/api/surface/timeline?organization=CI%20Org")
+    assert surface_timeline.status_code == 200 and surface_timeline.json()["count"] == 1
     quality_report = client.get("/api/intelligence/data-quality")
     assert quality_report.status_code == 200, quality_report.text
     assert quality_report.json()["ioc_scoring"]["scored"] >= 0
