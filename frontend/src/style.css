@@ -1203,3 +1203,23 @@ html[data-theme="light"] .surfaceAssetBottom{color:#25364a!important}
 .kpiDrilldown:focus-visible{outline:2px solid var(--accent,#35c7c0);outline-offset:3px}
 .kpiDrilldown b{font-variant-numeric:tabular-nums}
 .kpiDrilldown span{font-size:10px;letter-spacing:.1em;color:var(--muted,#8293a8)}
+
+
+/* AGPL source offer and legal notice */
+.sidebarBottom .legalSourceLink,
+.sidebarBottom .legalLicenseLink{
+  display:block;
+  margin:9px 0 0 14px;
+  color:var(--accent,#35c7c0);
+  font:8px 'DM Mono',monospace;
+  letter-spacing:.04em;
+  text-decoration:underline;
+  text-underline-offset:2px;
+}
+.sidebarBottom .legalSourceLink:hover,
+.sidebarBottom .legalLicenseLink:hover{color:var(--text,#e8eef8)}
+.sidebarBottom .legalWarranty{
+  color:var(--muted,#8293a8);
+  margin-top:5px;
+  letter-spacing:.02em;
+}
