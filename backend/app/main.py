@@ -24,6 +24,7 @@ from .advanced_intel import router as advanced_intel_router
 from .taxii import router as taxii_router
 from .integrations import router as integrations_router
 from .operations import router as operations_router
+from .data_quality import assess_data_quality
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
 
@@ -259,6 +260,7 @@ def collector_runtime_health(db: Session = Depends(get_db)):
         "iocs_fresh_30d": ioc_fresh,
         "iocs_freshness_coverage": round(100 * ioc_fresh / inventory["iocs"], 1) if inventory["iocs"] else None,
     }
+    quality["assessment"] = assess_data_quality(quality, source_rows)
     status_values = [x["status"] for x in source_rows]
     return {
         "runtime": runtime_payload,
