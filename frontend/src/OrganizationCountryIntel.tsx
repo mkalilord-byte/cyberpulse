@@ -6,6 +6,7 @@ type Org={name:string;slug:string;aliases:string[];sector:string;hq_country:stri
 type Country={name:string;code:string;mention_count:number;publisher_country_breakdown?:Record<string,number>;vulnerability_count:number;critical_count:number;last_seen:string|null;matched_terms:string[];monthly_activity?:Monthly[];events:EventItem[];organizations_co_mentioned?:{name:string;slug:string;sector:string;co_mention_count:number}[];interpretation?:string};
 type Overview={events_analyzed:number;organizations_detected:number;countries_detected:number;organization_mentions:number;country_mentions:number;top_organizations:Org[];top_countries:Country[];methodology:string};
 const API='/api/org-intel';
+const MANAGED='/api/managed-intel';
 const fmt=(v:string|null)=>v?new Date(v).toLocaleString():'Not available';
 export default function OrganizationCountryIntel(){
  const [tab,setTab]=useState<'overview'|'organizations'|'countries'>('overview');
@@ -13,6 +14,7 @@ export default function OrganizationCountryIntel(){
  const [query,setQuery]=useState(''),[countryFilter,setCountryFilter]=useState(''),[sectorFilter,setSectorFilter]=useState('');
  const [selectedOrg,setSelectedOrg]=useState<Org|null>(null),[selectedCountry,setSelectedCountry]=useState<Country|null>(null);
  const [busy,setBusy]=useState(true),[error,setError]=useState('');
+ const [managementToken,setManagementToken]=useState('');
  async function get<T>(url:string):Promise<T>{const r=await fetch(url);if(!r.ok)throw new Error('API error '+r.status);return r.json() as Promise<T>}
  async function load(){setBusy(true);try{const [o,a,b]=await Promise.all([get<Overview>(API+'/overview'),get<Org[]>(API+'/organizations?limit=200'),get<Country[]>(API+'/countries?limit=200')]);setOverview(o);setOrgs(a);setCountries(b);setError('')}catch(e){setError(e instanceof Error?e.message:'Unable to load intelligence')}finally{setBusy(false)}}
  useEffect(()=>{load()},[]);
@@ -23,6 +25,11 @@ export default function OrganizationCountryIntel(){
  const sectors=Array.from(new Set(orgs.map(x=>x.sector))).sort();
  return <section className="orgIntel">
   <div className="toolbar"><div><h3>Organization & Country Intelligence</h3><p>Entity-centric context across public reporting, vulnerabilities, IOCs and ATT&CK correlations.</p></div><button className="orgRefresh" onClick={load}>↻ Refresh</button></div>
+  <div className="orgIntelFilters" style={{marginBottom:12}}>
+   <input type="password" aria-label="Management token" placeholder="Management token for adding entities" value={managementToken} onChange={e=>setManagementToken(e.target.value)}/>
+   <button type="button" disabled={!managementToken} onClick={async()=>{const name=window.prompt('Organization name');if(!name)return;const aliases=(window.prompt('Aliases, separated by commas (optional)')||'').split(',').map(x=>x.trim()).filter(Boolean);const sector=window.prompt('Sector','Unclassified')||'Unclassified';const hq_country=window.prompt('Headquarters country (optional)')||null;const r=await fetch(MANAGED+'/organizations',{method:'POST',headers:{'Content-Type':'application/json','X-Management-Token':managementToken},body:JSON.stringify({name,aliases,sector,hq_country})});if(!r.ok){const d=await r.json();setError(d.detail||'Unable to add organization')}else await load()}}>+ Add organization</button>
+   <button type="button" disabled={!managementToken} onClick={async()=>{const name=window.prompt('Country name');if(!name)return;const iso_code=window.prompt('ISO 3166-1 alpha-2 code (e.g. IT)')||'';if(!iso_code)return;const aliases=(window.prompt('Aliases, separated by commas (optional)')||'').split(',').map(x=>x.trim()).filter(Boolean);const r=await fetch(MANAGED+'/countries',{method:'POST',headers:{'Content-Type':'application/json','X-Management-Token':managementToken},body:JSON.stringify({name,iso_code,aliases})});if(!r.ok){const d=await r.json();setError(d.detail||'Unable to add country')}else await load()}}>+ Add country</button>
+  </div>
   {error&&<div className="error">{error}</div>}
   {busy?<div className="empty">Building organization and country intelligence…</div>:<>
    <div className="orgIntelStats">

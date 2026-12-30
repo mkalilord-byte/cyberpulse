@@ -4,13 +4,14 @@ Country associations are text mentions, not incident origin or victim-location a
 Organization associations are name/alias matches, not confirmation of compromise.
 """
 import re
+import json
 import time
 import copy
 from threading import RLock
 from functools import lru_cache
 from collections import Counter
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.orm import Session
 from .db import SessionLocal
 from .models import Event, IOC, AttackObject, IntelligenceCorrelation
@@ -99,7 +100,7 @@ def _intel_snapshot(db):
             return _SNAPSHOT["events"], copy.deepcopy(_SNAPSHOT["organizations"]), copy.deepcopy(_SNAPSHOT["countries"])
         events = _events(db)
         organizations = _organization_records(db, events)
-        countries = _country_records(events)
+        countries = _country_records(db, events)
         _SNAPSHOT.update({
             "expires": now + 60.0, "events": events,
             "organizations": organizations, "countries": countries,
@@ -200,6 +201,11 @@ def _monthly_activity(matched_events):
 def _organization_records(db, events):
     result=[]
     catalog=[{**x,"entity_type":"organization","classification_status":"curated"} for x in ORGANIZATIONS]
+    custom_rows = db.execute(text("SELECT name,slug,aliases_json,sector,hq_country,description,domains_json FROM org_intel_custom_organizations WHERE enabled=TRUE")).mappings().all()
+    for row in custom_rows:
+        try: aliases = json.loads(row["aliases_json"] or "[]")
+        except (TypeError, ValueError): aliases = [row["name"]]
+        catalog.append({"name":row["name"],"slug":row["slug"],"aliases":aliases or [row["name"]],"sector":row["sector"],"hq_country":row["hq_country"],"description":row["description"],"domains":json.loads(row["domains_json"] or "[]"),"entity_type":"organization","classification_status":"user_managed"})
     known_slugs={x["slug"] for x in catalog}
     # CISA KEV provides a structured vendorProject field in its public feed summary.
     # Add vendors not yet in the curated catalogue without guessing their sector or HQ.
@@ -217,7 +223,7 @@ def _organization_records(db, events):
         for e in events:
             evidence=_organization_evidence(e,org["aliases"])
             if evidence: matched.append((e,evidence))
-        if not matched: continue
+        if not matched and org.get("classification_status") != "user_managed": continue
         cves=sorted({e.external_id.upper() for e,_ in matched if e.external_id and re.fullmatch(r"CVE-\d{4}-\d{4,}",e.external_id,re.I)})
         role_counts=Counter(item["role"] for _,items in matched for item in items)
         high_confidence=sum(1 for _,items in matched if any(x["confidence_label"]=="high" for x in items))
@@ -234,9 +240,17 @@ def _organization_records(db, events):
             "events":[{**_event_dict(e),"organization_evidence":items} for e,items in matched[:30]]})
     return result
 
-def _country_records(events):
+def _country_records(db, events):
     result=[]
-    for name,code,aliases in COUNTRIES:
+    country_catalog = list(COUNTRIES)
+    custom_rows = db.execute(text("SELECT name,iso_code,aliases_json FROM org_intel_custom_countries WHERE enabled=TRUE")).mappings().all()
+    known_codes = {code for _, code, _ in country_catalog}
+    for row in custom_rows:
+        if row["iso_code"] not in known_codes:
+            try: aliases = json.loads(row["aliases_json"] or "[]")
+            except (TypeError, ValueError): aliases = [row["name"]]
+            country_catalog.append((row["name"], row["iso_code"], aliases or [row["name"]]))
+    for name,code,aliases in country_catalog:
         matched=[]
         for e in events:
             evidence=[]
@@ -248,9 +262,10 @@ def _country_records(events):
                         excerpt=value[max(0,start-90):min(len(value),end+110)].replace("\n"," ")
                         evidence.append({"term":alias,"field":field,"excerpt":excerpt[:260],"start":start,"end":end})
             if evidence: matched.append((e,evidence))
-        if not matched: continue
+        is_custom = code not in {item[1] for item in COUNTRIES}
+        if not matched and not is_custom: continue
         publisher_counts=Counter(_publisher_country(e.source_name) for e,_ in matched if _publisher_country(e.source_name))
-        result.append({"name":name,"code":code,"mention_count":len(matched),
+        result.append({"name":name,"code":code,"mention_count":len(matched),"classification_status":"user_managed" if is_custom else "curated",
             "publisher_country_breakdown":dict(publisher_counts),
             "vulnerability_count":sum(1 for e,_ in matched if e.category=="vulnerability"),
             "critical_count":sum(1 for e,_ in matched if (e.cvss_severity or e.severity or "").lower()=="critical"),

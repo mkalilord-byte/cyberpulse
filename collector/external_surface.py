@@ -126,11 +126,25 @@ def collect_external_surface(engine):
     """Refresh configured organizations using passive public datasets only."""
     domains = _domains()
     seed_ips = _ips()
+    default_organization = os.getenv("EXTERNAL_SURFACE_ORGANIZATION", "default").strip()[:160] or "default"
+    domain_organizations = {value: default_organization for value in domains}
+    ip_organizations = {value: default_organization for value in seed_ips}
+    # Administrator-managed scope is read from PostgreSQL on every cycle; no container restart is needed.
+    if engine is not None:
+        with engine.begin() as conn:
+            rows = conn.execute(text("SELECT organization, target_type, target_value FROM external_surface_scope_targets WHERE enabled = TRUE ORDER BY id")).mappings().all()
+            for row in rows:
+                if row["target_type"] == "domain": domain_organizations[row["target_value"]] = row["organization"]
+                elif row["target_type"] == "ip": ip_organizations[row["target_value"]] = row["organization"]
+    domains = list(domain_organizations)[:100]
+    seed_ips = list(ip_organizations)[:200]
     if not domains and not seed_ips:
-        logging.info("External surface collection skipped: no EXTERNAL_SURFACE_DOMAINS or EXTERNAL_SURFACE_IPS configured")
+        logging.info("External surface collection skipped: no administrator-managed or environment scope configured")
         return False
+    if engine is None:
+        raise ValueError("A database engine is required when external-surface scope is configured")
 
-    organization = os.getenv("EXTERNAL_SURFACE_ORGANIZATION", "default").strip()[:160] or "default"
+    organization = default_organization
     shodan_key = os.getenv("SHODAN_API_KEY", "").strip()
     now = datetime.now(timezone.utc)
     assets = 0
@@ -140,6 +154,7 @@ def collect_external_surface(engine):
 
     with engine.begin() as conn:
         for domain in domains:
+            organization = domain_organizations.get(domain, default_organization)
             try:
                 _asset(conn, organization=organization, root_domain=domain,
                     asset_type="domain", value=domain, source="Configuration",
@@ -251,6 +266,7 @@ def collect_external_surface(engine):
                     assets += 1
 
                 for ip in sorted(discovered_ips)[:200]:
+                    organization = ip_organizations.get(ip, default_organization)
                     try:
                         rdap = _rdap("ip", ip)
                         if rdap:
@@ -312,6 +328,7 @@ def collect_external_surface(engine):
         else:
             logging.info("Shodan enrichment disabled: SHODAN_API_KEY not configured; CT and RDAP inventory remains available")
             for ip in sorted(discovered_ips)[:200]:
+                organization = ip_organizations.get(ip, default_organization)
                 try:
                     rdap = _rdap("ip", ip)
                     if rdap:

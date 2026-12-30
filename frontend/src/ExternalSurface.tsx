@@ -7,6 +7,7 @@ type Assessment={id:number;asset_id:number;assessed_at:string;risk_score:number;
 type Detail={asset:Asset;assessment:Assessment|null;observations:Observation[];related_cves:string[];related_vulnerabilities:{id:number;cve:string;title:string;source:string;cvss:number|null;epss:number|null;kev_date_added:string|null;url:string}[];related_iocs:{id:number;ioc:string;type:string;reputation_score:number|null;confidence_score:number|null;source:string;reference:string|null}[];related_campaigns:{name:string;object_type:string;stix_id:string;confidence:number;relationship:string;evidence:string}[]};
 type Organization={organization:string;asset_count:number;subdomains:number;certificates:number;ips:number;services:number;last_seen:string|null};
 const API='/api/surface';
+const MANAGED='/api/managed-intel';
 const date=(v:string|null|undefined)=>v?new Date(v).toLocaleString():'Not available';
 export default function ExternalSurface(){
  const [summary,setSummary]=useState<Summary|null>(null),[assets,setAssets]=useState<Asset[]>([]);
@@ -15,18 +16,20 @@ export default function ExternalSurface(){
  const [selectedOrg,setSelectedOrg]=useState(''),[query,setQuery]=useState(''),[type,setType]=useState('all');
  const [selected,setSelected]=useState<Detail|null>(null),[timeline,setTimeline]=useState<Observation[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState('');
+ const [scope,setScope]=useState<{id:number;organization:string;target_type:string;target_value:string;description:string;enabled:boolean}[]>([]);
+ const [managementToken,setManagementToken]=useState(''),[scopeOrg,setScopeOrg]=useState(''),[scopeType,setScopeType]=useState('domain'),[scopeValue,setScopeValue]=useState(''),[scopeBusy,setScopeBusy]=useState(false);
  const load=useCallback(async()=>{
   try{
    const params=new URLSearchParams({limit:'250'});
    if(query.trim())params.set('q',query.trim());
    if(type!=='all')params.set('asset_type',type);
    if(selectedOrg)params.set('organization',selectedOrg);
-   const [s,a,o,t,p]=await Promise.all([
+   const [s,a,o,t,p,sc]=await Promise.all([
     fetch(API+'/summary'),fetch(API+'/assets?'+params.toString()),fetch(API+'/organizations'),
-    fetch(API+'/timeline?limit=80'+(selectedOrg?'&organization='+encodeURIComponent(selectedOrg):'')),fetch(API+'/prioritization?limit=12'+(selectedOrg?'&organization='+encodeURIComponent(selectedOrg):''))]);
+    fetch(API+'/timeline?limit=80'+(selectedOrg?'&organization='+encodeURIComponent(selectedOrg):'')),fetch(API+'/prioritization?limit=12'+(selectedOrg?'&organization='+encodeURIComponent(selectedOrg):'')),fetch(MANAGED+'/scope')]);
    if(!s.ok||!a.ok||!o.ok||!t.ok||!p.ok)throw new Error('External surface API unavailable');
-   const [sd,ad,od,td,pd]=await Promise.all([s.json(),a.json(),o.json(),t.json(),p.json()]);
-   setSummary(sd);setAssets(ad.items||[]);setOrganizations(od.items||[]);setTimeline(td.items||[]);setPriorities(pd.items||[]);
+   const [sd,ad,od,td,pd,scd]=await Promise.all([s.json(),a.json(),o.json(),t.json(),p.json(),sc.json()]);
+   setSummary(sd);setAssets(ad.items||[]);setOrganizations(od.items||[]);setTimeline(td.items||[]);setPriorities(pd.items||[]);setScope(scd.items||[]);
    if(!selectedOrg&&od.items?.length)setSelectedOrg(od.items[0].organization);
    setError('');
   }catch(e){setError(e instanceof Error?e.message:'Unable to load external surface intelligence')}
@@ -38,9 +41,23 @@ export default function ExternalSurface(){
   catch(e){setError(e instanceof Error?e.message:'Unable to load asset detail')}
  }
  const count=(key:string)=>summary?.by_type?.[key]||0;
+ async function addScope(e:React.FormEvent){e.preventDefault();setScopeBusy(true);try{const r=await fetch(MANAGED+'/scope',{method:'POST',headers:{'Content-Type':'application/json','X-Management-Token':managementToken},body:JSON.stringify({organization:scopeOrg,target_type:scopeType,target_value:scopeValue})});const d=await r.json();if(!r.ok)throw new Error(d.detail||'Unable to add scope');setScopeValue('');await load()}catch(e){setError(e instanceof Error?e.message:'Unable to add target')}finally{setScopeBusy(false)}}
+ async function removeScope(id:number){try{const r=await fetch(MANAGED+'/scope/'+id,{method:'DELETE',headers:{'X-Management-Token':managementToken}});if(!r.ok)throw new Error('Unable to remove target');await load()}catch(e){setError(e instanceof Error?e.message:'Unable to remove target')}}
  return <section className="surfaceWorkspace">
   <div className="toolbar"><div><h3>External Attack Surface Intelligence</h3><p>Passive public-data inventory of domains, certificates, IPs and externally observed services.</p></div><span className="correlationTotal">PASSIVE OSINT ONLY</span></div>
   {error&&<div className="error">{error}</div>}
+  <div className="surfacePanel" style={{marginBottom:16}}>
+   <div className="toolbar"><div><h3>Managed monitoring scope</h3><p>Add an authorized domain, URL or public IP. Collection uses passive CT, RDAP and optional Shodan datasets only.</p></div><span className="correlationTotal">{scope.length} TARGETS</span></div>
+   <form onSubmit={addScope} className="surfaceControls">
+    <input aria-label="Management token" type="password" placeholder="Management token" value={managementToken} onChange={e=>setManagementToken(e.target.value)} required/>
+    <input aria-label="Organization" placeholder="Organization" value={scopeOrg} onChange={e=>setScopeOrg(e.target.value)} required/>
+    <select aria-label="Target type" value={scopeType} onChange={e=>setScopeType(e.target.value)}><option value="domain">Domain</option><option value="url">URL</option><option value="ip">Public IP</option></select>
+    <input aria-label="Domain, URL or IP" placeholder="example.com / https://example.com / 8.8.8.8" value={scopeValue} onChange={e=>setScopeValue(e.target.value)} required/>
+    <button type="submit" disabled={scopeBusy||!managementToken}>{scopeBusy?'Adding…':'+ Add target'}</button>
+   </form>
+   {scope.length>0&&<div>{scope.map(x=><div key={x.id} className="surfaceTimelineRow"><b>{x.target_value}</b><span>{x.organization} · {x.target_type} · {x.enabled?'enabled':'disabled'}</span><button type="button" onClick={()=>void removeScope(x.id)}>Remove</button></div>)}</div>}
+   {!scope.length&&<p className="empty">No targets added from the dashboard yet.</p>}
+  </div>
   {summary&&<div className="surfaceStats">
    <div><b>{summary.total_assets.toLocaleString()}</b><span>INVENTORIED ASSETS</span></div>
    <div><b>{count('subdomain').toLocaleString()}</b><span>SUBDOMAINS</span></div>
@@ -70,7 +87,7 @@ export default function ExternalSurface(){
   <div className="surfaceLayout">
    <div className="surfaceAssetList">
     <div className="surfaceListHeader"><b>Observed assets</b><span>{assets.length} shown · max 250</span></div>
-    {loading?<div className="empty">Loading passive asset intelligence…</div>:assets.length===0?<div className="empty">No external assets observed. Configure EXTERNAL_SURFACE_DOMAINS or EXTERNAL_SURFACE_IPS on the collector.</div>:assets.map(asset=><button key={asset.id} className={'surfaceAsset '+(selected?.asset.id===asset.id?'selected':'')} onClick={()=>void openAsset(asset.id)}>
+    {loading?<div className="empty">Loading passive asset intelligence…</div>:assets.length===0?<div className="empty">No external assets observed. Add an authorized domain or public IP in Managed monitoring scope above.</div>:assets.map(asset=><button key={asset.id} className={'surfaceAsset '+(selected?.asset.id===asset.id?'selected':'')} onClick={()=>void openAsset(asset.id)}>
      <span className="surfaceAssetTop"><b>{asset.asset_value}</b><i>{asset.asset_type.toUpperCase()}</i></span>
      <span className="surfaceAssetMeta">{asset.organization} · {asset.source}</span>
      <span className="surfaceAssetBottom"><span>Confidence {asset.confidence}%</span><span>{asset.exposure_score===null?'Exposure unscored':'Exposure signal '+asset.exposure_score.toFixed(0)+'/100'}</span><span>{date(asset.last_seen)}</span></span>
