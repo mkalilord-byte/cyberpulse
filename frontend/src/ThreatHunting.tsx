@@ -9,7 +9,7 @@ type Timeline={items:TimelineItem[];total:number;note:string};
 type Profile=Record<string,unknown>;
 
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'Date not supplied'}
-function saveFile(name:string,content:string,type:string){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=name;document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url)}
+function saveFile(name:string,content:string,type:string){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=name;document.body.appendChild(anchor);anchor.click();anchor.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}
 function clean(value:unknown){return typeof value==='string'?value.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').trim():''}
 function escapeHtml(value:unknown){const entities:Record<string,string>={'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'};return String(value??'').replace(/[&<>\"']/g,ch=>entities[ch]||ch)}
 
