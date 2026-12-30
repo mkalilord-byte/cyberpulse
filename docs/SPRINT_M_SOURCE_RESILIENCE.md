@@ -22,6 +22,7 @@ This increment improves collector resilience and makes partial source outages vi
 - Backoff factor: 0.8 seconds.
 - Retryable status codes: 429, 500, 502, 503, 504.
 - Retry-After support: enabled.
+- Circuit breaker defaults: 3 consecutive failures; 1800-second cooldown (both configurable).
 - Retried methods: GET, HEAD, OPTIONS, and POST. POST is used only for idempotent intelligence-query endpoints in this client.
 
 ## Operational notes
