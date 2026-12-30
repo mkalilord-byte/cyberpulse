@@ -29,10 +29,10 @@ export default function EvidenceGaps(){
  return <section className="evidenceGaps">
   <div className="toolbar"><div><h3>Evidence Gaps & Investigation Queue</h3><p>Prioritize IOCs and vulnerabilities without persisted correlation evidence, using only measurable public signals.</p></div><button onClick={()=>setRefresh(x=>x+1)}>Refresh</button></div>
   {data&&<div className="evidenceGapStats">
-   <div><b>{data.total_candidates.toLocaleString()}</b><span>INVESTIGATION GAPS</span></div>
-   <div><b>{data.assessed_candidates.toLocaleString()}</b><span>WITH MEASURABLE SIGNALS</span></div>
-   <div><b>{data.unassessed_candidates.toLocaleString()}</b><span>UNASSESSED</span></div>
-   <div><b>{data.scanned_entities.toLocaleString()}</b><span>ENTITIES SCANNED</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>setMinPriority("0")}><b>{data.total_candidates.toLocaleString()}</b><span>INVESTIGATION GAPS</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>setMinPriority("35")}><b>{data.assessed_candidates.toLocaleString()}</b><span>WITH MEASURABLE SIGNALS</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>setMinPriority("0")}><b>{data.unassessed_candidates.toLocaleString()}</b><span>UNASSESSED</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>setMinPriority("0")}><b>{data.scanned_entities.toLocaleString()}</b><span>ENTITIES SCANNED</span></button>
   </div>}
   <div className="evidenceGapFilters"><label>Minimum priority
    <select value={minPriority} onChange={e=>setMinPriority(e.target.value)}>
