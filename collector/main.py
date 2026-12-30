@@ -1310,7 +1310,7 @@ def correlate_intelligence():
     workers = max(1, min(6, configured_workers, os.cpu_count() or 1))
     # Keep one process for orchestration/DB writes and avoid process overhead
     # on tiny datasets. Linux containers use fork so the immutable matcher
-    # snapshot is copy-on-write shared by workers.
+    # snapshot is passed once during worker initialization; spawn avoids forking the live heartbeat thread.
     if workers > 1 and len(event_payloads) >= 200:
         import multiprocessing
         from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -1324,7 +1324,7 @@ def correlate_intelligence():
         )
         with ProcessPoolExecutor(
             max_workers=workers,
-            mp_context=multiprocessing.get_context("fork"),
+            mp_context=multiprocessing.get_context("spawn"),
             initializer=_init_correlation_worker,
             initargs=(transitions, failures, outputs, ioc_data, attack_by_cve),
         ) as executor:
