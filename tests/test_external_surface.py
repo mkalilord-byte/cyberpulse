@@ -12,8 +12,8 @@ def test_external_surface_domains_are_normalized_and_validated(monkeypatch):
 
 
 def test_external_surface_ip_scope_accepts_only_valid_ip_addresses(monkeypatch):
-    monkeypatch.setenv("EXTERNAL_SURFACE_IPS", "192.0.2.10,2001:db8::1,not-an-ip,192.0.2.10")
-    assert _ips() == ["192.0.2.10", "2001:db8::1"]
+    monkeypatch.setenv("EXTERNAL_SURFACE_IPS", "8.8.8.8,2001:4860:4860::8888,10.0.0.1,not-an-ip,8.8.8.8")
+    assert _ips() == ["8.8.8.8", "2001:4860:4860::8888"]
 
 
 def test_external_surface_collection_skips_without_explicit_scope(monkeypatch):
