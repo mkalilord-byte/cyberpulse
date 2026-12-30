@@ -12,7 +12,7 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 BRANCH="${CYBERPULSE_BRANCH:-main}"
-API_READY_URL="${CYBERPULSE_API_READY_URL:-http://127.0.0.1:18000/api/health/ready}"
+API_READY_URL="${CYBERPULSE_API_READY_URL:-http://127.0.0.1:18000/api/health}"
 WEB_URL="${CYBERPULSE_WEB_URL:-http://127.0.0.1:18080/}"
 WAIT_SECONDS="${CYBERPULSE_READY_TIMEOUT:-300}"
 
@@ -53,12 +53,14 @@ LOCAL_SHA="$(git rev-parse HEAD)"
 REMOTE_SHA="$(git rev-parse "origin/$BRANCH")"
 
 if [[ "$LOCAL_SHA" == "$REMOTE_SHA" ]]; then
-  log "Already up to date ($LOCAL_SHA). No rebuild or restart required."
-  exit 0
-fi
+  log "Repository already up to date ($LOCAL_SHA). Continuing deployment validation."
+else
+  if ! git merge-base --is-ancestor HEAD "origin/$BRANCH"; then
+    fail "Local branch and origin/$BRANCH have diverged. No automatic reset/rebase is performed."
+  fi
 
-if ! git merge-base --is-ancestor HEAD "origin/$BRANCH"; then
-  fail "Local branch and origin/$BRANCH have diverged. No automatic reset/rebase is performed."
+  log "Fast-forwarding to $REMOTE_SHA..."
+  git merge --ff-only "origin/$BRANCH"
 fi
 
 # Start only PostgreSQL, if necessary, so an existing named volume can be
