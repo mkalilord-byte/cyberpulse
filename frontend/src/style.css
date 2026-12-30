@@ -740,3 +740,18 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 .executiveLimitations{padding-left:20px;color:var(--muted,#aab6c6);font-size:12px;line-height:1.7}
 @media(max-width:850px){.executiveMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.executiveReportGrid{grid-template-columns:1fr}.executiveExportOptions{grid-template-columns:1fr}}
 @media(max-width:520px){.executiveReportMeta{flex-direction:column}.executiveFindings>div{grid-template-columns:minmax(0,1fr) auto}.executiveFindings em{grid-column:2}}
+
+
+.collectorQualityAssessment{display:grid;grid-template-columns:180px minmax(220px,1.3fr) minmax(220px,1fr);gap:14px;margin-top:12px;padding:14px;background:#0b1522;border:1px solid #263a50;border-radius:8px}
+.collectorQualityScore,.collectorQualityDimensions,.collectorQualityFindings{min-width:0}
+.collectorQualityScore>small,.collectorQualityDimensions>small,.collectorQualityFindings>small{display:block;color:#8296ac;font:9px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px}
+.collectorQualityScore>b{display:block;color:#e8eef8;font-size:30px;margin:8px 0}
+.collectorQualityDimensions>div{display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:7px;align-items:center;margin:8px 0}
+.collectorQualityDimensions>div>span{color:#91a4ba;font-size:10px;text-transform:capitalize}
+.collectorQualityDimensions>div>b{color:#dce7f3;font:10px 'DM Mono',monospace;text-align:right}
+.collectorQualityDimensions i{grid-column:1/3;display:block;height:5px;background:#1a2a3d;border-radius:5px;overflow:hidden}
+.collectorQualityDimensions i em{display:block;height:100%;background:#35bdb8;border-radius:5px}
+.collectorQualityFindings p{margin:7px 0;color:#9aadc1;font-size:10px;line-height:1.5}
+.collectorQualityFindings .healthPill{margin-right:5px}
+@media(max-width:900px){.collectorQualityAssessment{grid-template-columns:1fr 1fr}.collectorQualityFindings{grid-column:1/3}}
+@media(max-width:560px){.collectorQualityAssessment{grid-template-columns:1fr}.collectorQualityFindings{grid-column:auto}}
