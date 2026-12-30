@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useState,type FormEvent} from 'react';
 
 type Item={id:number;target_type:string;target_value:string;label:string|null;enabled:boolean};
 type Watchlist={id:number;name:string;description:string;enabled:boolean;item_count:number;alert_count:number;open_alert_count:number;items:Item[];created_at:string;updated_at:string};
@@ -21,26 +21,25 @@ export default function Watchlists(){
  },[]);
  useEffect(()=>{void load();const timer=setInterval(()=>void load(),60000);return()=>clearInterval(timer)},[load]);
  const headers={'Content-Type':'application/json','X-Watchlists-Token':token.trim()};
- async function mutate(url:string,method:string,body?:unknown){
-  if(!token.trim()){setError('Enter the watchlist administration token to make changes.');return}
+ async function mutate(url:string,method:string,body?:unknown):Promise<boolean>{
+  if(!token.trim()){setError('Enter the watchlist administration token to make changes.');return false}
   setBusy(true);setError('');
   try{
    const response=await fetch(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body)});
    if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.detail||'Watchlist operation failed')}
    await load();
-  }catch(e){setError(e instanceof Error?e.message:'Watchlist operation failed')}
+   return true;
+  }catch(e){setError(e instanceof Error?e.message:'Watchlist operation failed');return false}
   finally{setBusy(false)}
  }
- async function createList(e:React.FormEvent){
+ async function createList(e:FormEvent){
   e.preventDefault();
-  await mutate(API,'POST',{name,description});
-  setName('');setDescription('');
+  if(await mutate(API,'POST',{name,description})){setName('');setDescription('')}
  }
- async function addItem(e:React.FormEvent){
+ async function addItem(e:FormEvent){
   e.preventDefault();
   if(selected===null)return;
-  await mutate(API+'/'+selected+'/items','POST',{target_type:targetType,target_value:targetValue,label:targetLabel||null});
-  setTargetValue('');setTargetLabel('');
+  if(await mutate(API+'/'+selected+'/items','POST',{target_type:targetType,target_value:targetValue,label:targetLabel||null})){setTargetValue('');setTargetLabel('')}
  }
  async function acknowledge(id:number){await mutate(API+'/alerts/'+id+'/acknowledge','POST',{})}
  const active=lists.find(x=>x.id===selected)||null;
