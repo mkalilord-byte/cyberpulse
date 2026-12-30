@@ -33,7 +33,7 @@ Alembic revision `20261230_0007` adds `external_surface_assessments`, a fingerpr
 - `GET /api/surface/assets/{asset_id}` — now includes the latest assessment.
 - `GET /api/surface/summary` — assessment snapshot count and latest per-asset risk-band totals.
 
-The collector assesses at most 2,000 assets per cycle by default (hard cap 5,000). Identical assessment evidence is fingerprint-deduplicated; changes in evidence or score create a new history record.
+The collector assesses at most 2,000 assets per cycle by default (hard cap 5,000), using batched CVE, IOC and ATT&CK lookups. Domain/hostname IOC matching is case-normalized. Identical assessment evidence is fingerprint-deduplicated; changes in evidence or score create a new history record.
 
 ## Operational sequence
 The collector runs passive Phase 11 inventory collection first, then exposure prioritization, then Phase 10 watchlist monitoring and shared alert delivery. No new active network interaction is introduced.
