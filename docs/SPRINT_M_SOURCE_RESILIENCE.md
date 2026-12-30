@@ -16,6 +16,7 @@ This increment improves collector resilience and makes partial source outages vi
 - The collector runtime health API includes dynamically registered sources, including individual RSS feeds, and computes their freshness using the existing interval policy.
 - IOC reputation refresh now loads indicators with bounded keyset pagination and source observations in batches (1000 indicators by default), replacing the previous per-indicator N+1 query pattern and avoiding loading the full IOC inventory into memory. Each completed batch is committed so an interrupted run can safely resume on the next cycle.
 - The Docker collector healthcheck now reports unhealthy when the persisted runtime state is a fatal cycle failure, even if the heartbeat is still fresh.
+- The collector handles `SIGTERM` and `SIGINT` by finishing the active cycle, interrupting the idle wait, stopping the heartbeat thread, and persisting a clean `stopped` state. Docker allows up to three minutes for this graceful shutdown before forcing termination.
 
 ## Retry policy
 
