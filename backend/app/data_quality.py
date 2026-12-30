@@ -1,6 +1,4 @@
 """Operational data-quality assessment for the CyberPulse intelligence inventory."""
-from statistics import fmean
-
 
 _DIMENSIONS = (
     ("event_timestamp_coverage", "events_published_at_coverage", 15.0),
