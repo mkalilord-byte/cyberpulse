@@ -86,7 +86,7 @@ def watchlist_payload(db: Session, row: Watchlist):
 
 def alert_payload(db: Session, row: WatchlistAlert):
     deliveries = db.execute(text("""
-        SELECT channel, status, attempts, delivered_at, last_error
+        SELECT channel, status, attempts, delivered_at
         FROM alert_channel_deliveries WHERE event_id = :event_id ORDER BY id
     """), {"event_id": row.alert_event_id}).mappings().all() if row.alert_event_id else []
     return {"id": row.id, "watchlist_id": row.watchlist_id, "item_id": row.item_id,
@@ -95,7 +95,7 @@ def alert_payload(db: Session, row: WatchlistAlert):
             "evidence": _json_list(row.evidence), "status": row.status,
             "detected_at": row.detected_at, "acknowledged_at": row.acknowledged_at,
             "deliveries": [{"channel": d["channel"], "status": d["status"], "attempts": d["attempts"],
-                            "delivered_at": d["delivered_at"], "last_error": d["last_error"]} for d in deliveries],
+                            "delivered_at": d["delivered_at"]} for d in deliveries],
             "alert_event_id": row.alert_event_id}
 
 
