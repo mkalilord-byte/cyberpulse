@@ -2,7 +2,9 @@ import os
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 
-from app.investigations import _entity_payload, _event_payload, _ioc_payload, _json_list
+from datetime import datetime, timezone, timedelta
+
+from app.investigations import _entity_payload, _event_payload, _ioc_payload, _json_list, _timeline_sort_key
 
 
 class IOCStub:
@@ -83,3 +85,13 @@ def test_entity_payload_marks_framework_object_without_attribution_claim():
     assert result["type"] == "intrusion-set"
     assert result["aliases"] == ["Alias A", "Alias B"]
     assert result["source_version"] == "enterprise-attack"
+
+
+
+def test_timeline_sort_key_handles_naive_aware_and_missing_timestamps():
+    aware = datetime(2026, 12, 30, 10, 0, tzinfo=timezone.utc)
+    naive = datetime(2026, 12, 30, 11, 0)
+    earlier = datetime(2026, 12, 30, 9, 0, tzinfo=timezone(timedelta(hours=1)))
+    assert _timeline_sort_key({"timestamp": naive}) == aware.timestamp() + 3600
+    assert _timeline_sort_key({"timestamp": aware}) > _timeline_sort_key({"timestamp": earlier})
+    assert _timeline_sort_key({"timestamp": None}) == float("-inf")
