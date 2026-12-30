@@ -147,7 +147,7 @@ def evaluate_watchlists(engine, priority_assessor):
                        :now, :now, :now, :now)
                     ON CONFLICT (fingerprint) DO NOTHING RETURNING id
                 """), {"fingerprint": fingerprint, "severity": severity, "title": title[:500],
-                    "message": message[:12000], "evidence": json.dumps([evidence], ensure_ascii=False),
+                    "message": message[:12000], "evidence": json.dumps([evidence], ensure_ascii=False, default=str),
                     "correlation_key": "watchlist:" + str(item["watchlist_id"]) + ":" + str(item["item_id"]) + ":" + match_type,
                     "priority_score": priority["priority_score"], "priority_band": priority["priority_band"],
                     "priority_reasons": json.dumps(priority["priority_reasons"], ensure_ascii=False), "now": now}).scalar_one_or_none()
