@@ -1,8 +1,11 @@
 import os
+import sys
+from pathlib import Path
 
 os.environ.setdefault("DATABASE_URL", "sqlite://")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "collector"))
 
-from collector.external_surface import _domains, _ips, collect_external_surface
+from external_surface import _domains, _ips, collect_external_surface
 
 
 def test_external_surface_domains_are_normalized_and_validated(monkeypatch):
