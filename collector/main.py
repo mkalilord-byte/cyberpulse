@@ -1044,12 +1044,10 @@ def collect_rss_feed(url):
     if getattr(feed,"bozo",False) and not feed.entries:
         raise RuntimeError("RSS feed could not be parsed")
     source=(feed.feed.get("title") or url)[:150]
-    processed=0
     for entry in feed.entries[:100]:
         link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
         key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
         store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
-        processed+=1
     if getattr(feed,"bozo",False):
         logging.warning("RSS feed parsed with warnings: %s",safe_error(url,500))
     return True
