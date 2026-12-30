@@ -14,6 +14,7 @@ This increment improves collector resilience and makes partial source outages vi
 - The collector logs attempted, successful, failed, and skipped RSS feed counts.
 - If every RSS feed fails, the aggregate RSS task is marked failed rather than reporting a misleading success.
 - The collector runtime health API includes dynamically registered sources, including individual RSS feeds, and computes their freshness using the existing interval policy.
+- IOC reputation refresh now loads source observations in bounded batches (1000 indicators by default), replacing the previous per-indicator N+1 query pattern.
 - The Docker collector healthcheck now reports unhealthy when the persisted runtime state is a fatal cycle failure, even if the heartbeat is still fresh.
 
 ## Retry policy
@@ -23,6 +24,7 @@ This increment improves collector resilience and makes partial source outages vi
 - Retryable status codes: 429, 500, 502, 503, 504.
 - Retry-After support: enabled and capped at 120 seconds; exponential backoff is capped at 30 seconds.
 - Circuit breaker defaults: 3 consecutive failures; 1800-second cooldown (both configurable).
+- IOC scoring batch size: 1000 indicators per query batch by default (`IOC_SCORING_BATCH_SIZE`).
 - Retried methods: GET, HEAD, OPTIONS, and POST. POST is used only for idempotent intelligence-query endpoints in this client.
 
 ## Operational notes
