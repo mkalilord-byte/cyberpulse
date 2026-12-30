@@ -758,3 +758,32 @@ html,body,#root{width:100%;min-height:100%;margin:0}
 
 .collectorQualityScore>small:last-child{display:block;color:#8296ac;font-size:9px;line-height:1.5;margin-top:8px}
 .collectorQualityUnassessed{color:#8296ac;font-size:9px;line-height:1.5;margin:10px 0 0}
+
+
+/* Phase 9 — read-only threat hunting workspace */
+.huntPanel{display:flex;flex-direction:column;gap:18px}
+.huntSearch{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.huntSearch input{flex:1;min-width:240px}
+.huntSearch button,.huntResults button{border:1px solid var(--line,#263342);border-radius:7px;padding:10px 14px;background:#a8e3d0;color:#07130f;font-weight:700;cursor:pointer}
+.huntSearch button.secondary,.huntProfile button.secondary{background:transparent;color:inherit}
+.huntSearch button:disabled{opacity:.5;cursor:not-allowed}
+.huntStats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.huntStats>div,.huntSummaryGrid>div{border:1px solid var(--line,#263342);border-radius:9px;padding:14px;background:rgba(255,255,255,.025);display:flex;flex-direction:column;gap:5px}
+.huntStats b{font-size:24px}.huntStats span,.huntSummaryGrid small{font-size:10px;letter-spacing:.08em;color:var(--muted,#94a3b8)}
+.huntColumns{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.huntResults{border:1px solid var(--line,#263342);border-radius:10px;padding:14px;min-width:0}
+.huntResults h4,.huntProfile h4{margin:0 0 12px}
+.huntResults article,.huntEvidence{border-top:1px solid var(--line,#263342);padding:12px 0;display:flex;flex-direction:column;gap:7px}
+.huntResultHead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.huntResultHead b{overflow-wrap:anywhere}.huntResultHead span{font-size:10px;text-transform:uppercase;color:var(--muted,#94a3b8);white-space:nowrap}
+.huntResults article p,.huntEvidence p{margin:0;color:var(--muted,#a8b4c3);font-size:13px}
+.huntResults article small,.huntEvidence small{font-size:11px;color:var(--muted,#94a3b8)}
+.huntResults article button{align-self:flex-start;padding:7px 10px;margin-top:3px}
+.huntResults article a,.huntEvidence a,.huntEntity a{font-size:12px;color:#a8e3d0}
+.huntEvents{width:100%}.huntCaveat,.huntAssessment{padding:10px 14px;border-left:2px solid #6c8499;background:rgba(255,255,255,.025);color:var(--muted,#a8b4c3);font-size:12px}
+.huntCaveat p{margin:4px 0}.huntProfile{border:1px solid var(--line,#263342);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.huntSummaryGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.huntSummaryGrid b{font-size:18px;overflow-wrap:anywhere}
+.huntEntity{padding:14px;border:1px solid var(--line,#263342);border-radius:8px}.huntEntity h4{margin:6px 0}.huntEntity p{color:var(--muted,#a8b4c3);white-space:pre-wrap}
+.huntTimeline{display:flex;flex-direction:column;gap:0}.huntTimeline article{display:grid;grid-template-columns:14px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid var(--line,#263342)}.huntTimeline article>i{width:8px;height:8px;border-radius:50%;background:#a8e3d0;margin:6px 0 0 2px}.huntTimeline article>div{display:flex;flex-direction:column;gap:5px}.huntTimeline small{color:var(--muted,#94a3b8)}.huntTimeline b{font-size:13px}.huntTimeline p{margin:0;color:var(--muted,#a8b4c3);font-size:12px}
+@media(max-width:850px){.huntColumns{grid-template-columns:1fr}.huntSummaryGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.huntSearch{align-items:stretch}.huntSearch button{flex:1}}
+@media(max-width:520px){.huntStats{grid-template-columns:1fr}.huntSummaryGrid{grid-template-columns:1fr 1fr}.huntResultHead{flex-direction:column}}
