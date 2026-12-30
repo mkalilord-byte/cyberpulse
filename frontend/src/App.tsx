@@ -69,7 +69,7 @@ export default function App(){
  },[activeView]);
  async function load(){
   try{
-   const params=new URLSearchParams({limit:'100'});
+   const params=new URLSearchParams({limit:'200'});
    if(category!=='all')params.set('category',category);
    if(source.trim())params.set('source',source.trim());
    if(severity)params.set('severity',severity);
@@ -97,6 +97,23 @@ export default function App(){
   finally{setLoading(false)}
  }
  useEffect(()=>{setLoading(true);const timer=setTimeout(()=>{load()},350);const refresh=setInterval(()=>{load()},60000);return()=>{clearTimeout(timer);clearInterval(refresh)}},[category,source,severity,q,company,country,fromDate,toDate,attackQuery,iocQuery,iocType,iocSource,iocMalware,actorQuery]);
+ async function loadMoreEvents(){
+  try{
+   const params=new URLSearchParams({limit:'200',offset:String(events.length)});
+   if(category!=='all')params.set('category',category);
+   if(source.trim())params.set('source',source.trim());
+   if(severity)params.set('severity',severity);
+   if(q.trim())params.set('q',q.trim());
+   if(company.trim())params.set('company',company.trim());
+   if(country.trim())params.set('country',country.trim());
+   if(fromDate)params.set('from_date',fromDate);
+   if(toDate)params.set('to_date',toDate);
+   const response=await fetch(`${API}/events?${params.toString()}`);
+   if(!response.ok)throw new Error('Unable to load more events');
+   const next=await response.json() as Event[];
+   setEvents(current=>[...current,...next]);
+  }catch{setError('Unable to load the next page of events.')}
+ }
  function resetFilters(){setCategory('all');setSource('');setSeverity('');setQ('');setCompany('');setCountry('');setFromDate('');setToDate('')}
  return <div className="appShell">
   <aside className="sidebar">
@@ -114,10 +131,17 @@ export default function App(){
    <div className="sidebarBottom"><i/> SYSTEM ONLINE <small>PUBLIC CTI WORKSPACE</small></div>
   </aside>
   <main className="workspace">
-  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="topbarActions"><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div><button className="themeToggle" type="button" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} title={theme==='dark'?'Switch to light mode':'Switch to dark mode'}><span aria-hidden="true">{theme==='dark'?'☀':'☾'}</span><b>{theme==='dark'?'Light mode':'Dark mode'}</b></button></div></header>
+  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',iocs:'IOC Intelligence',attack:'ATT&CK & Threat Actors',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="topbarActions"><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div><button className="themeToggle" type="button" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} title={theme==='dark'?'Switch to light mode':'Switch to dark mode'}><span aria-hidden="true">{theme==='dark'?'☀':'☾'}</span><b>{theme==='dark'?'Light mode':'Dark mode'}</b></button></div></header>
   {activeView==='overview' && <>
   <section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section>
-  <section className="stats"><Stat label="TOTAL EVENTS" value={summary.total_events}/><Stat label="PUBLISHED TODAY" value={summary.published_today}/><Stat label="CISA KEV ENTRIES" value={summary.kev_entries}/><Stat label="CONNECTED SOURCES" value={summary.connected_sources}/><Stat label="IOC INDICATORS" value={iocSummary.total}/><Stat label="ATT&CK OBJECTS" value={Object.values(attack.objects).reduce((total,count)=>total+count,0)}/></section>
+  <section className="stats">
+   <Stat label="TOTAL EVENTS" value={summary.total_events} onClick={()=>{resetFilters();setActiveView('feed')}}/>
+   <Stat label="PUBLISHED TODAY" value={summary.published_today} onClick={()=>{const today=new Date();const day=[today.getFullYear(),String(today.getMonth()+1).padStart(2,'0'),String(today.getDate()).padStart(2,'0')].join('-');setCategory('all');setSource('');setSeverity('');setQ('');setCompany('');setCountry('');setFromDate(day);setToDate(day);setActiveView('feed')}}/>
+   <Stat label="CISA KEV ENTRIES" value={summary.kev_entries} onClick={()=>{setCategory('all');setSource('CISA KEV');setSeverity('');setQ('');setCompany('');setCountry('');setFromDate('');setToDate('');setActiveView('feed')}}/>
+   <Stat label="CONNECTED SOURCES" value={summary.connected_sources} onClick={()=>setActiveView('sources')}/>
+   <Stat label="IOC INDICATORS" value={iocSummary.total} onClick={()=>setActiveView('iocs')}/>
+   <Stat label="ATT&CK OBJECTS" value={Object.values(attack.objects).reduce((total,count)=>total+count,0)} onClick={()=>setActiveView('attack')}/>
+  </section>
   {error&&<div className="error overviewError">{error}</div>}
   <section className="overviewCollector"><b>COLLECTOR STATUS</b>{sources.length===0?<span>No collector runs recorded yet. Check the collector container logs and source health.</span>:<><span>{sources.filter(x=>x.status==='success').length} successful · {sources.filter(x=>x.status==='failed').length} failed · {sources.filter(x=>x.status==='skipped').length} skipped</span>{sources.filter(x=>x.status==='failed').slice(0,3).map(x=><small key={x.name}>{x.name}: {x.last_error||'Execution failed'}</small>)}</>}</section>
   </>}
@@ -134,7 +158,7 @@ export default function App(){
    <label>To <input type="date" value={toDate} onChange={e=>setToDate(e.target.value)}/></label>
    <button onClick={resetFilters}>Reset</button>
   </section>
-  <div className="resultMeta">{events.length} results shown · maximum 100 per query</div>
+  <div className="resultMeta">{events.length} results shown · maximum 200 per page</div>{events.length>=200&&<div className="loadMoreRow"><button onClick={()=>void loadMoreEvents()}>Load next 200 events</button></div>}
   {error&&<div className="error">{error}</div>}
   {loading?<div className="empty">Loading intelligence…</div>:events.length===0?<div className="empty">No events match the selected filters.</div>:<section className="feed">{events.map(e=><article key={e.id}>
    <div className="eventTop"><span className={'tag '+e.category}>{e.category}</span><span className="source">{e.source}</span><span className="date">{e.published_at?new Date(e.published_at).toLocaleString():'Date not supplied'}</span></div>
@@ -142,15 +166,16 @@ export default function App(){
    <div className="eventBottom"><span>Confidence: {e.confidence}</span><span>CVSS: {e.cvss_score!==null?`${e.cvss_score.toFixed(1)} · ${(e.cvss_severity||'unrated').toUpperCase()}`:'Not available'}</span><span>EPSS: {e.epss_score!==null?`${(e.epss_score*100).toFixed(2)}% · Pctl ${e.epss_percentile!==null?(e.epss_percentile*100).toFixed(1)+'%':'—'}`:'Not available'}</span><span>Severity: {e.severity==='unknown'?'Not assessed':e.severity}</span>{e.risk.score!==null&&<span className={'risk risk-'+e.risk.level}>CYBER RISK {e.risk.score.toFixed(1)}/100 · {e.risk.coverage}% DATA</span>}{e.exploitation_status==='known_exploited'&&<span className="exploitation">Known exploited · CISA KEV</span>}{e.correlation_count>1&&<span className="correlation">CVE correlation · {e.correlation_count} records</span>}</div>
   </article>)}</section>}
   </>}
+  {activeView==='iocs' && <section className="iocPanel"><div className="toolbar"><div><h3>IOC Intelligence</h3><p>Indicator inventory · click an indicator to inspect its context in the intelligence graph.</p></div><span className="correlationTotal">{iocSummary.total.toLocaleString()} INDICATORS</span></div><div className="filters"><input aria-label="Search IOC" placeholder="Search IOC, malware or source…" value={iocQuery} onChange={e=>setIocQuery(e.target.value)}/><select aria-label="IOC type" value={iocType} onChange={e=>setIocType(e.target.value)}><option value="all">All types</option>{Object.keys(iocSummary.by_type).map(type=><option key={type} value={type}>{type}</option>)}</select><input aria-label="IOC source" placeholder="Source…" value={iocSource} onChange={e=>setIocSource(e.target.value)}/><input aria-label="Malware family" placeholder="Malware family…" value={iocMalware} onChange={e=>setIocMalware(e.target.value)}/></div><div className="resultMeta">{iocs.length} indicators loaded · API limit 100</div>{iocs.length===0?<div className="empty">No indicators match the selected filters.</div>:<div className="actorList">{iocs.map(item=><article key={item.id}><div className="actorTop"><b>{item.ioc}</b><span>{item.type}</span></div><p>{item.malware||item.threat_type||'No malware label recorded'}</p><small>{item.source} · confidence {item.confidence??'—'} · reputation {item.reputation_score??'—'} · last seen {item.last_seen?new Date(item.last_seen).toLocaleString():'—'}</small><div className="actorTags">{item.tags.slice(0,8).map(tag=><span key={tag}>{tag}</span>)}</div><button onClick={()=>{setQ(item.ioc);setActiveView('graph')}}>Explore in intelligence graph</button></article>)}</div>}</section>}
   {activeView==='attack' && <>
   <section className="attackPanel">
    <div className="toolbar"><div><h3>MITRE ATT&CK Enterprise</h3><p>Adversary tactics, techniques and documented relationships · STIX 2.1</p></div><a className="attackSource" href="https://attack.mitre.org/" target="_blank" rel="noreferrer">MITRE ATT&CK ↗</a></div>
-   <div className="attackStats"><div><b>{(attack.objects['attack-pattern']||0).toLocaleString()}</b><span>TECHNIQUES</span></div><div><b>{(attack.objects['x-mitre-tactic']||0).toLocaleString()}</b><span>TACTICS</span></div><div><b>{(attack.objects['intrusion-set']||0).toLocaleString()}</b><span>GROUPS</span></div><div><b>{attack.relationships.toLocaleString()}</b><span>RELATIONSHIPS</span></div></div>
+   <div className="attackStats"><button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("attack-technique-list")?.scrollIntoView({behavior:"smooth"})}><b>{(attack.objects['attack-pattern']||0).toLocaleString()}</b><span>TECHNIQUES</span></button><button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("attack-technique-list")?.scrollIntoView({behavior:"smooth"})}><b>{(attack.objects['x-mitre-tactic']||0).toLocaleString()}</b><span>TACTICS</span></button><button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("attack-actors-list")?.scrollIntoView({behavior:"smooth"})}><b>{(attack.objects['intrusion-set']||0).toLocaleString()}</b><span>GROUPS</span></button><button type="button" className="kpiDrilldown" onClick={()=>setActiveView("correlations")}><b>{attack.relationships.toLocaleString()}</b><span>RELATIONSHIPS</span></button></div>
    <input className="attackSearch" aria-label="Search ATT&CK techniques" placeholder="Search technique name or ID (e.g. T1059)…" value={attackQuery} onChange={e=>setAttackQuery(e.target.value)}/>
-   <div className="attackList">{techniques.map(t=><article key={t.external_id||t.name}><div><b>{t.external_id||'ATT&CK'}</b><span>{t.platforms.slice(0,4).join(' · ')}</span></div><h4>{t.url?<a href={t.url} target="_blank" rel="noreferrer">{t.name} ↗</a>:t.name}</h4><p>{strip(t.description).slice(0,260)}{t.description.length>260?'…':''}</p><small>{t.tactics.join(' · ')||'Tactic not specified'}</small></article>)}</div>
+   <div id="attack-technique-list" className="attackList">{techniques.map(t=><article key={t.external_id||t.name}><div><b>{t.external_id||'ATT&CK'}</b><span>{t.platforms.slice(0,4).join(' · ')}</span></div><h4>{t.url?<a href={t.url} target="_blank" rel="noreferrer">{t.name} ↗</a>:t.name}</h4><p>{strip(t.description).slice(0,260)}{t.description.length>260?'…':''}</p><small>{t.tactics.join(' · ')||'Tactic not specified'}</small></article>)}</div>
    <p className="attackFoot">Dataset: MITRE ATT&CK Enterprise · {attack.source}. © 2026 The MITRE Corporation. This work is reproduced and distributed with the permission of The MITRE Corporation. Technique mappings are framework data, not automatic attribution of CyberPulse news events.</p>
   </section>
-  <section className="actorPanel">
+  <section id="attack-actors-list" className="actorPanel">
    <div className="toolbar"><div><h3>Threat Actors & Campaign Intelligence</h3><p>MITRE ATT&CK intrusion sets and campaign objects with documented STIX relationships</p></div><span className="correlationTotal">{actors.length} ACTORS · {campaigns.length} CAMPAIGNS</span></div>
    <input className="attackSearch" aria-label="Search actors and campaigns" placeholder="Search threat actor or campaign…" value={actorQuery} onChange={e=>setActorQuery(e.target.value)}/>
    <div className="actorColumns"><div><h4>Threat actors / intrusion sets</h4>{actors.length===0?<div className="empty">No actor records found in the current ATT&CK dataset.</div>:<div className="actorList">{actors.map(x=><article key={x.stix_id}><div className="actorTop"><b>{x.name}</b><span>{x.id||'ATT&CK group'}</span></div><p>{strip(x.description).slice(0,320)}{x.description.length>320?'…':''}</p><small>{x.relationship_count} documented relationships</small>{x.related_intelligence.length>0&&<div className="actorTags">{x.related_intelligence.slice(0,8).map((r,i)=><span key={i}>{r.type.replaceAll('-',' ')}: {r.name}</span>)}</div>}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">MITRE group reference ↗</a>}</article>)}</div>}</div><div><h4>Campaigns</h4>{campaigns.length===0?<div className="empty">No campaign objects are currently available in the ingested ATT&CK dataset.</div>:<div className="actorList">{campaigns.map(x=><article key={x.stix_id}><div className="actorTop"><b>{x.name}</b><span>{x.id||'Campaign'}</span></div><p>{strip(x.description).slice(0,320)}{x.description.length>320?'…':''}</p><small>{x.relationship_count} documented relationships{x.modified_at?' · Updated '+new Date(x.modified_at).toLocaleDateString():''}</small>{x.related_intelligence.length>0&&<div className="actorTags">{x.related_intelligence.slice(0,8).map((r,i)=><span key={i}>{r.type.replaceAll('-',' ')}: {r.name}</span>)}</div>}{x.url&&<a href={x.url} target="_blank" rel="noreferrer">MITRE campaign reference ↗</a>}</article>)}</div>}</div></div>
@@ -163,7 +188,7 @@ export default function App(){
   {activeView==='alerts' && <CampaignAlertCenter />}
   {activeView==='earlywarning' && <EarlyWarningCenter />}
   {activeView==='advanced' && <AdvancedThreatIntel />}
-  {activeView==='graph' && <GraphExplorer />}
+  {activeView==='graph' && <GraphExplorer initialQuery={q} />}
   {activeView==='hunting' && <ThreatHunting onOpenGraph={()=>setActiveView('graph')} />}
   {activeView==='watchlists' && <Watchlists />}
   {activeView==='surface' && <ExternalSurface />}
@@ -174,7 +199,7 @@ export default function App(){
   <section className="correlationPanel">
    <div className="toolbar"><div><h3>Intelligence Correlations</h3><p>Evidence-backed links across IOC, events, ATT&CK software, threat actors and campaigns</p></div><span className="correlationTotal">{correlationSummary.total.toLocaleString()} LINKS</span></div>
    <div className="correlationStats">{Object.entries(correlationSummary.by_type).map(([k,v])=><div key={k}><b>{v.toLocaleString()}</b><span>{k.replaceAll('_',' ').toUpperCase()}</span></div>)}</div>
-   {correlations.length===0?<div className="empty">Correlations will appear after IOC and ATT&CK data have been collected.</div>:<div className="correlationList">{correlations.map(x=><article key={x.id}><div className="correlationHead"><span>{x.type.replaceAll('_',' ').toUpperCase()}</span><b>{x.confidence}% CONFIDENCE</b></div><div className="correlationGraph"><div><small>IOC</small><code>{x.ioc||'—'}</code>{x.malware&&<small>{x.malware}</small>}</div><div className="correlationArrow">↔</div><div><small>{x.attack_type||'EVENT'}</small><strong>{x.attack_id?x.attack_id+' · ':''}{x.attack_name||x.event_title||'—'}</strong>{x.event_title&&x.attack_name&&<small>{x.event_title}</small>}</div></div><div className="evidenceSummary"><b>{evidenceSummary(x.evidence).method}</b><p>{evidenceSummary(x.evidence).interpretation}</p><details><summary>Evidence provenance and STIX references</summary><pre>{evidenceSummary(x.evidence).detail}</pre></details></div><div className="correlationLinks">{x.event_url&&<a href={x.event_url} target="_blank" rel="noreferrer">Open event ↗</a>}{x.attack_url&&<a href={x.attack_url} target="_blank" rel="noreferrer">MITRE reference ↗</a>}</div></article>)}</div>}
+   {correlations.length===0?<div className="empty">Correlations will appear after IOC and ATT&CK data have been collected.</div>:<div id="correlation-detail-list" className="correlationList">{correlations.map(x=><article key={x.id}><div className="correlationHead"><span>{x.type.replaceAll('_',' ').toUpperCase()}</span><b>{x.confidence}% CONFIDENCE</b></div><div className="correlationGraph"><div><small>IOC</small><code>{x.ioc||'—'}</code>{x.malware&&<small>{x.malware}</small>}</div><div className="correlationArrow">↔</div><div><small>{x.attack_type||'EVENT'}</small><strong>{x.attack_id?x.attack_id+' · ':''}{x.attack_name||x.event_title||'—'}</strong>{x.event_title&&x.attack_name&&<small>{x.event_title}</small>}</div></div><div className="evidenceSummary"><b>{evidenceSummary(x.evidence).method}</b><p>{evidenceSummary(x.evidence).interpretation}</p><details><summary>Evidence provenance and STIX references</summary><pre>{evidenceSummary(x.evidence).detail}</pre></details></div><div className="correlationLinks">{x.event_url&&<a href={x.event_url} target="_blank" rel="noreferrer">Open event ↗</a>}{x.attack_url&&<a href={x.attack_url} target="_blank" rel="noreferrer">MITRE reference ↗</a>}</div></article>)}</div>}
     <p className="attackFoot">Exact IOC-to-event matches and explicit CVE overlaps are evidence matches. Actor and campaign links require an exact IOC malware-family-to-ATT&CK software name/alias match plus official STIX relationships. These are contextual associations, never attribution. The graph API is available at /api/intelligence/graph.</p>
    </section>
    </>}
@@ -189,9 +214,9 @@ export default function App(){
 type GraphNode={id:string;type:string;label:string;external_id?:string|null;url?:string|null;ioc_type?:string;malware?:string|null;reputation_score?:number|null;source?:string;reference?:string|null;aliases?:string[];stix_id?:string;published_at?:string|null};
 type GraphEdge={id:string;source:string;target:string;relationship:string;confidence:number;evidence:Record<string,unknown>};
 type GraphData={nodes:GraphNode[];edges:GraphEdge[];total_nodes:number;total_edges:number;limit:number;note:string};
-function GraphExplorer(){
+function GraphExplorer({initialQuery=''}:{initialQuery?:string}){
  const [data,setData]=useState<GraphData>({nodes:[],edges:[],total_nodes:0,total_edges:0,limit:1200,note:''});
- const [query,setQuery]=useState(''),[kind,setKind]=useState('all'),[selected,setSelected]=useState(''),[edgeSelected,setEdgeSelected]=useState('');
+ const [query,setQuery]=useState(initialQuery),[kind,setKind]=useState('all'),[selected,setSelected]=useState(''),[edgeSelected,setEdgeSelected]=useState('');
  const [busy,setBusy]=useState(true),[failed,setFailed]=useState(false);
  useEffect(()=>{let active=true;const timer=setTimeout(async()=>{try{const p=new URLSearchParams({limit:'1200'});if(query.trim())p.set('q',query.trim());const r=await fetch(`/api/intelligence/graph?${p.toString()}`);if(!r.ok)throw new Error('graph');const d=await r.json();if(active){setData(d);setFailed(false);setSelected('');setEdgeSelected('')}}catch{if(active)setFailed(true)}finally{if(active)setBusy(false)}},250);return()=>{active=false;clearTimeout(timer)}},[query]);
  const visible=data.nodes.filter(n=>kind==='all'||n.type===kind);
@@ -224,7 +249,7 @@ function GraphExplorer(){
  </section>;
 }
 
-function Stat({label,value}:{label:string;value:string|number}){return <div className="stat"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>}
+function Stat({label,value,onClick}:{label:string;value:string|number;onClick:()=>void}){return <button type="button" className="stat statClickable" onClick={onClick} aria-label={`Open ${label.toLowerCase()} details: ${value.toLocaleString()}`}><span>{label}</span><strong>{value.toLocaleString()}</strong><small>OPEN DETAILS ↗</small></button>}
 
 function evidenceSummary(raw:string){
  try{

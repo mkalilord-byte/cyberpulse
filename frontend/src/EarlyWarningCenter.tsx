@@ -83,12 +83,12 @@ export default function EarlyWarningCenter(){
      </div>
     </div>
     <div className="earlyWarningStats">
-     <div><b>{data?.last_24h??0}</b><span>ASSESSMENTS · 24H</span></div>
-     <div><b>{data?.elevated??0}</b><span>HIGH / CRITICAL ASSESSMENTS</span></div>
-     <div><b>{data?.peak_score===null?'—':Number(data?.peak_score||0).toFixed(0)}</b><span>HISTORICAL PEAK</span></div>
-     <div><b>{data?.total??0}</b><span>STORED ASSESSMENTS</span></div>
+     <button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("early-warning-assessments")?.scrollIntoView({behavior:"smooth"})}><b>{data?.last_24h??0}</b><span>ASSESSMENTS · 24H</span></button>
+     <button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("early-warning-entities")?.scrollIntoView({behavior:"smooth"})}><b>{data?.elevated??0}</b><span>HIGH / CRITICAL ASSESSMENTS</span></button>
+     <button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("early-warning-assessments")?.scrollIntoView({behavior:"smooth"})}><b>{data?.peak_score===null?'—':Number(data?.peak_score||0).toFixed(0)}</b><span>HISTORICAL PEAK</span></button>
+     <button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("early-warning-assessments")?.scrollIntoView({behavior:"smooth"})}><b>{data?.total??0}</b><span>STORED ASSESSMENTS</span></button>
     </div>
-    <div className="earlyWarningGrid">
+    <div id="early-warning-assessments" className="earlyWarningGrid">
      <div className="intelBlock">
       <div className="intelHeading"><h4>Contributing global signals</h4><span>{latest.signals.length} detected</span></div>
       {latest.signals.length===0?<p className="intelEmpty">No elevated signal convergence in this assessment. Continue monitoring; this is not a clean bill of health.</p>:
@@ -132,7 +132,7 @@ export default function EarlyWarningCenter(){
      <p className="attackFoot">{prediction?.methodology||'Bounded linear extrapolation of observed index history. Not an incident probability, confirmed attack or attribution.'}</p>
     </div>
     <div className="intelBlock entityWarningBlock">
-     <div className="intelHeading"><div><h4>Entity-level early warning</h4><p>Profiles ranked by current warning score, then strategic risk movement.</p></div><span>{entities?.total??0} tracked profiles</span></div>
+     <div id="early-warning-entities" className="intelHeading"><div><h4>Entity-level early warning</h4><p>Profiles ranked by current warning score, then strategic risk movement.</p></div><span>{entities?.total??0} tracked profiles</span></div>
      <div className="entityWarningFilters">
       <div>{['all','organization','sector','country','technology'].map(type=><button key={type} className={entityType===type?'active':''} onClick={()=>setEntityType(type)}>{type==='all'?'All':typeLabel[type]}</button>)}</div>
       <input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search organization, sector, country or technology…"/>
