@@ -112,23 +112,16 @@ def assess_external_exposure(engine, max_assets=2000):
         vulnerabilities = {}
         if cve_values:
             rows = conn.execute(text("""
-                SELECT external_id, source_name, cvss_score, epss_score, kev_date_added
-                FROM events WHERE category='vulnerability' AND upper(external_id)=ANY(:cves)
-                ORDER BY id DESC
+                SELECT upper(external_id) AS external_id,
+                       string_agg(DISTINCT source_name, ' | ') AS source_name,
+                       max(cvss_score) AS cvss_score,
+                       max(epss_score) AS epss_score,
+                       max(kev_date_added) AS kev_date_added
+                FROM events
+                WHERE category='vulnerability' AND upper(external_id)=ANY(:cves)
+                GROUP BY upper(external_id)
             """), {"cves": sorted(cve_values)[:10000]}).mappings().all()
-            for row in rows:
-                key = str(row["external_id"] or "").upper()
-                current = vulnerabilities.get(key)
-                if current is None or (
-                    row["kev_date_added"] is not None,
-                    float(row["cvss_score"] or 0),
-                    float(row["epss_score"] or 0),
-                ) > (
-                    current["kev_date_added"] is not None,
-                    float(current["cvss_score"] or 0),
-                    float(current["epss_score"] or 0),
-                ):
-                    vulnerabilities[key] = dict(row)
+            vulnerabilities = {str(row["external_id"]): dict(row) for row in rows}
 
         ioc_map = {}
         if ioc_values:
