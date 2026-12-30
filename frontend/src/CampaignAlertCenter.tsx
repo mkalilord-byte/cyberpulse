@@ -27,7 +27,7 @@ export default function CampaignAlertCenter(){
   <div className="alertCenterStats">
    <button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{summary?.total??0}</b><span>STORED ALERTS</span></button><button type="button" className="kpiDrilldown" onClick={()=>setSeverityFilter("critical")}><b>{summary?.critical??0}</b><span>CRITICAL</span></button>
    <button type="button" className="kpiDrilldown" onClick={()=>setSeverityFilter("high")}><b>{summary?.high??0}</b><span>HIGH</span></button><button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{summary?.last_24h??0}</b><span>LAST 24 HOURS</span></button>
-   <button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("")}}><b>{pending}</b><span>PENDING / FAILED</span></button><button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("campaign-lifecycle-list")?.scrollIntoView({behavior:"smooth"})}><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setSeverityFilter("all");setCategoryFilter("all");setQuery("");document.getElementById("alert-notification-history")?.scrollIntoView({behavior:"smooth"})}}><b>{pending}</b><span>PENDING / FAILED</span></button><button type="button" className="kpiDrilldown" onClick={()=>document.getElementById("campaign-lifecycle-list")?.scrollIntoView({behavior:"smooth"})}><b>{lifecycle.length}</b><span>TRACKED HYPOTHESES</span></button>
   </div>
   <div className="alertFilters">
    <input aria-label="Search alerts" placeholder="Search CVE, IOC, campaign or evidence…" value={query} onChange={e=>setQuery(e.target.value)}/>
@@ -37,7 +37,7 @@ export default function CampaignAlertCenter(){
   </div>
   <div className="alertChannelLegend"><span>Dashboard · persistent</span><span>Telegram · immediate</span><span>Email · detailed</span><span>Webhook · integrations</span></div>
   {summary?.deliveries?.length>0&&<div className="alertDeliveryList">{summary.deliveries.map((d:any,i:number)=><span key={d.channel+i}>{d.channel}: {d.status} · {d.count}</span>)}</div>}
-  <div id="campaign-lifecycle-list" className="intelBlock riskDeltaPanel">
+  <div className="intelBlock riskDeltaPanel">
    <div className="intelHeading"><h4>Strategic Risk Movement</h4><span>{riskSummary?.increased??0} rising · {riskSummary?.decreased??0} improving</span></div>
    <p className="riskDeltaIntro">Movement in the evidence-weighted index between successful collection snapshots. Alerts accumulate material changes since the last emitted notification.</p>
    {riskDeltas.length===0?<p className="intelEmpty">Risk movement baselines will appear after the first successful strategic snapshot.</p>:<div className="riskDeltaList">{riskDeltas.slice(0,40).map(x=><article key={x.entity_key}>
@@ -48,7 +48,7 @@ export default function CampaignAlertCenter(){
    </article>)}</div>}
   </div>
   <div className="alertCenterGrid">
-   <div className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{visibleAlerts.length} shown · {alerts.length} total</span></div>
+   <div id="alert-notification-history" className="intelBlock"><div className="intelHeading"><h4>Notification history</h4><span>{visibleAlerts.length} shown · {alerts.length} total</span></div>
     {visibleAlerts.length===0?<p className="intelEmpty">No alerts match the current filters. Monitoring runs in the collector, independently of this page.</p>:<div className="alertEventList">{visibleAlerts.map(a=><article key={a.id}>
      <div className="alertEventHead"><span className={'alertSeverity alert-'+a.severity}>{a.severity.toUpperCase()}</span><span className={'alertPriority priority-'+(a.priority_band||'low')}>PRIORITY {Number(a.priority_score||0).toFixed(0)}/100</span><small>{new Date(a.last_seen_at||a.created_at).toLocaleString()}</small></div>
      <b>{a.title}</b><p>{a.message}</p>
@@ -59,7 +59,7 @@ export default function CampaignAlertCenter(){
      {a.evidence?.length>0&&<details><summary>Evidence ({a.evidence.length})</summary>{a.evidence.slice(0,12).map((e:any,i:number)=><p key={i}><b>{e.label||e.signal}</b> · {e.detail}{e.url&&<> · <a href={e.url} target="_blank" rel="noreferrer">source ↗</a></>}</p>)}</details>}
     </article>)}</div>}
    </div>
-   <div className="intelBlock"><div className="intelHeading"><h4>Server-side campaign lifecycle</h4><span>{lifecycle.length} tracked</span></div>
+   <div id="campaign-lifecycle-list" className="intelBlock"><div className="intelHeading"><h4>Server-side campaign lifecycle</h4><span>{lifecycle.length} tracked</span></div>
     {lifecycle.length===0?<p className="intelEmpty">Lifecycle records appear after the first successful campaign detection run.</p>:<div className="serverLifecycleList">{lifecycle.slice(0,60).map(x=><article key={x.hypothesis_id}>
      <div className="intelItemHead"><b>{x.label}</b><span className={'lifecycleStatus lifecycle-'+x.status}>{x.status.replaceAll('-',' ').toUpperCase()}</span></div>
      <div className="intelPills"><span>Confidence {x.confidence_score}/100</span><span>Risk {x.risk_score??'—'}</span><span>{x.signal_count} signal families</span><span>Missed checks {x.missed_checks}</span></div>
