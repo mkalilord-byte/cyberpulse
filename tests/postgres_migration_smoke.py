@@ -334,7 +334,7 @@ collector_main.initialize_database()
 watchlist_matches = collector_main.evaluate_watchlists(collector_main.engine, collector_main.assess_alert_priority)
 assert watchlist_matches >= 1, watchlist_matches
 with collector_main.Session() as session:
-    assert session.query(collector_main.WatchlistAlert).count() >= 1
+    assert session.execute(text("SELECT COUNT(*) FROM watchlist_alerts")).scalar_one() >= 1
     assert session.query(collector_main.AlertEvent).filter_by(category="watchlist_match").count() >= 1
 collector_main.update_runtime("ci_smoke")
 with collector_main.Session() as session:
