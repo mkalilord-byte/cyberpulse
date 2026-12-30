@@ -13,6 +13,7 @@ from early_warning_entities import assess_entity_warning, technology_mentions
 from ioc_scoring import score_ioc_reputation
 from campaign_intelligence import index_actor_context, actor_context_note, campaign_lifecycle_transition
 from secure_logging import redact_error
+from source_http import source_get, source_post
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 DB=os.environ["DATABASE_URL"]; engine=create_engine(DB,pool_pre_ping=True,connect_args={"connect_timeout":10}); Session=sessionmaker(bind=engine)
@@ -602,10 +603,10 @@ def retry_pending_alert_deliveries():
 def evaluate_detected_campaigns():
     if os.getenv("CAMPAIGN_ALERTING_ENABLED","true").lower()!="true":return False
     api=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
-    response=requests.get(api+"/api/fusion/detected-campaigns",params={"limit":200,"window_days":int(os.getenv("CAMPAIGN_DETECTION_WINDOW_DAYS","30"))},timeout=90)
+    response=source_get(api+"/api/fusion/detected-campaigns",params={"limit":200,"window_days":int(os.getenv("CAMPAIGN_DETECTION_WINDOW_DAYS","30"))},timeout=90)
     response.raise_for_status();items=response.json().get("items",[])
     try:
-        actor_response=requests.get(api+"/api/fusion/actor-attribution",params={"limit":200,"min_score":0},timeout=90)
+        actor_response=source_get(api+"/api/fusion/actor-attribution",params={"limit":200,"min_score":0},timeout=90)
         actor_response.raise_for_status()
         actor_context_index=index_actor_context(actor_response.json().get("items",[]))
     except Exception as exc:
@@ -699,7 +700,7 @@ def record_run(source, fn, count_model=Event):
 def collect_exploitdb():
     """Collect public Exploit-DB RSS references and attach explicit CVE identifiers."""
     url=os.getenv("EXPLOITDB_RSS_URL","https://www.exploit-db.com/rss.xml")
-    response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
     response.raise_for_status()
     if len(response.content)>10_000_000:raise RuntimeError("Exploit-DB RSS response exceeded 10 MB")
     feed=feedparser.parse(response.content)
@@ -730,7 +731,7 @@ def _kev_date(value):
 
 def collect_kev():
     url=os.getenv("CISA_KEV_URL","https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json")
-    r=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/0.4"}); r.raise_for_status()
+    r=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/0.4"}); r.raise_for_status()
     for item in r.json().get("vulnerabilities",[]):
         cve=item.get("cveID","unknown"); link="https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
         added=_kev_date(item.get("dateAdded"))
@@ -785,7 +786,7 @@ def enrich_kev():
     for start in range(0,len(cves),100):
         batch=cves[start:start+100]
         try:
-            response=requests.get(nvd_url,params={"cveIds":",".join(batch)},headers=headers,timeout=45); response.raise_for_status()
+            response=source_get(nvd_url,params={"cveIds":",".join(batch)},headers=headers,timeout=45); response.raise_for_status()
             for item in response.json().get("vulnerabilities",[]):
                 cve=item.get("cve",{}); cve_id=(cve.get("id") or "").upper()
                 if not cve_id:continue
@@ -806,7 +807,7 @@ def enrich_kev():
     for start in range(0,len(cves),100):
         batch=cves[start:start+100]
         try:
-            response=requests.get("https://api.first.org/data/v1/epss",params={"cve":",".join(batch)},timeout=30); response.raise_for_status()
+            response=source_get("https://api.first.org/data/v1/epss",params={"cve":",".join(batch)},timeout=30); response.raise_for_status()
             for item in response.json().get("data",[]):
                 cve_id=(item.get("cve") or "").upper()
                 if not cve_id:continue
@@ -916,7 +917,7 @@ def collect_threatfox():
     if not api_key:
         logging.info("ThreatFox skipped: configure THREATFOX_AUTH_KEY.")
         return False
-    response=requests.post("https://threatfox-api.abuse.ch/api/v1/",
+    response=source_post("https://threatfox-api.abuse.ch/api/v1/",
         headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},
         json={"query":"get_iocs","days":3},timeout=60)
     response.raise_for_status();payload=response.json()
@@ -938,7 +939,7 @@ def collect_malwarebazaar():
     if not api_key:
         logging.info("MalwareBazaar skipped: configure MALWAREBAZAAR_AUTH_KEY.")
         return False
-    response=requests.post("https://mb-api.abuse.ch/api/v1/",
+    response=source_post("https://mb-api.abuse.ch/api/v1/",
         headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},
         data={"query":"recent_detections","hours":48},timeout=60)
     response.raise_for_status()
@@ -974,7 +975,7 @@ def collect_urlhaus():
         logging.info("URLhaus skipped: configure URLHAUS_AUTH_KEY.")
         return False
     # URLhaus recent URL feed is a GET endpoint; POST is reserved for lookup endpoints.
-    response=requests.get("https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/",
+    response=source_get("https://urlhaus-api.abuse.ch/v1/urls/recent/limit/1000/",
         headers={"Auth-Key":api_key,"User-Agent":"CyberPulse-CTI/1.0"},timeout=60)
     response.raise_for_status();payload=response.json()
     if payload.get("query_status") not in ("ok","no_results"):raise RuntimeError("URLhaus API returned "+str(payload.get("query_status")))
@@ -1038,18 +1039,36 @@ ADDITIONAL_RSS_FEEDS = [
 def collect_rss():
     configured=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
     feeds=list(dict.fromkeys(configured + ADDITIONAL_RSS_FEEDS))
+    attempted=0; succeeded=0; failed=0; entries_seen=0
     logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
+        attempted+=1
         try:
-            response=requests.get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+            response=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
             response.raise_for_status()
             if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")
-            feed=feedparser.parse(response.content); source=feed.feed.get("title",url)[:150]
+            feed=feedparser.parse(response.content)
+            if getattr(feed,"bozo",False) and not feed.entries:
+                raise RuntimeError("RSS feed could not be parsed")
+            source=(feed.feed.get("title") or url)[:150]
             for entry in feed.entries[:100]:
                 link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
                 key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
                 store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
-        except Exception as e:logging.warning("RSS failed %s: %s",safe_error(url,500),safe_error(e,500))
+                entries_seen+=1
+            succeeded+=1
+            if getattr(feed,"bozo",False):
+                logging.warning("RSS feed parsed with warnings: %s",safe_error(url,500))
+        except Exception as exc:
+            failed+=1
+            logging.warning("RSS failed %s: %s",safe_error(url,500),safe_error(exc,500))
+    logging.info("RSS source health: attempted=%d succeeded=%d failed=%d entries_processed=%d",
+        attempted,succeeded,failed,entries_seen)
+    if attempted and not succeeded:
+        raise RuntimeError("All %d RSS feeds failed; no feed data was refreshed."%attempted)
+    if failed:
+        logging.warning("RSS collection degraded: %d of %d feeds failed.",failed,attempted)
+    return True
 
 
 ATTACK_STIX_URL=os.getenv("MITRE_ATTACK_STIX_URL","https://raw.githubusercontent.com/mitre-attack/attack-stix-data/master/enterprise-attack/enterprise-attack.json")
@@ -1069,7 +1088,7 @@ def collect_attack():
     with Session() as session:
         latest=session.query(CollectorRun).filter_by(source_name="MITRE ATT&CK Enterprise",status="success").order_by(CollectorRun.finished_at.desc()).first()
         if latest and latest.finished_at and datetime.now(timezone.utc)-latest.finished_at < timedelta(hours=24):return False
-    response=requests.get(ATTACK_STIX_URL,timeout=180,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response=source_get(ATTACK_STIX_URL,timeout=180,headers={"User-Agent":"CyberPulse-CTI/1.0"})
     response.raise_for_status()
     objects=response.json().get("objects",[])
     accepted={}
@@ -1372,7 +1391,7 @@ def collect_taxii():
     if token:headers["Authorization"]="Bearer "+token
     timeout=int(os.getenv("TAXII_TIMEOUT_SECONDS","45"))
     def get_json(url,params=None):
-        response=requests.get(url,headers=headers,auth=auth,params=params,timeout=timeout)
+        response=source_get(url,headers=headers,auth=auth,params=params,timeout=timeout)
         response.raise_for_status()
         return response.json(),response
     discovery_data,_=get_json(discovery)
@@ -1540,7 +1559,7 @@ def evaluate_risk_deltas(payload):
 def capture_strategic_risk_snapshot():
     """Persist one executive risk snapshot after the intelligence refresh cycle."""
     base=os.getenv("CYBERPULSE_API_URL","http://api:8000").rstrip("/")
-    response=requests.get(base+"/api/strategic-risk/overview",timeout=90)
+    response=source_get(base+"/api/strategic-risk/overview",timeout=90)
     response.raise_for_status()
     payload=response.json()
     generated=payload.get("generated_at") or datetime.now(timezone.utc).isoformat()
