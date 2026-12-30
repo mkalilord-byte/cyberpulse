@@ -23,7 +23,7 @@ This increment improves collector resilience and makes partial source outages vi
 - Backoff factor: 0.8 seconds.
 - Retryable status codes: 429, 500, 502, 503, 504.
 - Retry-After support: enabled and capped at 120 seconds; exponential backoff is capped at 30 seconds.
-- Circuit breaker defaults: 3 consecutive failures; 1800-second cooldown (both configurable).
+- Circuit breaker defaults: 3 consecutive failures; 1800-second cooldown (both configurable); applies only to external ingestion sources.
 - IOC scoring batch size: 1000 indicators per query batch by default (`IOC_SCORING_BATCH_SIZE`).
 - Retried methods: GET, HEAD, OPTIONS, and POST. POST is used only for idempotent intelligence-query endpoints in this client.
 
