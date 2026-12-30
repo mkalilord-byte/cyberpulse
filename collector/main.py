@@ -1036,38 +1036,40 @@ ADDITIONAL_RSS_FEEDS = [
     "https://www.microsoft.com/en-us/security/blog/feed/",
 ]
 
+def collect_rss_feed(url):
+    response=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
+    response.raise_for_status()
+    if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")
+    feed=feedparser.parse(response.content)
+    if getattr(feed,"bozo",False) and not feed.entries:
+        raise RuntimeError("RSS feed could not be parsed")
+    source=(feed.feed.get("title") or url)[:150]
+    processed=0
+    for entry in feed.entries[:100]:
+        link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
+        key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
+        store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
+        processed+=1
+    if getattr(feed,"bozo",False):
+        logging.warning("RSS feed parsed with warnings: %s",safe_error(url,500))
+    return True
+
+
 def collect_rss():
     configured=[x.strip() for x in os.getenv("RSS_FEEDS","").split(",") if x.strip()]
     feeds=list(dict.fromkeys(configured + ADDITIONAL_RSS_FEEDS))
-    attempted=0; succeeded=0; failed=0; entries_seen=0
+    outcomes=[]
     logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
-        attempted+=1
-        try:
-            response=source_get(url,timeout=30,headers={"User-Agent":"CyberPulse-CTI/1.0"})
-            response.raise_for_status()
-            if len(response.content)>10_000_000:raise RuntimeError("RSS response exceeded 10 MB")
-            feed=feedparser.parse(response.content)
-            if getattr(feed,"bozo",False) and not feed.entries:
-                raise RuntimeError("RSS feed could not be parsed")
-            source=(feed.feed.get("title") or url)[:150]
-            for entry in feed.entries[:100]:
-                link=entry.get("link",url); title=entry.get("title","Untitled")[:490]; uid=entry.get("id",link)
-                key="rss:"+hashlib.sha256((source+uid).encode()).hexdigest(); summary=entry.get("summary","")[:5000]
-                store(Session(),source_key=key,source_name=source,category="news",title=title,summary=summary,url=link,severity="unknown",confidence="unverified",published_at=parse_date(entry),external_id=None)
-                entries_seen+=1
-            succeeded+=1
-            if getattr(feed,"bozo",False):
-                logging.warning("RSS feed parsed with warnings: %s",safe_error(url,500))
-        except Exception as exc:
-            failed+=1
-            logging.warning("RSS failed %s: %s",safe_error(url,500),safe_error(exc,500))
-    logging.info("RSS source health: attempted=%d succeeded=%d failed=%d entries_processed=%d",
-        attempted,succeeded,failed,entries_seen)
-    if attempted and not succeeded:
-        raise RuntimeError("All %d RSS feeds failed; no feed data was refreshed."%attempted)
+        source_name=("RSS feed: "+(urlsplit(url).netloc or "unknown"))[:160]
+        outcomes.append(record_run(source_name,lambda feed_url=url:collect_rss_feed(feed_url),Event))
+    succeeded=outcomes.count("success"); failed=outcomes.count("failed"); skipped=outcomes.count("skipped")
+    logging.info("RSS source health: attempted=%d succeeded=%d failed=%d skipped=%d",
+        len(feeds),succeeded,failed,skipped)
+    if feeds and succeeded==0:
+        raise RuntimeError("All %d RSS feeds failed; no feed data was refreshed."%len(feeds))
     if failed:
-        logging.warning("RSS collection degraded: %d of %d feeds failed.",failed,attempted)
+        logging.warning("RSS collection degraded: %d of %d feeds failed.",failed,len(feeds))
     return True
 
 
