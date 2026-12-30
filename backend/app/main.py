@@ -27,6 +27,7 @@ from .operations import router as operations_router
 from .investigations import router as investigations_router
 from .watchlists import router as watchlists_router
 from .external_surface import router as external_surface_router
+from .managed_intel import router as managed_intel_router
 from .data_quality import assess_data_quality
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
@@ -66,6 +67,7 @@ app.include_router(operations_router)
 app.include_router(investigations_router)
 app.include_router(watchlists_router)
 app.include_router(external_surface_router)
+app.include_router(managed_intel_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
