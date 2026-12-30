@@ -131,7 +131,7 @@ export default function App(){
    <div className="sidebarBottom"><i/> SYSTEM ONLINE <small>PUBLIC CTI WORKSPACE</small></div>
   </aside>
   <main className="workspace">
-  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="topbarActions"><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div><button className="themeToggle" type="button" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} title={theme==='dark'?'Switch to light mode':'Switch to dark mode'}><span aria-hidden="true">{theme==='dark'?'☀':'☾'}</span><b>{theme==='dark'?'Light mode':'Dark mode'}</b></button></div></header>
+  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',iocs:'IOC Intelligence',attack:'ATT&CK & Threat Actors',iocs:'IOC Intelligence',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="topbarActions"><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div><button className="themeToggle" type="button" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} title={theme==='dark'?'Switch to light mode':'Switch to dark mode'}><span aria-hidden="true">{theme==='dark'?'☀':'☾'}</span><b>{theme==='dark'?'Light mode':'Dark mode'}</b></button></div></header>
   {activeView==='overview' && <>
   <section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section>
   <section className="stats">
@@ -188,7 +188,7 @@ export default function App(){
   {activeView==='alerts' && <CampaignAlertCenter />}
   {activeView==='earlywarning' && <EarlyWarningCenter />}
   {activeView==='advanced' && <AdvancedThreatIntel />}
-  {activeView==='graph' && <GraphExplorer />}
+  {activeView==='graph' && <GraphExplorer initialQuery={q} />}
   {activeView==='hunting' && <ThreatHunting onOpenGraph={()=>setActiveView('graph')} />}
   {activeView==='watchlists' && <Watchlists />}
   {activeView==='surface' && <ExternalSurface />}
@@ -214,9 +214,9 @@ export default function App(){
 type GraphNode={id:string;type:string;label:string;external_id?:string|null;url?:string|null;ioc_type?:string;malware?:string|null;reputation_score?:number|null;source?:string;reference?:string|null;aliases?:string[];stix_id?:string;published_at?:string|null};
 type GraphEdge={id:string;source:string;target:string;relationship:string;confidence:number;evidence:Record<string,unknown>};
 type GraphData={nodes:GraphNode[];edges:GraphEdge[];total_nodes:number;total_edges:number;limit:number;note:string};
-function GraphExplorer(){
+function GraphExplorer({initialQuery=''}:{initialQuery?:string}){
  const [data,setData]=useState<GraphData>({nodes:[],edges:[],total_nodes:0,total_edges:0,limit:1200,note:''});
- const [query,setQuery]=useState(''),[kind,setKind]=useState('all'),[selected,setSelected]=useState(''),[edgeSelected,setEdgeSelected]=useState('');
+ const [query,setQuery]=useState(initialQuery),[kind,setKind]=useState('all'),[selected,setSelected]=useState(''),[edgeSelected,setEdgeSelected]=useState('');
  const [busy,setBusy]=useState(true),[failed,setFailed]=useState(false);
  useEffect(()=>{let active=true;const timer=setTimeout(async()=>{try{const p=new URLSearchParams({limit:'1200'});if(query.trim())p.set('q',query.trim());const r=await fetch(`/api/intelligence/graph?${p.toString()}`);if(!r.ok)throw new Error('graph');const d=await r.json();if(active){setData(d);setFailed(false);setSelected('');setEdgeSelected('')}}catch{if(active)setFailed(true)}finally{if(active)setBusy(false)}},250);return()=>{active=false;clearTimeout(timer)}},[query]);
  const visible=data.nodes.filter(n=>kind==='all'||n.type===kind);
