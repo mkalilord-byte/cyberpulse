@@ -307,7 +307,7 @@ def initialize_database():
         "strategic_risk_snapshots","risk_delta_states",
         "early_warning_snapshots","early_warning_entity_states","ioc_source_observations",
         "watchlists","watchlist_items","watchlist_alerts",
-        "external_surface_assets","external_surface_observations","external_surface_assessments",
+        "external_surface_assets","external_surface_observations","external_surface_assessments","external_surface_assessments",
     }
     while True:
         attempt+=1
