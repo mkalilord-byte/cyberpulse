@@ -21,11 +21,11 @@ export default function EnrichmentQuality(){
  return <section className="enrichmentQuality">
   <div className="toolbar"><div><h3>Threat Intelligence Enrichment 2.0</h3><p>NVD metadata, FIRST EPSS and CISA KEV evidence with field coverage and refresh status.</p></div><button onClick={()=>void load()} disabled={busy}>Refresh</button></div>
   {coverage&&<div className="enrichmentStats">
-   <div><b>{coverage.unique_cves.toLocaleString()}</b><span>UNIQUE CVEs</span></div>
-   <div><b>{coverage.enrichment_coverage_percent===null?'—':coverage.enrichment_coverage_percent+'%'}</b><span>ENRICHMENT COVERAGE</span></div>
-   <div><b>{coverage.with_nvd_metadata.toLocaleString()}</b><span>NVD METADATA</span></div>
-   <div><b>{coverage.with_epss.toLocaleString()}</b><span>FIRST EPSS</span></div>
-   <div><b>{coverage.known_exploited.toLocaleString()}</b><span>CISA KEV</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setStatus("");setQuery("");void load()}}><b>{coverage.unique_cves.toLocaleString()}</b><span>UNIQUE CVEs</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setStatus("partial");void load()}}><b>{coverage.enrichment_coverage_percent===null?'—':coverage.enrichment_coverage_percent+'%'}</b><span>ENRICHMENT COVERAGE</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setStatus("complete");void load()}}><b>{coverage.with_nvd_metadata.toLocaleString()}</b><span>NVD METADATA</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setStatus("complete");void load()}}><b>{coverage.with_epss.toLocaleString()}</b><span>FIRST EPSS</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setStatus("");setQuery("KEV");void load()}}><b>{coverage.known_exploited.toLocaleString()}</b><span>CISA KEV</span></button>
   </div>}
   <div className="enrichmentFilters"><input value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>e.key==='Enter'&&void load()} placeholder="Search CVE, vendor, CWE or source…"/><select value={status} onChange={e=>setStatus(e.target.value)}><option value="">All enrichment states</option><option value="complete">Complete</option><option value="partial">Partial</option><option value="pending">Pending</option><option value="stale">Stale</option></select><button onClick={()=>void load()} disabled={busy}>Search</button></div>
   {error&&<div className="error">{error}</div>}
