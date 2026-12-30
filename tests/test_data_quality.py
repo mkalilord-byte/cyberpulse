@@ -61,3 +61,22 @@ def test_data_quality_returns_unassessed_when_no_dimensions_are_available():
     assert result["score"] is None
     assert result["band"] == "unassessed"
     assert result["dimensions"] == {}
+
+
+def test_data_quality_score_is_provisional_when_measurement_coverage_is_low():
+    result = assess_data_quality(
+        {
+            "events_published_at_coverage": 100,
+            "vulnerabilities_cvss_coverage": None,
+            "vulnerabilities_epss_coverage": None,
+            "iocs_scoring_coverage": None,
+            "iocs_freshness_coverage": None,
+        },
+        [{"name": "ThreatFox", "status": "awaiting_first_run"}],
+    )
+
+    assert result["score"] == 100.0
+    assert result["coverage_percent"] == 15.0
+    assert result["assessed_dimensions"] == 1
+    assert result["band"] == "provisional"
+    assert "vulnerability_cvss_coverage" in result["unassessed_dimensions"]
