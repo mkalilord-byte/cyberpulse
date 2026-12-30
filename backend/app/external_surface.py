@@ -66,11 +66,13 @@ def surface_summary(db: Session = Depends(get_db)):
     scored = db.scalar(select(func.count(ExternalSurfaceAsset.id)).where(
         ExternalSurfaceAsset.risk_score.is_not(None))) or 0
     assessment_count = db.scalar(select(func.count(ExternalSurfaceAssessment.id))) or 0
+    latest_assessment_ids = select(
+        func.max(ExternalSurfaceAssessment.id).label("assessment_id")
+    ).group_by(ExternalSurfaceAssessment.asset_id).subquery()
     risk_bands = dict(db.execute(select(ExternalSurfaceAssessment.risk_band,
         func.count(ExternalSurfaceAssessment.id)).where(
-        ExternalSurfaceAssessment.id.in_(select(func.max(ExternalSurfaceAssessment.id).group_by(
-            ExternalSurfaceAssessment.asset_id))
-        )).group_by(ExternalSurfaceAssessment.risk_band)).all())
+        ExternalSurfaceAssessment.id.in_(select(latest_assessment_ids.c.assessment_id))
+    ).group_by(ExternalSurfaceAssessment.risk_band)).all())
     return {"total_assets": total, "total_observations": observations, "scored_assets": scored,
         "assessment_snapshots": assessment_count, "risk_bands": risk_bands,
         "by_type": by_type, "by_organization": by_org, "last_observed_at": latest,
