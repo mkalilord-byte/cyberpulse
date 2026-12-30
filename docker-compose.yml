@@ -28,6 +28,7 @@ services:
       AI_ANALYST_TIMEOUT_SECONDS: ${AI_ANALYST_TIMEOUT_SECONDS:-45}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-1048576}
+      WATCHLISTS_WRITE_TOKEN: ${WATCHLISTS_WRITE_TOKEN:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
