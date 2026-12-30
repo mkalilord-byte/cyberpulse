@@ -130,16 +130,19 @@ def collect_external_surface(engine):
     domain_organizations = {value: default_organization for value in domains}
     ip_organizations = {value: default_organization for value in seed_ips}
     # Administrator-managed scope is read from PostgreSQL on every cycle; no container restart is needed.
-    with engine.begin() as conn:
-        rows = conn.execute(text("SELECT organization, target_type, target_value FROM external_surface_scope_targets WHERE enabled = TRUE ORDER BY id")).mappings().all()
-        for row in rows:
-            if row["target_type"] == "domain": domain_organizations[row["target_value"]] = row["organization"]
-            elif row["target_type"] == "ip": ip_organizations[row["target_value"]] = row["organization"]
+    if engine is not None:
+        with engine.begin() as conn:
+            rows = conn.execute(text("SELECT organization, target_type, target_value FROM external_surface_scope_targets WHERE enabled = TRUE ORDER BY id")).mappings().all()
+            for row in rows:
+                if row["target_type"] == "domain": domain_organizations[row["target_value"]] = row["organization"]
+                elif row["target_type"] == "ip": ip_organizations[row["target_value"]] = row["organization"]
     domains = list(domain_organizations)[:100]
     seed_ips = list(ip_organizations)[:200]
     if not domains and not seed_ips:
         logging.info("External surface collection skipped: no administrator-managed or environment scope configured")
         return False
+    if engine is None:
+        raise ValueError("A database engine is required when external-surface scope is configured")
 
     organization = default_organization
     shodan_key = os.getenv("SHODAN_API_KEY", "").strip()
