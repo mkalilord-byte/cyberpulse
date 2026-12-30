@@ -29,7 +29,7 @@ export default function CorrelationQuality(){
    <button type="button" className="kpiDrilldown" onClick={()=>setBand("all")}><b>{data?.raw_edges.toLocaleString()}</b><span>RAW OBSERVATIONS</span></button>
    <button type="button" className="kpiDrilldown" onClick={()=>setBand("all")}><b>{data?.deduplicated_edges.toLocaleString()}</b><span>UNIQUE RELATIONSHIPS</span></button>
    <button type="button" className="kpiDrilldown" onClick={()=>setBand("all")}><b>{data?.duplicate_observations_collapsed.toLocaleString()}</b><span>DUPLICATES GROUPED</span></button>
-   <div><b>{summary.average_quality_score===null?'—':summary.average_quality_score+'/100'}</b><span>AVERAGE QUALITY INDEX</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>setBand("all")}><b>{summary.average_quality_score===null?'—':summary.average_quality_score+'/100'}</b><span>AVERAGE QUALITY INDEX</span></button>
    <button type="button" className="kpiDrilldown" onClick={()=>setBand("weak_review_candidate")}><b>{summary.weak_review_candidates.toLocaleString()}</b><span>WEAK LINKS TO REVIEW</span></button>
    <button type="button" className="kpiDrilldown" onClick={()=>setBand("context_only")}><b>{summary.context_only_edges.toLocaleString()}</b><span>CONTEXT-ONLY LINKS</span></button>
   </div>}
