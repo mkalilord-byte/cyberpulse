@@ -85,6 +85,10 @@ Global Cyber Threat Intelligence platform — public read-only dashboard, FastAP
 - Optional Telegram notifications and JSON webhooks (off by default); SMTP delivery is deferred.
 - Docker Compose deployment; services bind to localhost by default.
 
+## Deployment requirements and network access
+
+See [Deployment, Architecture and Network Requirements](docs/DEPLOYMENT_REQUIREMENTS.md) for the Kubernetes target architecture, initial sizing, inbound/outbound firewall rules, FQDN allowlist, proxy configuration and deployment acceptance checklist.
+
 ## Quick start (Kali/Linux)
 
 The host ports are 18080 (dashboard) and 18000 (API), deliberately avoiding the common 8000/8080 ports used by other local projects.

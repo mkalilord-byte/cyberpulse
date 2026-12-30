@@ -22,6 +22,18 @@ Alert on readiness failures, stale collector heartbeats, repeated source failure
 - Encrypt backups at rest, restrict access, and copy them off-host. Verify backups by restoring to a separate disposable PostgreSQL instance; never test restore over the live database.
 - For a recovery, stop API and collector writers, restore into a clean database, validate Alembic version and row counts, then start API and collector. Record the recovery point and any ingestion gap.
 
+## Kali update script
+
+From the repository root on the Kali host, run:
+
+```bash
+bash ops/update-kali.sh
+```
+
+The script fetches the configured deployment branch (default: `main`), refuses to overwrite tracked local changes, fast-forwards only, preserves and checksum-verifies the untracked local `.env`, creates a PostgreSQL backup when the database is running, rebuilds/restarts the Compose stack and checks API readiness and dashboard availability. It never uses `git reset --hard`, never performs an automatic database downgrade and does not claim success if readiness checks fail.
+
+Optional environment overrides: `CYBERPULSE_BRANCH`, `CYBERPULSE_API_READY_URL`, `CYBERPULSE_WEB_URL`, `CYBERPULSE_READY_TIMEOUT` and `CYBERPULSE_BACKUP_DIR` (the last is consumed by `ops/backup.sh`). The normal deployment branch is `main`; use another branch only deliberately.
+
 ## Upgrade and rollback
 - Pull the intended reviewed commit, run preflight, and keep a verified database backup.
 - Apply with `docker compose up -d --build`; the API owns Alembic migrations and the collector waits for API health.
