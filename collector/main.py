@@ -4,7 +4,7 @@ from datetime import datetime, timezone, timedelta, date
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, urljoin, unquote
 from sqlalchemy import create_engine, text, func
 from sqlalchemy.orm import DeclarativeBase, sessionmaker, Mapped, mapped_column
-from sqlalchemy import String, Text, DateTime, Integer, Float, Boolean, Date
+from sqlalchemy import String, Text, DateTime, Integer, BigInteger, Float, Boolean, Date
 from alert_rules import assess_vulnerability_alert, format_alert_message
 from risk_delta import risk_entities, assess_risk_delta
 from alert_intelligence import assess_alert_priority, alert_correlation_key
@@ -251,7 +251,7 @@ class CollectorRun(Base):
 
 class ExternalSurfaceAsset(Base):
     __tablename__="external_surface_assets"
-    id:Mapped[int]=mapped_column(Integer,primary_key=True)
+    id:Mapped[int]=mapped_column(BigInteger,primary_key=True)
     asset_key:Mapped[str]=mapped_column(String(512),unique=True,index=True)
     organization:Mapped[str]=mapped_column(String(160),default="default")
     root_domain:Mapped[str|None]=mapped_column(String(253),nullable=True)
