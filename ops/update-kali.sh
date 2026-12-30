@@ -61,13 +61,22 @@ if ! git merge-base --is-ancestor HEAD "origin/$BRANCH"; then
   fail "Local branch and origin/$BRANCH have diverged. No automatic reset/rebase is performed."
 fi
 
-# Backup only when the database container is already running.
-if [[ -n "$(docker compose ps --status running -q db 2>/dev/null || true)" ]]; then
-  log "Creating a verified PostgreSQL backup before updating..."
-  bash ops/backup.sh
-else
-  log "Database container is not running; skipping pre-update backup (first install or stopped stack)."
-fi
+# Start only PostgreSQL, if necessary, so an existing named volume can be
+# backed up even when the application stack was previously stopped.
+log "Ensuring PostgreSQL is available for a pre-update backup..."
+docker compose up -d db
+db_elapsed=0
+until docker compose exec -T db sh -lc 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null 2>&1; do
+  if (( db_elapsed >= 120 )); then
+    docker compose logs --tail=100 db
+    fail "PostgreSQL did not become ready; refusing to update application code without a backup."
+  fi
+  sleep 5
+  db_elapsed=$((db_elapsed + 5))
+done
+
+log "Creating a verified PostgreSQL backup before updating..."
+bash ops/backup.sh
 
 log "Fast-forwarding to $REMOTE_SHA..."
 git merge --ff-only "origin/$BRANCH"
