@@ -1,6 +1,5 @@
 """Read-only API for passive external attack-surface intelligence."""
 import json
-import os
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -58,9 +57,8 @@ def surface_summary(db: Session = Depends(get_db)):
         ExternalSurfaceAsset.risk_score.is_not(None))) or 0
     return {"total_assets": total, "total_observations": observations, "scored_assets": scored,
         "by_type": by_type, "by_organization": by_org, "last_observed_at": latest,
-        "configured_domains": len([x for x in os.getenv("EXTERNAL_SURFACE_DOMAINS", "").split(",") if x.strip()]),
-        "configured_ips": len([x for x in os.getenv("EXTERNAL_SURFACE_IPS", "").split(",") if x.strip()]),
-        "shodan_enrichment_enabled": bool(os.getenv("SHODAN_API_KEY", "").strip()),
+        "shodan_assets": db.scalar(select(func.count(ExternalSurfaceAsset.id)).where(
+            ExternalSurfaceAsset.source_name.like("Shodan%"))) or 0,
         "collection_mode": "passive_public_sources_only"}
 
 
