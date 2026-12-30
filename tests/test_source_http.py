@@ -12,7 +12,7 @@ def test_source_session_retries_transient_http_failures():
     assert retry.read == 2
     assert retry.status == 3
     assert retry.backoff_factor == 0.8
-    assert retry.status_forcelist == frozenset({429, 500, 502, 503, 504})
+    assert retry.status_forcelist == (429, 500, 502, 503, 504)
     assert retry.respect_retry_after_header is True
 
 
