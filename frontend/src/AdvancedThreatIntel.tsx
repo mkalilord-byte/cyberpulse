@@ -50,10 +50,10 @@ export default function AdvancedThreatIntel(){
  return <section className="advancedThreatIntel">
   <div className="toolbar"><div><h3>Advanced Threat Intelligence</h3><p>Exploit evidence, malware telemetry and source-backed context.</p></div><span className="correlationTotal">PHASE 6</span></div>
   {coverage&&<div className="advancedThreatStats">
-   <div><b>{coverage.unique_cves.toLocaleString()}</b><span>UNIQUE CVEs</span></div>
-   <div><b>{coverage.cves_with_kev.toLocaleString()}</b><span>CISA KEV MATCHES</span></div>
-   <div><b>{coverage.cves_with_public_exploit_reference.toLocaleString()}</b><span>EXPLOIT-DB REFERENCES</span></div>
-   <div><b>{coverage.malware_labelled_iocs.toLocaleString()}</b><span>MALWARE-LABELLED IOCs</span></div>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setQuery("");setApplied("")}}><b>{coverage.unique_cves.toLocaleString()}</b><span>UNIQUE CVEs</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setQuery("KEV");setApplied("KEV");void load()}}><b>{coverage.cves_with_kev.toLocaleString()}</b><span>CISA KEV MATCHES</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("exploits");setQuery("");setApplied("");void load()}}><b>{coverage.cves_with_public_exploit_reference.toLocaleString()}</b><span>EXPLOIT-DB REFERENCES</span></button>
+   <button type="button" className="kpiDrilldown" onClick={()=>{setTab("malware");setQuery("");setApplied("");void load()}}><b>{coverage.malware_labelled_iocs.toLocaleString()}</b><span>MALWARE-LABELLED IOCs</span></button>
   </div>}
   <div className="advancedThreatToolbar">
    <div className="strategicTabs"><button className={tab==='exploits'?'active':''} onClick={()=>setTab('exploits')}>Exploit Intelligence</button><button className={tab==='malware'?'active':''} onClick={()=>setTab('malware')}>Malware Intelligence 2.0</button><button className={tab==='attack'?'active':''} onClick={()=>setTab('attack')}>ATT&CK Coverage</button><button className={tab==='campaigns'?'active':''} onClick={()=>setTab('campaigns')}>Campaign Context</button></div>
