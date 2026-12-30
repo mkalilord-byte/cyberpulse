@@ -73,7 +73,7 @@ app.include_router(managed_intel_router)
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
 if cors_origins:
     app.add_middleware(CORSMiddleware, allow_origins=cors_origins,
-        allow_methods=["GET"], allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Management-Token"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Management-Token"],
         allow_credentials=False, max_age=600)
 
 @app.middleware("http")
