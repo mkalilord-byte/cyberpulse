@@ -2,9 +2,9 @@ name: CyberPulse CI
 
 on:
   push:
-    branches: [main, "feature/phase-6-threat-intelligence", "feature/phase-7-proactive-alert-engine", "sprint-d/intelligence-correlation-quality", "sprint-e/evidence-gap-prioritization", "sprint-f/threat-intelligence-enrichment-2", "sprint-g-campaign-evolution", "sprint-h-predictive-threat-intelligence", "sprint-i-executive-reporting-export", "sprint-j-stix-taxii-intelligence-sharing", "sprint-k-siem-soar-integrations", "sprint-l-production-readiness", "sprint-l-production-readiness-v2", "feature/phase-9-threat-hunting-investigations"]
+    branches: [main, "feature/phase-6-threat-intelligence", "feature/phase-7-proactive-alert-engine", "sprint-d/intelligence-correlation-quality", "sprint-e/evidence-gap-prioritization", "sprint-f/threat-intelligence-enrichment-2", "sprint-g-campaign-evolution", "sprint-h-predictive-threat-intelligence", "sprint-i-executive-reporting-export", "sprint-j-stix-taxii-intelligence-sharing", "sprint-k-siem-soar-integrations", "sprint-l-production-readiness", "sprint-l-production-readiness-v2", "feature/phase-9-threat-hunting-investigations", "feature/phase-10-threat-watchlists-continuous-monitoring"]
   pull_request:
-    branches: [main, "feature/phase-6-threat-intelligence", "feature/sprint-m-source-resilience"]
+    branches: [main, "feature/phase-6-threat-intelligence", "feature/sprint-m-source-resilience", "feature/phase-9-threat-hunting-investigations"]
   workflow_dispatch:
 
 permissions:
