@@ -1166,7 +1166,7 @@ def _correlate_event_chunk(event_chunk):
         event_text = " ".join((event["title"] or "", event["summary"] or "",
                                event["external_id"] or ""))
         event_cves = {value.upper() for value in re.findall(
-            r"\\bCVE-\\d{4}-\\d{4,}\\b", event_text, re.IGNORECASE)}
+            r"\bCVE-\d{4}-\d{4,}\b", event_text, re.IGNORECASE)}
         for cve in event_cves:
             for attack_id in attack_by_cve.get(cve, []):
                 key = f"event-attack-cve:{event_id}:{attack_id}:{cve}"
@@ -1298,7 +1298,7 @@ def correlate_intelligence():
             heartbeat_if_due()
         if obj.object_type not in {"malware","tool","attack-pattern","intrusion-set","campaign"}:
             continue
-        for cve in set(re.findall(r"\\bCVE-\\d{4}-\\d{4,}\\b", obj.description or "", re.IGNORECASE)):
+        for cve in set(re.findall(r"\bCVE-\d{4}-\d{4,}\b", obj.description or "", re.IGNORECASE)):
             attack_by_cve.setdefault(cve.upper(), []).append(obj.id)
 
     event_payloads = [{
