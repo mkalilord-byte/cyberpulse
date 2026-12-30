@@ -677,7 +677,7 @@ def evaluate_detected_campaigns():
     logging.info("Campaign early-warning evaluated %d hypotheses",len(items))
     return True
 
-def record_run(source, fn, count_model=Event):
+def record_run(source, fn, count_model=Event, circuit_breaker=False):
     started=datetime.now(timezone.utc)
     primary_key_column=next(iter(count_model.__table__.primary_key.columns))
     with Session() as session: before=session.query(func.count(primary_key_column)).scalar() or 0
@@ -686,7 +686,7 @@ def record_run(source, fn, count_model=Event):
     try:
         failure_threshold=max(1,int(os.getenv("SOURCE_CIRCUIT_BREAKER_FAILURES","3")))
         cooldown_seconds=max(0,int(os.getenv("SOURCE_CIRCUIT_BREAKER_COOLDOWN_SECONDS","1800")))
-        if cooldown_seconds:
+        if circuit_breaker and cooldown_seconds:
             with Session() as session:
                 history=session.query(
                     CollectorRun.status,CollectorRun.error,CollectorRun.finished_at,CollectorRun.started_at
@@ -1108,7 +1108,7 @@ def collect_rss():
     logging.info("RSS collection configured: %d feeds (%d operator-configured, %d curated)",len(feeds),len(configured),len(ADDITIONAL_RSS_FEEDS))
     for url in feeds:
         source_name=("RSS feed: "+(urlsplit(url).netloc or "unknown"))[:160]
-        outcomes.append(record_run(source_name,lambda feed_url=url:collect_rss_feed(feed_url),Event))
+        outcomes.append(record_run(source_name,lambda feed_url=url:collect_rss_feed(feed_url),Event,circuit_breaker=True))
     succeeded=outcomes.count("success"); failed=outcomes.count("failed"); skipped=outcomes.count("skipped")
     logging.info("RSS source health: attempted=%d succeeded=%d failed=%d skipped=%d",
         len(feeds),succeeded,failed,skipped)
@@ -1882,29 +1882,29 @@ def run_cycle():
     started_clock=time.monotonic()
     update_runtime("running",cycle_started_at=started_at,last_error=None)
     jobs=[
-        ("CISA Known Exploited Vulnerabilities",collect_kev,Event),
-        ("Exploit-DB",collect_exploitdb,Event),
-        ("NVD and FIRST EPSS enrichment",enrich_kev,Event),
-        ("Priority vulnerability alert evaluation",evaluate_vulnerability_alerts,Event),
-        ("RSS threat news",collect_rss,Event),
-        ("MITRE ATT&CK Enterprise",collect_attack,AttackObject),
-        ("TAXII 2.1",collect_taxii,AttackObject),
-        ("ThreatFox",collect_threatfox,IOC),
-        ("URLhaus",collect_urlhaus,IOC),
-        ("MalwareBazaar",collect_malwarebazaar,IOC),
-        ("IOC reputation scoring",update_ioc_reputation,IOC),
-        ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation),
-        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertEvent),
-        ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent),
-        ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent),
-        ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event),
-        ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot),
-        ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState),
+        ("CISA Known Exploited Vulnerabilities",collect_kev,Event,True),
+        ("Exploit-DB",collect_exploitdb,Event,True),
+        ("NVD and FIRST EPSS enrichment",enrich_kev,Event,True),
+        ("Priority vulnerability alert evaluation",evaluate_vulnerability_alerts,Event,False),
+        ("RSS threat news",collect_rss,Event,False),
+        ("MITRE ATT&CK Enterprise",collect_attack,AttackObject,True),
+        ("TAXII 2.1",collect_taxii,AttackObject,True),
+        ("ThreatFox",collect_threatfox,IOC,True),
+        ("URLhaus",collect_urlhaus,IOC,True),
+        ("MalwareBazaar",collect_malwarebazaar,IOC,True),
+        ("IOC reputation scoring",update_ioc_reputation,IOC,False),
+        ("Intelligence correlation rebuild",correlate_intelligence,IntelligenceCorrelation,False),
+        ("IOC and campaign alert evaluation",evaluate_intelligence_alerts,AlertEvent,False),
+        ("Campaign Alerting and Early Warning",evaluate_detected_campaigns,AlertEvent,False),
+        ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent,False),
+        ("Strategic Cyber Risk snapshot",capture_strategic_risk_snapshot,Event,False),
+        ("Cyber Threat Early Warning assessment",evaluate_early_warning,EarlyWarningSnapshot,False),
+        ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState,False),
     ]
     outcomes=[]
     try:
-        for name,fn,model in jobs:
-            outcomes.append(record_run(name,fn,model))
+        for name,fn,model,use_circuit_breaker in jobs:
+            outcomes.append(record_run(name,fn,model,circuit_breaker=use_circuit_breaker))
         counts={key:outcomes.count(key) for key in ("success","failed","skipped")}
         duration=round(time.monotonic()-started_clock,2)
         failed=counts["failed"]
