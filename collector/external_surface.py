@@ -129,7 +129,6 @@ def collect_external_surface(engine):
     shodan_key = os.getenv("SHODAN_API_KEY", "").strip()
     now = datetime.now(timezone.utc)
     assets = 0
-    observations_before = 0
     discovered_domains = set()
     discovered_ips = set(seed_ips)
     failures = []
@@ -137,7 +136,7 @@ def collect_external_surface(engine):
     with engine.begin() as conn:
         for domain in domains:
             try:
-                root_id = _asset(conn, organization=organization, root_domain=domain,
+                _asset(conn, organization=organization, root_domain=domain,
                     asset_type="domain", value=domain, source="Configuration",
                     source_url=None, confidence=100, metadata={"configured_scope": True},
                     observation_type="configured_scope", observed_at=now,
@@ -297,10 +296,10 @@ def collect_external_surface(engine):
                             assets += 1
                     except Exception as exc:
                         failures.append(ip)
-                        logging.warning("Passive Shodan host lookup failed for %s: %s", ip, str(exc)[:300])
+                        logging.warning("Passive Shodan host lookup failed for %s (%s)", ip, type(exc).__name__)
             except Exception as exc:
                 failures.append("Shodan DNS")
-                logging.warning("Passive Shodan DNS resolution failed: %s", str(exc)[:300])
+                logging.warning("Passive Shodan DNS resolution failed (%s)", type(exc).__name__)
 
         else:
             logging.info("Shodan enrichment disabled: SHODAN_API_KEY not configured; CT and RDAP inventory remains available")
