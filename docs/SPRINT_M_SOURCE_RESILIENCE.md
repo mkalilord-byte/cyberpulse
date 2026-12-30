@@ -14,6 +14,7 @@ This increment improves collector resilience and makes partial source outages vi
 - The collector logs attempted, successful, failed, and skipped RSS feed counts.
 - If every RSS feed fails, the aggregate RSS task is marked failed rather than reporting a misleading success.
 - The collector runtime health API includes dynamically registered sources, including individual RSS feeds, and computes their freshness using the existing interval policy.
+- The Docker collector healthcheck now reports unhealthy when the persisted runtime state is a fatal cycle failure, even if the heartbeat is still fresh.
 
 ## Retry policy
 
