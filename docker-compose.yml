@@ -20,6 +20,9 @@ services:
     build: ./backend
     environment:
       DATABASE_URL: ${DATABASE_URL}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,db,api,host.docker.internal}
       COLLECTOR_INTERVAL_SECONDS: ${COLLECTOR_INTERVAL_SECONDS:-900}
       AI_ANALYST_ENABLED: ${AI_ANALYST_ENABLED:-false}
       AI_ANALYST_BASE_URL: ${AI_ANALYST_BASE_URL:-http://host.docker.internal:11434/v1}
@@ -28,6 +31,9 @@ services:
       AI_ANALYST_TIMEOUT_SECONDS: ${AI_ANALYST_TIMEOUT_SECONDS:-45}
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       MAX_REQUEST_BODY_BYTES: ${MAX_REQUEST_BODY_BYTES:-1048576}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,db,api,host.docker.internal}
       WATCHLISTS_WRITE_TOKEN: ${WATCHLISTS_WRITE_TOKEN:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
