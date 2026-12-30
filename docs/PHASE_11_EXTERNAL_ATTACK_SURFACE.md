@@ -31,14 +31,14 @@ Asset types: domain, subdomain, nameserver, certificate, IP and service. Observa
 - `GET /api/surface/organizations` — organization exposure inventory summary.
 - `GET /api/surface/organizations/{organization}` — organization exposure profile and asset inventory.
 - `GET /api/surface/assets` — bounded searchable/filterable asset inventory.
-- `GET /api/surface/assets/{asset_id}` — asset evidence, observation history, direct IOC matches and CVE references matched to CyberPulse vulnerability records.
+- `GET /api/surface/assets/{asset_id}` — asset evidence, observation history, direct IOC matches, linked ATT&CK actor/campaign correlations and CVE references matched to CyberPulse vulnerability records.
 - `GET /api/surface/timeline` — recent passive exposure observations.
 
 All endpoints are read-only and use the existing public portal access model.
 
 ## Exposure and correlation semantics
 - The optional Shodan exposure signal is a simple heuristic: a baseline plus bounded increments for passively observed ports and CVE references. It is not a validated risk rating, vulnerability verdict or exploitability assessment.
-- A CVE reference from Shodan is correlated with CyberPulse CVE records by identifier. It does not prove that the exact observed service/version is vulnerable.
+- A CVE reference from Shodan is correlated with CyberPulse CVE records by identifier; direct IOC matches can also be followed into stored ATT&CK actor, campaign, malware and tool relationships. It does not prove that the exact observed service/version is vulnerable.
 - A passive service banner means the provider recorded it at some time; it does not prove that the service is currently reachable.
 - CT certificate names indicate names present in logged certificates, not necessarily live DNS records or active hosts.
 - RDAP registration/network data is descriptive and may reflect a registrar, hosting provider or allocation holder rather than the application owner.
