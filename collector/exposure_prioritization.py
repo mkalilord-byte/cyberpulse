@@ -143,15 +143,16 @@ def assess_external_exposure(engine, max_assets=2000):
         ioc_ids = [row["id"] for row in ioc_map.values()]
         campaign_counts = {}
         if ioc_ids:
-            rows = conn.execute(text("""
-                SELECT c.ioc_id, COUNT(*) AS link_count
-                FROM intelligence_correlations c
-                JOIN attack_objects a ON a.id=c.attack_object_id
-                WHERE c.ioc_id=ANY(:ioc_ids)
-                  AND a.object_type IN ('intrusion-set','threat-actor','campaign','malware','tool')
-                GROUP BY c.ioc_id
-            """), {"ioc_ids": ioc_ids}).mappings().all()
-            campaign_counts = {row["ioc_id"]: int(row["link_count"]) for row in rows}
+            for ioc_batch in _chunks(ioc_ids):
+                rows = conn.execute(text("""
+                    SELECT c.ioc_id, COUNT(*) AS link_count
+                    FROM intelligence_correlations c
+                    JOIN attack_objects a ON a.id=c.attack_object_id
+                    WHERE c.ioc_id=ANY(:ioc_ids)
+                      AND a.object_type IN ('intrusion-set','threat-actor','campaign','malware','tool')
+                    GROUP BY c.ioc_id
+                """), {"ioc_ids": ioc_batch}).mappings().all()
+                campaign_counts.update({row["ioc_id"]: int(row["link_count"]) for row in rows})
 
         assessed_at = datetime.now(timezone.utc)
         created = 0
