@@ -677,19 +677,20 @@ def evaluate_detected_campaigns():
 
 def record_run(source, fn, count_model=Event):
     started=datetime.now(timezone.utc)
-    with Session() as session: before=session.query(func.count(count_model.id)).scalar() or 0
+    primary_key_column=next(iter(count_model.__table__.primary_key.columns))
+    with Session() as session: before=session.query(func.count(primary_key_column)).scalar() or 0
     run=CollectorRun(source_name=source,status="running",started_at=started,items_before=before,items_after=before)
     with Session() as session: session.add(run); session.commit(); run_id=run.id
     try:
         result=fn()
         with Session() as session:
-            after=session.query(func.count(count_model.id)).scalar() or 0
+            after=session.query(func.count(primary_key_column)).scalar() or 0
             row=session.get(CollectorRun,run_id); row.status="skipped" if result is False else "success"
             row.finished_at=datetime.now(timezone.utc); row.items_after=after; session.commit()
         return "skipped" if result is False else "success"
     except Exception as exc:
         with Session() as session:
-            after=session.query(func.count(count_model.id)).scalar() or 0
+            after=session.query(func.count(primary_key_column)).scalar() or 0
             row=session.get(CollectorRun,run_id); row.status="failed"; row.finished_at=datetime.now(timezone.utc)
             row.items_after=after; row.error=safe_error(exc,4000); session.commit()
         logging.error("Collector source %s failed: %s",source,safe_error(exc,1000))
