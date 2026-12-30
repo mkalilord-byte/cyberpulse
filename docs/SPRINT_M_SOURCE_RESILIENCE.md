@@ -40,3 +40,11 @@ Runtime validation, full test execution, and deployment are part of the consolid
 - On the deployed stack, verify transient source retry behavior, per-feed RSS run records, the aggregate RSS status, runtime health state, and the Data Quality panel.
 - Confirm that Telegram and webhook delivery still use the original non-retrying path.
 - Verify that no credentials or sensitive query values are exposed in persisted source errors or logs.
+
+## API visibility
+
+- `GET /api/health/collector-runtime` exposes `quality.assessment.score`, `quality.assessment.band`, the measured `dimensions`, and actionable `findings`.
+- The same response includes per-feed RSS freshness and status rows, plus the aggregate `source_summary`.
+- `GET /api/health/collectors` and `GET /api/sources/{source_name}/runs` remain available for source execution history.
+- A circuit-breaker skip is recorded as `skipped` with a sanitized explanation in `last_error`; it does not count as a successful refresh.
+- The quality assessment is operational metadata only. It does not modify threat severity, IOC reputation, campaign confidence, or strategic risk scores.
