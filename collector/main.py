@@ -1015,19 +1015,27 @@ def collect_urlhaus():
 
 
 def update_ioc_reputation():
-    """Update IOC scores in bounded batches without per-indicator observation queries."""
+    """Update IOC scores in bounded keyset pages and batched source-observation reads."""
     started=time.monotonic()
     now=datetime.now(timezone.utc)
+    batch_size=max(100,min(5000,int(os.getenv("IOC_SCORING_BATCH_SIZE","1000"))))
+    processed=0
+    observation_count=0
+    batch_count=0
     with Session() as session:
-        rows=session.query(IOC).order_by(IOC.id.asc()).all()
-        batch_size=max(100,int(os.getenv("IOC_SCORING_BATCH_SIZE","1000")))
-        observation_count=0
-        for offset in range(0,len(rows),batch_size):
-            batch=rows[offset:offset+batch_size]
+        max_id=session.query(func.max(IOC.id)).scalar() or 0
+        last_id=0
+        while last_id<max_id:
+            batch=session.query(IOC).filter(
+                IOC.id>last_id,IOC.id<=max_id
+            ).order_by(IOC.id.asc()).limit(batch_size).all()
+            if not batch:
+                break
+            last_id=batch[-1].id
             batch_ids=[row.id for row in batch]
             observations=session.query(IOCSourceObservation).filter(
                 IOCSourceObservation.ioc_id.in_(batch_ids)
-            ).order_by(IOCSourceObservation.ioc_id.asc(),IOCSourceObservation.source_name.asc()).all() if batch_ids else []
+            ).order_by(IOCSourceObservation.ioc_id.asc(),IOCSourceObservation.source_name.asc()).all()
             grouped={}
             for item in observations:
                 grouped.setdefault(item.ioc_id,[]).append(item)
@@ -1055,9 +1063,11 @@ def update_ioc_reputation():
                 evidence["source_count_basis"]="distinct_persisted_source_observations" if row_observations else "legacy_source_name_fallback"
                 row.scoring_evidence=json.dumps(evidence,ensure_ascii=False)
                 row.scoring_updated_at=now
-        session.commit()
-    logging.info("IOC reputation scoring updated for %d indicators using batched source observations (%d observations, %d batches) in %.2fs.",
-        len(rows),observation_count,(len(rows)+batch_size-1)//batch_size,time.monotonic()-started)
+            session.commit()
+            processed+=len(batch)
+            batch_count+=1
+    logging.info("IOC reputation scoring updated for %d indicators using bounded keyset batches (%d observations, %d batches, batch_size=%d) in %.2fs.",
+        processed,observation_count,batch_count,batch_size,time.monotonic()-started)
 
 # Curated public CERT, government and vendor research feeds. These are additive
 # to operator-configured RSS_FEEDS, with URL-level deduplication.
