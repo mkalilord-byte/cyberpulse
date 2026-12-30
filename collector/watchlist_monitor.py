@@ -162,7 +162,7 @@ def evaluate_watchlists(engine, priority_assessor):
                 """), {"watchlist_id": item["watchlist_id"], "item_id": item["item_id"],
                     "alert_id": alert, "fingerprint": fingerprint, "match_type": match_type,
                     "entity_id": str(entity_id)[:160], "severity": severity, "title": title[:500],
-                    "message": message[:12000], "evidence": json.dumps([evidence], ensure_ascii=False), "now": now})
+                    "message": message[:12000], "evidence": json.dumps([evidence], ensure_ascii=False, default=str), "now": now})
                 if __import__("os").getenv("ALERT_CHANNEL_DASHBOARD", "true").lower() == "true":
                     conn.execute(text("""
                         INSERT INTO alert_channel_deliveries (event_id, channel, status, attempts, delivered_at)
