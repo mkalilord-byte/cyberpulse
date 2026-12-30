@@ -87,7 +87,7 @@ def investigation_search(
     db: Session = Depends(get_db),
 ):
     """Search IOC, event and ATT&CK actor/campaign evidence for an investigation pivot."""
-    term = q.strip()
+    term = q.strip().replace("%", "").replace("_", " ")
     if len(term) < 2:
         raise HTTPException(status_code=422, detail="Search term must contain at least two characters")
     pattern = f"%{term}%"
@@ -254,7 +254,10 @@ def investigation_timeline(
                 IOCSourceObservation.ioc_id.in_(ioc_ids)
             ).order_by(IOCSourceObservation.observed_at.desc()).limit(limit)).all()
     else:
-        pattern = f"%{q.strip()}%"
+        term = q.strip().replace("%", "").replace("_", " ")
+        if len(term) < 2:
+            raise HTTPException(status_code=422, detail="Search term must contain at least two non-wildcard characters")
+        pattern = f"%{term}%"
         events = db.scalars(select(Event).where(or_(
             Event.title.ilike(pattern), Event.summary.ilike(pattern), Event.external_id.ilike(pattern)
         )).order_by(Event.published_at.desc().nullslast(), Event.id.desc()).limit(limit)).all()
