@@ -10,7 +10,7 @@ type Profile=Record<string,unknown>;
 
 function date(value:string|null|undefined){return value?new Date(value).toLocaleString():'Date not supplied'}
 function saveFile(name:string,content:string,type:string){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const anchor=document.createElement('a');anchor.href=url;anchor.download=name;document.body.appendChild(anchor);anchor.click();anchor.remove();URL.revokeObjectURL(url)}
-function clean(value:unknown){return typeof value==='string'?value.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').trim():''}
+function clean(value:unknown){return typeof value==='string'?value.replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').trim():''}\nfunction escapeHtml(value:unknown){return String(value??'').replace(/[&<>\"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[ch]||ch))}
 
 export default function ThreatHunting(){
  const [query,setQuery]=useState('');
@@ -39,10 +39,10 @@ export default function ThreatHunting(){
   catch(e){setError(e instanceof Error?e.message:'Unable to load entity investigation')}
   finally{setProfileBusy(false)}
  }
- async function exportReport(){
+ async function exportReport(format:'json'|'html'='json'){
   if(query.trim().length<2)return;
   setReportBusy(true);setError('');
-  try{const r=await fetch('/api/investigations/report?q='+encodeURIComponent(query.trim())+'&limit=50');if(!r.ok)throw new Error('Report generation failed');const report=await r.json();const safe=query.trim().replace(/[^a-z0-9._-]+/gi,'_').slice(0,60)||'investigation';saveFile('cyberpulse-investigation-'+safe+'.json',JSON.stringify(report,null,2),'application/json')}
+  try{const r=await fetch('/api/investigations/report?q='+encodeURIComponent(query.trim())+'&limit=50');if(!r.ok)throw new Error('Report generation failed');const report=await r.json();const safe=query.trim().replace(/[^a-z0-9._-]+/gi,'_').slice(0,60)||'investigation';if(format==='json'){saveFile('cyberpulse-investigation-'+safe+'.json',JSON.stringify(report,null,2),'application/json')}else{const f=report.findings;const rows=(f.events||[]).map((x:EventItem)=>'<li><b>'+escapeHtml(x.title)+'</b><p>'+escapeHtml(x.summary)+'</p><small>'+escapeHtml(x.source)+' · '+escapeHtml(x.published_at||x.collected_at)+'</small></li>').join('');const iocs=(f.iocs||[]).map((x:IOC)=>'<li><b>'+escapeHtml(x.value)+'</b> · '+escapeHtml(x.type)+' · reputation '+escapeHtml(x.reputation_score??'unscored')+' · '+escapeHtml(x.source)+'</li>').join('');const entities=(f.entities||[]).map((x:Entity)=>'<li><b>'+escapeHtml(x.name)+'</b> · '+escapeHtml(x.type)+' · '+escapeHtml(x.stix_id)+'</li>').join('');const timelineRows=(report.timeline.items||[]).map((x:TimelineItem)=>'<li><b>'+escapeHtml(x.title)+'</b><p>'+escapeHtml(x.detail)+'</p><small>'+escapeHtml(x.timestamp)+' · '+escapeHtml(x.source)+'</small></li>').join('');const html='<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>'+escapeHtml(report.title)+'</title><style>body{font:15px/1.5 system-ui;max-width:980px;margin:40px auto;padding:0 20px;color:#17212b}h1,h2{color:#152f42}li{margin:12px 0}small{color:#536575}.note{padding:14px;border-left:3px solid #71899b;background:#f2f5f7}</style><h1>'+escapeHtml(report.title)+'</h1><p>Generated: '+escapeHtml(report.generated_at)+' · Scope: '+escapeHtml(report.scope)+'</p><div class="note">'+escapeHtml(report.conclusion)+'</div><h2>Indicators ('+f.counts.iocs+')</h2><ul>'+iocs+'</ul><h2>Actors, campaigns and software ('+f.counts.entities+')</h2><ul>'+entities+'</ul><h2>Public intelligence events ('+f.counts.events+')</h2><ul>'+rows+'</ul><h2>Evidence timeline</h2><ul>'+timelineRows+'</ul><p class="note">'+escapeHtml(report.timeline.note)+'</p></html>';saveFile('cyberpulse-investigation-'+safe+'.html',html,'text/html;charset=utf-8')}}
   catch(e){setError(e instanceof Error?e.message:'Unable to export investigation report')}
   finally{setReportBusy(false)}
  }
@@ -57,7 +57,7 @@ export default function ThreatHunting(){
  const related=(profile?.related_entities as Entity[]|undefined)||[];
  return <section className="huntPanel">
   <div className="toolbar"><div><h3>Threat Hunting & Investigation Workspace</h3><p>Pivot across public CTI records, inspect provenance and assemble an evidence-led investigation.</p></div><span className="correlationTotal">READ-ONLY CTI</span></div>
-  <div className="huntSearch"><input aria-label="Investigation search" placeholder="IOC, IP, domain, URL, hash, malware, actor, campaign or CVE…" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')search()}}/><button disabled={busy||query.trim().length<2} onClick={()=>search()}>{busy?'Searching…':'Investigate'}</button><button className="secondary" disabled={reportBusy||query.trim().length<2} onClick={exportReport}>{reportBusy?'Preparing…':'Export report JSON'}</button></div>
+  <div className="huntSearch"><input aria-label="Investigation search" placeholder="IOC, IP, domain, URL, hash, malware, actor, campaign or CVE…" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')search()}}/><button disabled={busy||query.trim().length<2} onClick={()=>search()}>{busy?'Searching…':'Investigate'}</button><button className="secondary" disabled={reportBusy||query.trim().length<2} onClick={()=>exportReport('json')}>{reportBusy?'Preparing…':'Export JSON'}</button><button className="secondary" disabled={reportBusy||query.trim().length<2} onClick={()=>exportReport('html')}>Export HTML</button></div>
   {error&&<div className="error">{error}</div>}
   {data&&<><div className="huntStats"><div><b>{data.counts.iocs}</b><span>IOC MATCHES</span></div><div><b>{data.counts.events}</b><span>EVENTS</span></div><div><b>{data.counts.entities}</b><span>ACTORS / CAMPAIGNS / SOFTWARE</span></div></div>
    <div className="huntColumns">
