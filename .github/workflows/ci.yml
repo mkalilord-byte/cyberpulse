@@ -100,7 +100,6 @@ jobs:
       - name: Audit resolved frontend dependency versions
         run: |
           npm ls --depth=0
-          npm ls --depth=0
       - name: TypeScript and Vite production build
         run: npm run build
 
