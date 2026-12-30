@@ -1,0 +1,30 @@
+import os
+
+os.environ.setdefault("DATABASE_URL", "sqlite://")
+
+from collector.external_surface import _domains, _ips, collect_external_surface
+
+
+def test_external_surface_domains_are_normalized_and_validated(monkeypatch):
+    monkeypatch.setenv("EXTERNAL_SURFACE_DOMAINS",
+        "Example.COM,*.sub.example.com,invalid_domain,localhost,example.com")
+    assert _domains() == ["example.com", "sub.example.com"]
+
+
+def test_external_surface_ip_scope_accepts_only_valid_ip_addresses(monkeypatch):
+    monkeypatch.setenv("EXTERNAL_SURFACE_IPS", "192.0.2.10,2001:db8::1,not-an-ip,192.0.2.10")
+    assert _ips() == ["192.0.2.10", "2001:db8::1"]
+
+
+def test_external_surface_collection_skips_without_explicit_scope(monkeypatch):
+    monkeypatch.delenv("EXTERNAL_SURFACE_DOMAINS", raising=False)
+    monkeypatch.delenv("EXTERNAL_SURFACE_IPS", raising=False)
+    result = collect_external_surface(None)
+    assert result["skipped"] is True
+    assert result["assets"] == 0
+
+
+def test_external_surface_scope_is_bounded(monkeypatch):
+    monkeypatch.setenv("EXTERNAL_SURFACE_DOMAINS",
+        ",".join(f"host{i}.example.com" for i in range(150)))
+    assert len(_domains()) == 100
