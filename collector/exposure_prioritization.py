@@ -166,7 +166,7 @@ def assess_external_exposure(engine, max_assets=2000):
             candidates.update(str(value).casefold() for value in (metadata.get("hostnames") or [])[:20] if value)
             if asset["asset_type"] == "service" and ":" in asset["asset_value"]:
                 candidates.add(asset["asset_value"].rsplit(":", 1)[0].casefold())
-            linked_iocs = [ioc_map[value] for value in candidates if value in ioc_map]
+            linked_iocs = [ioc_map[value] for value in sorted(candidates) if value and value in ioc_map]
             linked_campaigns = sum(campaign_counts.get(row["id"], 0) for row in linked_iocs)
             score, band, confidence, coverage, factors, evidence = _score(
                 asset, vulnerabilities, linked_iocs, linked_campaigns)
