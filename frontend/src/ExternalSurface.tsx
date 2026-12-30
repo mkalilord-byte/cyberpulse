@@ -53,7 +53,7 @@ export default function ExternalSurface(){
   <div className="surfaceControls">
    <input aria-label="Search external assets" placeholder="Search domain, hostname, IP or certificate…" value={query} onChange={e=>setQuery(e.target.value)}/>
    <select aria-label="Organization profile" value={selectedOrg} onChange={e=>{setSelectedOrg(e.target.value);setSelected(null)}}><option value="">All organizations</option>{organizations.map(o=><option key={o.organization} value={o.organization}>{o.organization}</option>)}</select>
-   <select aria-label="Asset type" value={type} onChange={e=>setType(e.target.value)}><option value="all">All asset types</option><option value="domain">Domains</option><option value="subdomain">Subdomains</option><option value="certificate">Certificates</option><option value="ip">IP addresses</option><option value="service">Services</option></select>
+   <select aria-label="Asset type" value={type} onChange={e=>setType(e.target.value)}><option value="all">All asset types</option><option value="domain">Domains</option><option value="subdomain">Subdomains</option><option value="certificate">Certificates</option><option value="ip">IP addresses</option><option value="service">Services</option><option value="nameserver">Nameservers</option></select>
   </div>
   <div className="surfaceLayout">
    <div className="surfaceAssetList">
