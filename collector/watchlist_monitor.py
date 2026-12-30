@@ -19,6 +19,7 @@ def evaluate_watchlists(engine, priority_assessor):
     """Persist only new, evidence-backed matches; notification delivery uses the shared queue."""
     now = datetime.now(timezone.utc)
     created = 0
+    max_alerts_per_cycle = 500
     with engine.begin() as conn:
         targets = conn.execute(text("""
             SELECT w.id AS watchlist_id, w.name AS watchlist_name,
@@ -29,6 +30,8 @@ def evaluate_watchlists(engine, priority_assessor):
         """)).mappings().all()
 
         for item in targets:
+            if created >= max_alerts_per_cycle:
+                break
             kind = item["target_type"]
             target = item["target_value"]
             matches = []
@@ -43,6 +46,18 @@ def evaluate_watchlists(engine, priority_assessor):
                     matches.append(("ioc_observed", str(row["id"]),
                         "high" if (row["reputation_score"] or 0) >= 90 else "medium",
                         "Watched IOC observed: " + row["ioc_value"], evidence))
+                    observations = conn.execute(text("""
+                        SELECT id, source_name, confidence, first_seen, last_seen, reference, observed_at
+                        FROM ioc_source_observations WHERE ioc_id = :ioc_id
+                        ORDER BY id DESC LIMIT 100
+                    """), {"ioc_id": row["id"]}).mappings().all()
+                    for observation in observations:
+                        matches.append(("ioc_source_observation", str(observation["id"]), "medium",
+                            "New source observation for watched IOC: " + row["ioc_value"],
+                            {"ioc": row["ioc_value"], "source": observation["source_name"],
+                             "confidence": observation["confidence"], "first_seen": observation["first_seen"],
+                             "last_seen": observation["last_seen"], "reference": observation["reference"],
+                             "observed_at": observation["observed_at"]}))
                     links = conn.execute(text("""
                         SELECT c.id, c.correlation_type, c.confidence, c.evidence,
                                a.name AS entity_name, a.object_type, a.stix_id
@@ -130,7 +145,10 @@ def evaluate_watchlists(engine, priority_assessor):
                         "New public-source " + kind + " mention: " + target, evidence))
 
             for match_type, entity_id, severity, title, evidence in matches:
-                identity = str(item["watchlist_id"]) + ":" + str(item["item_id"]) + ":" + match_type + ":" + entity_id
+                if created >= max_alerts_per_cycle:
+                    break
+                version = str(evidence.get("modified_at") or "") if match_type.endswith("_profile") else ""
+                identity = str(item["watchlist_id"]) + ":" + str(item["item_id"]) + ":" + match_type + ":" + entity_id + ":" + version
                 fingerprint = hashlib.sha256(("watchlist:" + identity).encode()).hexdigest()
                 message = ("Watchlist: " + item["watchlist_name"] + " | Target: " + kind + " " + target +
                     " | Review the linked source evidence. This is a monitoring match, not an attribution "
@@ -168,7 +186,8 @@ def evaluate_watchlists(engine, priority_assessor):
                         INSERT INTO alert_channel_deliveries (event_id, channel, status, attempts, delivered_at)
                         VALUES (:event_id, 'dashboard', 'delivered', 0, :now)
                     """), {"event_id": alert, "now": now})
-                if (__import__("os").getenv("ALERT_CHANNEL_TELEGRAM", "true").lower() == "true"
+                if (__import__("os").getenv("ALERTS_ENABLED", "false").lower() == "true"
+                    and __import__("os").getenv("ALERT_CHANNEL_TELEGRAM", "true").lower() == "true"
                     and __import__("os").getenv("TELEGRAM_BOT_TOKEN")
                     and __import__("os").getenv("TELEGRAM_CHAT_ID")):
                     conn.execute(text("""
