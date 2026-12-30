@@ -33,6 +33,7 @@ def upgrade() -> None:
     op.execute("CREATE INDEX IF NOT EXISTS ix_surface_assets_org_type ON external_surface_assets (organization, asset_type)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_surface_assets_root_domain ON external_surface_assets (root_domain)")
     op.execute("CREATE INDEX IF NOT EXISTS ix_surface_assets_last_seen ON external_surface_assets (last_seen)")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_surface_assets_value ON external_surface_assets (asset_value)")
     op.execute("""
         CREATE TABLE IF NOT EXISTS external_surface_observations (
             id BIGSERIAL PRIMARY KEY,
