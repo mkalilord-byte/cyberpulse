@@ -1,6 +1,6 @@
 """Read-only API for passive external attack-surface intelligence."""
 import json
-from datetime import datetime, timezone
+import os
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
@@ -58,8 +58,9 @@ def surface_summary(db: Session = Depends(get_db)):
         ExternalSurfaceAsset.risk_score.is_not(None))) or 0
     return {"total_assets": total, "total_observations": observations, "scored_assets": scored,
         "by_type": by_type, "by_organization": by_org, "last_observed_at": latest,
-        "configured_domains": len([x for x in __import__("os").getenv("EXTERNAL_SURFACE_DOMAINS", "").split(",") if x.strip()]),
-        "shodan_enrichment_enabled": bool(__import__("os").getenv("SHODAN_API_KEY", "").strip()),
+        "configured_domains": len([x for x in os.getenv("EXTERNAL_SURFACE_DOMAINS", "").split(",") if x.strip()]),
+        "configured_ips": len([x for x in os.getenv("EXTERNAL_SURFACE_IPS", "").split(",") if x.strip()]),
+        "shodan_enrichment_enabled": bool(os.getenv("SHODAN_API_KEY", "").strip()),
         "collection_mode": "passive_public_sources_only"}
 
 
@@ -123,7 +124,8 @@ def surface_asset_detail(asset_id: int, db: Session = Depends(get_db)):
     if ioc_ids:
         links = db.execute(select(IntelligenceCorrelation, AttackObject).join(
             AttackObject, AttackObject.id == IntelligenceCorrelation.attack_object_id
-        ).where(IntelligenceCorrelation.ioc_id.in_(ioc_ids)).order_by(
+        ).where(IntelligenceCorrelation.ioc_id.in_(ioc_ids),
+            AttackObject.object_type.in_(["intrusion-set", "threat-actor", "campaign", "malware", "tool"])).order_by(
             IntelligenceCorrelation.confidence.desc(), IntelligenceCorrelation.id.desc()).limit(100)).all()
         related_campaigns = [{"name": entity.name, "object_type": entity.object_type,
             "stix_id": entity.stix_id, "confidence": link.confidence,
