@@ -44,6 +44,16 @@ def _asset_payload(row):
     }
 
 
+def _assessment_payload(row):
+    return {
+        "id": row.id, "asset_id": row.asset_id, "assessed_at": row.assessed_at,
+        "risk_score": row.risk_score, "risk_band": row.risk_band,
+        "confidence": row.confidence, "coverage_percent": row.coverage_percent,
+        "factors": _json_object(row.factors_json),
+        "evidence": _json_object(row.evidence_json),
+    }
+
+
 @router.get("/summary")
 def surface_summary(db: Session = Depends(get_db)):
     total = db.scalar(select(func.count(ExternalSurfaceAsset.id))) or 0
