@@ -53,7 +53,7 @@ with TestClient(app) as client:
     watchlist_id = created_watchlist.json()["id"]
     created_target = client.post(f"/api/watchlists/{watchlist_id}/items",
         headers={"X-Watchlists-Token": "ci-watchlist-secret"},
-        json={"target_type": "cve", "target_value": "cve-2026-12345"})
+        json={"target_type": "cve", "target_value": "cve-2026-99999"})
     assert created_target.status_code == 201, created_target.text
     assert created_target.json()["target_value"] == "CVE-2026-12345"
     assert client.get("/api/watchlists").json()["items"][0]["item_count"] == 1
@@ -125,7 +125,7 @@ with TestClient(app) as client:
         db.add(quality_event)
         gap_event = models.Event(
             source_key="ci-evidence-gap-vulnerability", source_name="CISA KEV | CI gap feed",
-            category="vulnerability", title="CI uncorrelated high-risk vulnerability CVE-2026-99999",
+            category="vulnerability", title="CI uncorrelated high-risk vulnerability CVE-2026-99999", external_id="CVE-2026-99999",
             summary="Synthetic vulnerability record for evidence-gap prioritization.",
             url="https://example.invalid/evidence-gap", severity="critical", confidence="high",
             cvss_score=9.8, cvss_severity="critical", epss_score=0.8, epss_percentile=0.95,
@@ -331,6 +331,11 @@ os.environ["DATABASE_URL"] = clean_url
 import main as collector_main  # noqa: E402
 
 collector_main.initialize_database()
+watchlist_matches = collector_main.evaluate_watchlists(collector_main.engine, collector_main.assess_alert_priority)
+assert watchlist_matches >= 1, watchlist_matches
+with collector_main.Session() as session:
+    assert session.query(collector_main.WatchlistAlert).count() >= 1
+    assert session.query(collector_main.AlertEvent).filter_by(category="watchlist_match").count() >= 1
 collector_main.update_runtime("ci_smoke")
 with collector_main.Session() as session:
     runtime = session.get(collector_main.CollectorRuntime, 1)
