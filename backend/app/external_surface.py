@@ -7,7 +7,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import ExternalSurfaceAsset, ExternalSurfaceObservation, Event, IOC
+from .models import (ExternalSurfaceAsset, ExternalSurfaceObservation, Event, IOC,
+    AttackObject, IntelligenceCorrelation)
 
 router = APIRouter(prefix="/api/surface", tags=["External attack surface"])
 
@@ -111,7 +112,23 @@ def surface_asset_detail(asset_id: int, db: Session = Depends(get_db)):
                    if str(value).upper().startswith("CVE-")})[:100]
     events = db.scalars(select(Event).where(Event.external_id.in_(cves)).order_by(
         Event.published_at.desc().nullslast(), Event.id.desc()).limit(100)).all() if cves else []
-    iocs = db.scalars(select(IOC).where(IOC.ioc_value == row.asset_value).limit(20)).all()
+    ioc_values = {row.asset_value}
+    if row.root_domain:
+        ioc_values.add(row.root_domain)
+    if row.asset_type == "service" and ":" in row.asset_value:
+        ioc_values.add(row.asset_value.rsplit(":", 1)[0])
+    iocs = db.scalars(select(IOC).where(IOC.ioc_value.in_(ioc_values)).limit(50)).all()
+    ioc_ids = [item.id for item in iocs]
+    related_campaigns = []
+    if ioc_ids:
+        links = db.execute(select(IntelligenceCorrelation, AttackObject).join(
+            AttackObject, AttackObject.id == IntelligenceCorrelation.attack_object_id
+        ).where(IntelligenceCorrelation.ioc_id.in_(ioc_ids)).order_by(
+            IntelligenceCorrelation.confidence.desc(), IntelligenceCorrelation.id.desc()).limit(100)).all()
+        related_campaigns = [{"name": entity.name, "object_type": entity.object_type,
+            "stix_id": entity.stix_id, "confidence": link.confidence,
+            "relationship": link.correlation_type, "evidence": link.evidence}
+            for link, entity in links]
     return {"asset": _asset_payload(row),
         "observations": [{"id": item.id, "observed_at": item.observed_at,
             "source": item.source_name, "type": item.observation_type,
@@ -123,7 +140,8 @@ def surface_asset_detail(asset_id: int, db: Session = Depends(get_db)):
             "kev_date_added": event.kev_date_added, "url": event.url} for event in events],
         "related_iocs": [{"id": item.id, "ioc": item.ioc_value, "type": item.ioc_type,
             "reputation_score": item.reputation_score, "confidence_score": item.confidence_score,
-            "source": item.source_name, "reference": item.reference} for item in iocs]}
+            "source": item.source_name, "reference": item.reference} for item in iocs],
+        "related_campaigns": related_campaigns}
 
 
 @router.get("/timeline")
