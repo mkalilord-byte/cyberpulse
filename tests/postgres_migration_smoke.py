@@ -95,10 +95,6 @@ with TestClient(app) as client:
             source_url="https://rdap.org/domain/example.org", first_seen=now, last_seen=now,
             status="active", confidence=90, metadata_json='{"registrar":"CI"}')
         db.add(surface_asset)
-        db.add(models.IOC(
-            ioc_value="example.org", ioc_type="domain", source_name="CI response feed",
-            threat_type="testing", confidence=95, reputation_score=96, confidence_score=95,
-            first_seen=now, last_seen=now, reference="https://example.invalid/response-ioc"))
         db.flush()
         db.add(models.ExternalSurfaceObservation(asset_id=surface_asset.id, observed_at=now,
             source_name="RDAP", observation_type="rdap_domain_registration", fingerprint="a"*64,
@@ -139,6 +135,14 @@ with TestClient(app) as client:
     assert surface_profile.status_code == 200 and surface_profile.json()["asset_count"] == 1
     surface_timeline = client.get("/api/surface/timeline?organization=CI%20Org")
     assert surface_timeline.status_code == 200 and surface_timeline.json()["count"] == 1
+
+    # Add a temporary exact IOC match only for the response-case integration flow.
+    with SessionLocal() as db:
+        db.add(models.IOC(
+            ioc_value="example.org", ioc_type="domain", source_name="CI response feed",
+            threat_type="testing", confidence=95, reputation_score=96, confidence_score=95,
+            first_seen=now, last_seen=now, reference="https://example.invalid/response-ioc"))
+        db.commit()
 
     # Phase 17: create an auditable response case from Phase 16 evidence and exercise approval gates.
     denied_response_case = client.post(
@@ -202,6 +206,11 @@ with TestClient(app) as client:
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
         json={"status": "closed", "note": "Synthetic case closed after integration coverage."})
     assert closed.status_code == 200 and closed.json()["status"] == "closed", closed.text
+    with SessionLocal() as db:
+        response_ioc = db.scalar(select(models.IOC).where(models.IOC.ioc_value == "example.org"))
+        assert response_ioc is not None
+        db.delete(response_ioc)
+        db.commit()
     quality_report = client.get("/api/intelligence/data-quality")
     assert quality_report.status_code == 200, quality_report.text
     assert quality_report.json()["ioc_scoring"]["scored"] >= 0
