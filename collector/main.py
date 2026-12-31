@@ -2057,6 +2057,8 @@ def capture_risk_posture_snapshots():
             coverage_values=[float(item["coverage_percent"]) for item in assessed if item["coverage_percent"] is not None]
             risk_score=round(sum(scores)/len(scores),1) if scores else None
             coverage=round(sum(coverage_values)/len(coverage_values),1) if coverage_values else 0.0
+            if scope=="*":
+                global_risk_score=risk_score
             critical=sum(1 for item in assessed if (item["risk_band"] or "").lower()=="critical")
             high=sum(1 for item in assessed if (item["risk_band"] or "").lower()=="high")
             payload={"assets":asset_data,"method":"arithmetic_mean_of_latest_assessed_asset_risk_scores",
@@ -2097,7 +2099,7 @@ def capture_risk_posture_snapshots():
         """))
     logging.info("Continuous risk posture captured: scopes=%d assets=%d assessed=%d risk=%s",
         len(scopes),len(asset_rows),sum(1 for item in asset_rows if item["risk_score"] is not None),
-        risk_score if "*" in scopes else None)
+        global_risk_score if "*" in scopes else None)
     return len(scopes)
 
 
