@@ -66,3 +66,25 @@ def test_multiple_rising_strategic_risk_entities_add_an_independent_signal():
     rising = assess_early_warning({"kev_added_24h": 1, "rising_risk_entities_24h": 3})
     assert rising["score"] > baseline["score"]
     assert any(x["key"] == "strategic_risk_acceleration" for x in rising["signals"])
+
+
+def test_epss_and_public_exploit_references_are_separate_signals():
+    result = assess_early_warning({
+        "high_epss_vulns_24h": 3,
+        "public_exploit_refs_24h": 2,
+    })
+    signals = {item["key"]: item for item in result["signals"]}
+    assert "high_epss_vulnerabilities" in signals
+    assert "public_exploit_references" in signals
+    assert "not confirmation" in signals["public_exploit_references"]["detail"].lower()
+    assert result["score"] > 0
+    assert result["alert_eligible"] is False
+
+
+def test_new_vulnerability_signals_ignore_invalid_metrics():
+    result = assess_early_warning({
+        "high_epss_vulns_24h": float("nan"),
+        "public_exploit_refs_24h": -3,
+    })
+    assert result["score"] == 0
+    assert result["signals"] == []
