@@ -140,8 +140,8 @@ def _actor_profile(actor, relationships, objects_by_ref, correlations,
         "telemetry": {
             "event_count": len(events), "ioc_count": len(iocs),
             "correlation_count": len(events) + len(iocs),
-            "events": sorted(events, key=lambda row: row["published_at"] or "", reverse=True)[:50],
-            "iocs": sorted(iocs, key=lambda row: row["last_seen"] or row["first_seen"] or datetime.min.replace(tzinfo=timezone.utc), reverse=True)[:50],
+            "events": sorted(events, key=lambda row: _when(row["published_at"]) or "", reverse=True)[:50],
+            "iocs": sorted(iocs, key=lambda row: _when(row["last_seen"] or row["first_seen"]) or "", reverse=True)[:50],
         },
         "attribution_assessment": assessment,
         "activity": {
@@ -193,11 +193,11 @@ def _load_profiles(db, q="", limit=100, offset=0):
     iocs_by_id = {row.id: row for row in db.scalars(select(IOC).where(
         IOC.id.in_(ioc_ids))).all()} if ioc_ids else {}
     rels_by_actor, correlations_by_actor = {}, {}
+    actor_ref_set = set(actor_refs)
     for rel in relationships:
         for ref in (rel.source_ref, rel.target_ref):
-            if ref in set(actor_refs):
+            if ref in actor_ref_set:
                 rels_by_actor.setdefault(ref, []).append(rel)
-    actor_by_db_id = {actor.id: actor for actor in actors}
     for link in correlations:
         correlations_by_actor.setdefault(link.attack_object_id, []).append(link)
 
