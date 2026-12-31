@@ -52,7 +52,7 @@ export default function ExposureThreatCorrelation(){
     if(!summaryResponse.ok||!itemsResponse.ok)throw new Error('Exposure-to-threat API unavailable');
     const [summaryData,itemsData]=await Promise.all([summaryResponse.json(),itemsResponse.json()]);
     if(active){
-     setSummary(summaryData);setItems(itemsData.items||[]);setOrganizations(summaryData.organizations||[]);
+     setSummary(summaryData);setItems(itemsData.items||[]);setOrganizations(current=>current.length?current:(summaryData.organizations||[]));
      setSelected(current=>current?((itemsData.items||[]).find((item:Item)=>item.asset.id===current.asset.id)||null):null);
      setError('');
     }
