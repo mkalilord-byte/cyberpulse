@@ -160,6 +160,17 @@ with TestClient(app) as client:
     remediation = next(item for item in response_case["actions"] if item["action_key"] == "prepare-containment-review")
     assert remediation["requires_approval"] is True and remediation["approval_status"] == "pending"
     case_id = response_case["id"]
+    validation_action = next(item for item in response_case["actions"] if item["action_key"] == "validate-ioc-overlap")
+    completed_validation = client.patch(
+        f"/api/response-cases/{case_id}/actions/{validation_action['id']}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"status": "completed", "result_note": "Indicator and source context reviewed."})
+    assert completed_validation.status_code == 200, completed_validation.text
+    ineligible_verification = client.post(
+        f"/api/response-cases/{case_id}/actions/{validation_action['id']}/verify",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"verification_status": "verified", "note": "The investigation note is not a remediation outcome."})
+    assert ineligible_verification.status_code == 409, ineligible_verification.text
     blocked_action = client.patch(
         f"/api/response-cases/{case_id}/actions/{remediation['id']}",
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
