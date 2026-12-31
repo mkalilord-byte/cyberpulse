@@ -31,6 +31,7 @@ from .managed_intel import router as managed_intel_router
 from .knowledge_graph import router as knowledge_graph_router
 from .actor_intel import router as actor_intel_router
 from .exposure_threat import router as exposure_threat_router
+from .response_cases import router as response_cases_router
 from .data_quality import assess_data_quality
 
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.IGNORECASE)
@@ -74,6 +75,7 @@ app.include_router(managed_intel_router)
 app.include_router(knowledge_graph_router)
 app.include_router(actor_intel_router)
 app.include_router(exposure_threat_router)
+app.include_router(response_cases_router)
 
 # Same-origin is the default. Cross-origin browser access must be explicitly allowlisted.
 cors_origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "").split(",") if x.strip()]
