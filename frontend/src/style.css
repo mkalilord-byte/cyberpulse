@@ -1480,3 +1480,35 @@ html[data-theme="light"] .responseStats>div,html[data-theme="light"] .responseDe
 html[data-theme="light"] .postureStats>div,html[data-theme="light"] .postureScopeBar,html[data-theme="light"] .postureComparison>div,html[data-theme="light"] .postureHistory article,html[data-theme="light"] .postureOrgCard{background:#fff;border-color:#d9e1eb}
 @media(max-width:1050px){.postureStats{grid-template-columns:repeat(3,minmax(0,1fr))}.postureOrgGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.postureHistory article{grid-template-columns:1fr 1fr}.postureComparison{grid-template-columns:1fr 1fr}}
 @media(max-width:650px){.postureStats{grid-template-columns:repeat(2,minmax(0,1fr))}.postureEffectiveness{grid-template-columns:repeat(2,minmax(0,1fr))}.postureOrgGrid,.postureComparison{grid-template-columns:1fr}.postureScopeBar{align-items:flex-start;flex-direction:column;width:100%}.postureScopeBar select{width:100%}.postureHistory article{grid-template-columns:1fr 1fr}}
+
+
+/* CTI readability pass */
+.enrichmentList{gap:9px}
+.enrichmentList article{padding:13px 15px;display:grid;gap:9px}
+.enrichmentHead{align-items:flex-start;gap:12px}
+.enrichmentHead h4{margin:4px 0 0;line-height:1.35;font-size:13px}
+.enrichmentMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.enrichmentMetrics>span{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:10px;color:var(--muted)}
+.enrichmentMetrics>span b{font-size:12px;color:var(--text)}
+.enrichmentDescription{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.enrichmentDetails{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:10px}
+.enrichmentDetails>span{min-width:0;overflow-wrap:anywhere}
+.enrichmentList details{border-top:1px solid var(--border);padding-top:8px}
+.enrichmentList details summary{cursor:pointer;color:var(--accent);font-size:11px;font-weight:600}
+.enrichmentList details>a{display:inline-block;margin:8px 12px 0 0}
+.enrichmentEvidence{padding:8px 0;border-bottom:1px solid var(--border)}
+.enrichmentMore{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 2px;color:var(--muted);font-size:11px}
+.enrichmentMore button,.actorShowMore{border:1px solid var(--border);border-radius:8px;padding:8px 12px;background:var(--panel);color:var(--accent);cursor:pointer}
+.actorIntelList{max-height:calc(100vh - 290px);overflow:auto;overscroll-behavior:contain}
+.actorIntelCard{padding:11px 12px;gap:7px}
+.actorIntelCardHead b{font-size:12px}
+.actorIntelCard small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.actorIntelMeta{flex-wrap:wrap;gap:5px}
+.actorShowMore{width:calc(100% - 12px);margin:7px 6px 10px}
+.actorIntelDetail{min-width:0}
+.actorIntelDescription{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:auto;max-height:7em}
+.actorIntelRelationGroup{margin:8px 0}
+.actorIntelRelation{gap:10px;padding:9px 0}
+.actorIntelEvidence{gap:10px;padding:10px 0}
+@media(max-width:900px){.enrichmentMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.actorIntelList{max-height:420px}}
+@media(max-width:520px){.enrichmentHead{flex-direction:column}.enrichmentMore{align-items:flex-start;flex-direction:column}}
