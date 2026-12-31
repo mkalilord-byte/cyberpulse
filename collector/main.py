@@ -280,6 +280,41 @@ class ExternalSurfaceAssessment(Base):
     factors_json:Mapped[str]=mapped_column(Text,default="{}")
     evidence_json:Mapped[str]=mapped_column(Text,default="{}")
 
+class ResponseCase(Base):
+    __tablename__="response_cases"
+    id:Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    organization:Mapped[str]=mapped_column(String(160),index=True)
+    status:Mapped[str]=mapped_column(String(32),index=True)
+    due_at:Mapped[datetime|None]=mapped_column(DateTime(timezone=True),nullable=True)
+
+class ResponseCaseAction(Base):
+    __tablename__="response_case_actions"
+    id:Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    case_id:Mapped[int]=mapped_column(BigInteger,index=True)
+    status:Mapped[str]=mapped_column(String(24),index=True)
+    verification_status:Mapped[str]=mapped_column(String(24),default="not_assessed",index=True)
+
+class RiskPostureSnapshot(Base):
+    __tablename__="risk_posture_snapshots"
+    id:Mapped[int]=mapped_column(BigInteger,primary_key=True)
+    scope_key:Mapped[str]=mapped_column(String(160),index=True)
+    captured_at:Mapped[datetime]=mapped_column(DateTime(timezone=True))
+    exposure_risk_score:Mapped[float|None]=mapped_column(Float,nullable=True)
+    coverage_percent:Mapped[float]=mapped_column(Float,default=0)
+    asset_count:Mapped[int]=mapped_column(Integer,default=0)
+    assessed_asset_count:Mapped[int]=mapped_column(Integer,default=0)
+    critical_assets:Mapped[int]=mapped_column(Integer,default=0)
+    high_assets:Mapped[int]=mapped_column(Integer,default=0)
+    open_cases:Mapped[int]=mapped_column(Integer,default=0)
+    overdue_cases:Mapped[int]=mapped_column(Integer,default=0)
+    planned_actions:Mapped[int]=mapped_column(Integer,default=0)
+    completed_actions:Mapped[int]=mapped_column(Integer,default=0)
+    verified_actions:Mapped[int]=mapped_column(Integer,default=0)
+    ineffective_actions:Mapped[int]=mapped_column(Integer,default=0)
+    awaiting_verification:Mapped[int]=mapped_column(Integer,default=0)
+    data_json:Mapped[str]=mapped_column(Text,default="{}")
+    fingerprint:Mapped[str]=mapped_column(String(64),unique=True,index=True)
+
 class CollectorRuntime(Base):
     __tablename__="collector_runtime_status"
     id:Mapped[int]=mapped_column(Integer,primary_key=True)
@@ -307,7 +342,8 @@ def initialize_database():
         "strategic_risk_snapshots","risk_delta_states",
         "early_warning_snapshots","early_warning_entity_states","ioc_source_observations",
         "watchlists","watchlist_items","watchlist_alerts",
-        "external_surface_assets","external_surface_observations","external_surface_assessments","external_surface_assessments",
+        "external_surface_assets","external_surface_observations","external_surface_assessments",
+        "response_cases","response_case_actions","response_case_activity","risk_posture_snapshots",
     }
     while True:
         attempt+=1
@@ -1927,6 +1963,144 @@ def evaluate_entity_early_warnings():
     return True
 
 
+def capture_risk_posture_snapshots():
+    """Persist global and per-organization posture after each passive exposure assessment."""
+    captured_at=datetime.now(timezone.utc)
+    with engine.begin() as conn:
+        asset_rows=conn.execute(text("""
+            SELECT a.id, a.organization, a.asset_type, a.asset_value, a.status,
+                   current.risk_score, current.risk_band, current.confidence,
+                   current.coverage_percent, current.assessed_at
+            FROM external_surface_assets a
+            LEFT JOIN LATERAL (
+                SELECT risk_score, risk_band, confidence, coverage_percent, assessed_at
+                FROM external_surface_assessments
+                WHERE asset_id=a.id
+                ORDER BY assessed_at DESC, id DESC
+                LIMIT 1
+            ) current ON TRUE
+            ORDER BY a.id
+        """)).mappings().all()
+        case_rows=conn.execute(text("""
+            SELECT organization,
+                   COUNT(*) FILTER (WHERE status NOT IN ('mitigated','accepted_risk','closed')) AS open_cases,
+                   COUNT(*) FILTER (
+                       WHERE due_at IS NOT NULL AND due_at < :now
+                         AND status NOT IN ('mitigated','accepted_risk','closed')
+                   ) AS overdue_cases
+            FROM response_cases
+            GROUP BY organization
+        """),{"now":captured_at}).mappings().all()
+        action_rows=conn.execute(text("""
+            SELECT c.organization,
+                   COUNT(*) FILTER (WHERE a.status='planned') AS planned_actions,
+                   COUNT(*) FILTER (WHERE a.status='completed') AS completed_actions,
+                   COUNT(*) FILTER (WHERE a.verification_status='verified') AS verified_actions,
+                   COUNT(*) FILTER (WHERE a.verification_status='ineffective') AS ineffective_actions,
+                   COUNT(*) FILTER (WHERE a.status='completed' AND a.verification_status='not_assessed') AS awaiting_verification
+            FROM response_case_actions a
+            JOIN response_cases c ON c.id=a.case_id
+            GROUP BY c.organization
+        """)).mappings().all()
+
+        assets_by_org={}
+        asset_payload_by_org={}
+        organizations=set()
+        for row in asset_rows:
+            org=(row["organization"] or "unknown").strip() or "unknown"
+            organizations.add(org)
+            assets_by_org.setdefault(org,[]).append(row)
+            asset_payload_by_org.setdefault(org,{})[str(row["id"])]={
+                "risk_score":float(row["risk_score"]) if row["risk_score"] is not None else None,
+                "risk_band":row["risk_band"],
+                "coverage_percent":float(row["coverage_percent"]) if row["coverage_percent"] is not None else None,
+                "confidence":int(row["confidence"]) if row["confidence"] is not None else None,
+                "asset_type":row["asset_type"],"asset_value":row["asset_value"],
+                "status":row["status"],
+            }
+
+        cases_by_org={}
+        for row in case_rows:
+            org=(row["organization"] or "unknown").strip() or "unknown"
+            organizations.add(org)
+            cases_by_org[org]={"open_cases":int(row["open_cases"] or 0),"overdue_cases":int(row["overdue_cases"] or 0)}
+        actions_by_org={}
+        for row in action_rows:
+            org=(row["organization"] or "unknown").strip() or "unknown"
+            organizations.add(org)
+            actions_by_org[org]={
+                "planned_actions":int(row["planned_actions"] or 0),
+                "completed_actions":int(row["completed_actions"] or 0),
+                "verified_actions":int(row["verified_actions"] or 0),
+                "ineffective_actions":int(row["ineffective_actions"] or 0),
+                "awaiting_verification":int(row["awaiting_verification"] or 0),
+            }
+
+        scopes=["*"]+sorted(organizations)
+        for scope in scopes:
+            if scope=="*":
+                scoped_assets=[item for group in assets_by_org.values() for item in group]
+                asset_data={key:value for group in asset_payload_by_org.values() for key,value in group.items()}
+                case_stats={key:sum(value[key] for value in cases_by_org.values()) for key in ("open_cases","overdue_cases")}
+                action_stats={key:sum(value[key] for value in actions_by_org.values()) for key in (
+                    "planned_actions","completed_actions","verified_actions","ineffective_actions","awaiting_verification")}
+            else:
+                scoped_assets=assets_by_org.get(scope,[])
+                asset_data=asset_payload_by_org.get(scope,{})
+                case_stats=cases_by_org.get(scope,{"open_cases":0,"overdue_cases":0})
+                action_stats=actions_by_org.get(scope,{
+                    "planned_actions":0,"completed_actions":0,"verified_actions":0,
+                    "ineffective_actions":0,"awaiting_verification":0})
+
+            assessed=[item for item in scoped_assets if item["risk_score"] is not None]
+            scores=[float(item["risk_score"]) for item in assessed]
+            coverage_values=[float(item["coverage_percent"]) for item in assessed if item["coverage_percent"] is not None]
+            risk_score=round(sum(scores)/len(scores),1) if scores else None
+            coverage=round(sum(coverage_values)/len(coverage_values),1) if coverage_values else 0.0
+            critical=sum(1 for item in assessed if (item["risk_band"] or "").lower()=="critical")
+            high=sum(1 for item in assessed if (item["risk_band"] or "").lower()=="high")
+            payload={"assets":asset_data,"method":"arithmetic_mean_of_latest_assessed_asset_risk_scores",
+                "inventory_note":"Unassessed assets are retained in inventory counts but excluded from the risk-score mean.",
+                "captured_at":captured_at.isoformat()}
+            payload_json=json.dumps(payload,ensure_ascii=False,sort_keys=True,separators=(",",":"),default=str)
+            fingerprint=hashlib.sha256((scope+"|"+captured_at.isoformat()+"|"+payload_json).encode()).hexdigest()
+            conn.execute(text("""
+                INSERT INTO risk_posture_snapshots (
+                    scope_key,captured_at,exposure_risk_score,coverage_percent,asset_count,
+                    assessed_asset_count,critical_assets,high_assets,open_cases,overdue_cases,
+                    planned_actions,completed_actions,verified_actions,ineffective_actions,
+                    awaiting_verification,data_json,fingerprint
+                ) VALUES (
+                    :scope,:captured,:risk,:coverage,:asset_count,:assessed,:critical,:high,
+                    :open_cases,:overdue,:planned,:completed,:verified,:ineffective,:awaiting,
+                    :data,:fingerprint
+                ) ON CONFLICT (fingerprint) DO NOTHING
+            """),{
+                "scope":scope,"captured":captured_at,"risk":risk_score,"coverage":coverage,
+                "asset_count":len(scoped_assets),"assessed":len(assessed),
+                "critical":critical,"high":high,
+                "open_cases":case_stats["open_cases"],"overdue":case_stats["overdue_cases"],
+                "planned":action_stats["planned_actions"],"completed":action_stats["completed_actions"],
+                "verified":action_stats["verified_actions"],"ineffective":action_stats["ineffective_actions"],
+                "awaiting":action_stats["awaiting_verification"],"data":payload_json,"fingerprint":fingerprint,
+            })
+        conn.execute(text("""
+            DELETE FROM risk_posture_snapshots
+            WHERE id IN (
+                SELECT id FROM (
+                    SELECT id, ROW_NUMBER() OVER (
+                        PARTITION BY scope_key ORDER BY captured_at DESC,id DESC
+                    ) AS position
+                    FROM risk_posture_snapshots
+                ) ranked WHERE position > 180
+            )
+        """))
+    logging.info("Continuous risk posture captured: scopes=%d assets=%d assessed=%d risk=%s",
+        len(scopes),len(asset_rows),sum(1 for item in asset_rows if item["risk_score"] is not None),
+        risk_score if "*" in scopes else None)
+    return len(scopes)
+
+
 def run_cycle():
     """Run collectors in dependency order and persist a cycle-level health summary."""
     started_at=datetime.now(timezone.utc)
@@ -1952,6 +2126,7 @@ def run_cycle():
         ("Entity-level Threat Early Warning",evaluate_entity_early_warnings,EarlyWarningEntityState,False),
         ("Passive External Attack Surface Intelligence",lambda: collect_external_surface(engine),ExternalSurfaceAsset,True),
         ("Threat-informed Exposure Prioritization",lambda: assess_external_exposure(engine),ExternalSurfaceAssessment,False),
+        ("Continuous Risk Posture snapshot",capture_risk_posture_snapshots,RiskPostureSnapshot,False),
         ("Threat watchlist continuous monitoring",lambda: evaluate_watchlists(engine,assess_alert_priority),Event,False),
         ("Alert channel retry",retry_pending_alert_deliveries,AlertEvent,False),
     ]
