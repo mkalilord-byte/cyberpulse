@@ -85,6 +85,11 @@ class ActivityCreate(BaseModel):
     note: str = Field(min_length=1, max_length=4000)
 
 
+class ActionVerification(BaseModel):
+    verification_status: Literal["verified", "ineffective"]
+    note: str = Field(min_length=8, max_length=4000)
+
+
 def require_write_token(
     x_response_cases_token: str | None = Header(default=None, alias="X-Response-Cases-Token"),
 ):
@@ -223,6 +228,9 @@ def _action_payload(row: ResponseCaseAction):
         "assignee": row.assignee, "due_at": row.due_at, "result_note": row.result_note,
         "created_at": row.created_at, "updated_at": row.updated_at,
         "completed_at": row.completed_at,
+        "verification_status": row.verification_status,
+        "verified_at": row.verified_at, "verified_by": row.verified_by,
+        "verification_note": row.verification_note,
     }
 
 
@@ -506,6 +514,48 @@ def update_response_case_action(
         action.completed_at = now if changes["status"] == "completed" else None
     action.updated_at = now
     case.updated_at = now
+    db.commit()
+    db.refresh(action)
+    return _case_payload(case, include_detail=True, db=db)
+
+
+@router.post("/{case_id}/actions/{action_id}/verify", dependencies=[Depends(require_write_token)])
+def verify_response_case_action(
+    case_id: int,
+    action_id: int,
+    payload: ActionVerification,
+    x_response_actor: str | None = Header(default=None, alias="X-Response-Actor"),
+    db: Session = Depends(get_db),
+):
+    case = db.get(ResponseCase, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Response case not found")
+    action = db.scalar(select(ResponseCaseAction).where(
+        ResponseCaseAction.id == action_id, ResponseCaseAction.case_id == case_id
+    ))
+    if action is None:
+        raise HTTPException(status_code=404, detail="Response action not found")
+    if action.status != "completed":
+        raise HTTPException(status_code=409, detail="Only completed actions can be independently verified")
+    if action.requires_approval and action.approval_status != "approved":
+        raise HTTPException(status_code=409, detail="Approval must be recorded before verification")
+    actor = _actor(x_response_actor)
+    note = payload.note.strip()
+    if len(note) < 8:
+        raise HTTPException(status_code=422, detail="Verification evidence note must contain at least 8 characters")
+    now = datetime.now(timezone.utc)
+    previous = action.verification_status
+    action.verification_status = payload.verification_status
+    action.verified_at = now
+    action.verified_by = actor
+    action.verification_note = note
+    action.updated_at = now
+    case.updated_at = now
+    _add_activity(
+        db, case.id, "action_outcome_verified", actor, note=note,
+        action_id=action.id, from_value=previous, to_value=payload.verification_status,
+        metadata={"action_key": action.action_key, "verification_status": payload.verification_status},
+    )
     db.commit()
     db.refresh(action)
     return _case_payload(case, include_detail=True, db=db)
