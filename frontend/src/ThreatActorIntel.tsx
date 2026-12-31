@@ -27,7 +27,7 @@ const API='/api/actor-intel';
 const date=(v:string|null|undefined)=>v?new Date(v).toLocaleString():'Not observed';
 const title=(v:string)=>v.replaceAll('_',' ').replaceAll('-',' ').replace(/\b\w/g,x=>x.toUpperCase());
 const levelLabel=(v:string)=>title(v.replace('_review_candidate',' review candidate'));
-export default function ThreatActorIntel(){
+export default function ThreatActorIntel({onOpenGraph}:{onOpenGraph:(query:string)=>void}){
  const [overview,setOverview]=useState<Overview|null>(null);
  const [actors,setActors]=useState<ActorSummary[]>([]);
  const [profile,setProfile]=useState<Profile|null>(null);
@@ -88,7 +88,7 @@ export default function ThreatActorIntel(){
    </div>
    <div className="actorIntelDetail">
     {detailBusy?<div className="empty">Loading actor profile and evidence…</div>:!profile?<div className="empty">Select a threat actor to inspect its ATT&CK profile, documented relationships, linked telemetry and evidence assessment.</div>:<>
-     <div className="actorIntelProfileHead"><div><small>{profile.external_id||'MITRE ATT&CK INTRUSION SET'}</small><h3>{profile.name}</h3>{profile.aliases.length>0&&<p>{profile.aliases.join(' · ')}</p>}</div>{profile.url&&<a href={profile.url} target="_blank" rel="noreferrer">ATT&CK reference ↗</a>}</div>
+     <div className="actorIntelProfileHead"><div><small>{profile.external_id||'MITRE ATT&CK INTRUSION SET'}</small><h3>{profile.name}</h3>{profile.aliases.length>0&&<p>{profile.aliases.join(' · ')}</p>}</div><div className="actorIntelHeadActions"><button type="button" onClick={()=>onOpenGraph(profile.name)}>Explore in graph ↗</button>{profile.url&&<a href={profile.url} target="_blank" rel="noreferrer">ATT&CK reference ↗</a>}</div></div>
      <p className="actorIntelDescription">{profile.description||'No description supplied by the ingested ATT&CK dataset.'}</p>
      <div className="actorIntelMetrics">
       <div><b>{profile.telemetry.event_count}</b><span>DIRECTLY LINKED EVENTS</span></div><div><b>{profile.telemetry.ioc_count}</b><span>DIRECTLY LINKED IOCs</span></div><div><b>{profile.framework_context.campaigns.length}</b><span>DOCUMENTED CAMPAIGNS</span></div><div><b>{profile.framework_context.techniques.length}</b><span>DOCUMENTED TECHNIQUES</span></div>
