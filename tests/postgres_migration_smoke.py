@@ -190,6 +190,14 @@ with TestClient(app) as client:
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
         json={"status": "completed", "result_note": "Synthetic completion recorded."})
     assert finished.status_code == 200, finished.text
+    verified = client.post(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}/verify",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret", "X-Response-Actor": "CI Verifier"},
+        json={"verification_status": "verified", "note": "Synthetic retest confirms the control now blocks the indicator."})
+    assert verified.status_code == 200, verified.text
+    verified_action = next(item for item in verified.json()["actions"] if item["id"] == remediation["id"])
+    assert verified_action["verification_status"] == "verified"
+    assert verified_action["verified_by"] == "CI Verifier"
     note = client.post(
         f"/api/response-cases/{case_id}/activities",
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
@@ -198,7 +206,13 @@ with TestClient(app) as client:
     case_detail = client.get(f"/api/response-cases/{case_id}")
     assert case_detail.status_code == 200, case_detail.text
     assert any(item["activity_type"] == "action_approval_changed" for item in case_detail.json()["activity"])
+    assert any(item["activity_type"] == "action_outcome_verified" for item in case_detail.json()["activity"])
     assert any(item["note"] == "Integration test activity entry." for item in case_detail.json()["activity"])
+    verify_uncompleted = client.post(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}/verify",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"verification_status": "verified", "note": "Attempt before completion."})
+    assert verify_uncompleted.status_code == 409, verify_uncompleted.text
     cases_summary = client.get("/api/response-cases/summary").json()
     assert cases_summary["total_cases"] == 1 and cases_summary["by_priority"]["critical"] == 1
     closed = client.patch(
@@ -332,7 +346,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261231_0010", revision
+    assert revision == "20261231_0011", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -344,7 +358,7 @@ with clean_engine.connect() as connection:
         "external_surface_assets", "external_surface_observations", "external_surface_assessments",
         "external_surface_scope_targets", "org_intel_custom_organizations", "org_intel_custom_countries",
         "intelligence_graph_nodes", "intelligence_graph_edges", "intelligence_graph_snapshots",
-        "response_cases", "response_case_actions", "response_case_activity",
+        "response_cases", "response_case_actions", "response_case_activity", "risk_posture_snapshots",
     }
     assert expected <= tables, sorted(expected - tables)
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
@@ -363,7 +377,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin:
     admin.execute(f'CREATE DATABASE "{legacy_database}"')
 
 legacy_engine = create_engine(legacy_url, pool_pre_ping=True)
-legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments", "response_cases", "response_case_actions", "response_case_activity"}
+legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments", "response_cases", "response_case_actions", "response_case_activity", "risk_posture_snapshots"}
 Base.metadata.create_all(bind=legacy_engine,
     tables=[table for table in Base.metadata.sorted_tables if table.name not in legacy_excluded_tables],
     checkfirst=True)
@@ -440,7 +454,7 @@ with legacy_engine.connect() as connection:
     assert {"watchlists", "watchlist_items", "watchlist_alerts",
             "external_surface_assets", "external_surface_observations",
             "external_surface_assessments", "response_cases",
-            "response_case_actions", "response_case_activity"} <= legacy_tables
+            "response_case_actions", "response_case_activity", "risk_posture_snapshots"} <= legacy_tables
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
     assert {"correlation_key", "priority_score", "priority_band", "priority_reasons",
             "occurrences", "first_seen_at", "last_seen_at", "updated_at"} <= alert_columns
