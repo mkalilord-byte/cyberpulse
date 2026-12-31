@@ -93,7 +93,7 @@ def build_graph(db):
         if rel["source_ref"] in attack_by_stix and rel["target_ref"] in attack_by_stix:
             edge(attack_by_stix[rel["source_ref"]], attack_by_stix[rel["target_ref"]],
                 rel["relationship_type"], 100, {"source": "MITRE ATT&CK STIX", "description": (rel["description"] or "")[:1000]})
-    correlations = db.execute(text("""SELECT ioc_id,event_id,attack_object_id,correlation_type,confidence,evidence
+    correlations = db.execute(text("""SELECT id,ioc_id,event_id,attack_object_id,correlation_type,confidence,evidence
         FROM intelligence_correlations ORDER BY created_at DESC LIMIT 15000""")).mappings().all()
     for rel in correlations:
         left = ioc_nodes.get(rel["ioc_id"]) if rel["ioc_id"] else None
