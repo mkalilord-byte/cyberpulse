@@ -363,7 +363,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin:
     admin.execute(f'CREATE DATABASE "{legacy_database}"')
 
 legacy_engine = create_engine(legacy_url, pool_pre_ping=True)
-legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments"}
+legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments", "response_cases", "response_case_actions", "response_case_activity"}
 Base.metadata.create_all(bind=legacy_engine,
     tables=[table for table in Base.metadata.sorted_tables if table.name not in legacy_excluded_tables],
     checkfirst=True)
