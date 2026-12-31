@@ -25,6 +25,7 @@ from app import models  # noqa: F401,E402
 from app.main import app  # noqa: E402
 
 os.environ["WATCHLISTS_WRITE_TOKEN"] = "ci-watchlist-secret"
+os.environ["RESPONSE_CASES_WRITE_TOKEN"] = "ci-response-case-secret"
 
 # Fresh install: API startup owns and applies the Alembic migration.
 with TestClient(app) as client:
@@ -92,7 +93,7 @@ with TestClient(app) as client:
             asset_key="ci:domain:example.org", organization="CI Org", root_domain="example.org",
             asset_type="domain", asset_value="example.org", source_name="RDAP",
             source_url="https://rdap.org/domain/example.org", first_seen=now, last_seen=now,
-            status="active", confidence=90, metadata_json='{"registrar":"CI"}')
+            status="active", confidence=90, metadata_json='{"registrar":"CI","vulnerabilities":["CVE-2026-99999"]}')
         db.add(surface_asset)
         db.flush()
         db.add(models.ExternalSurfaceObservation(asset_id=surface_asset.id, observed_at=now,
@@ -134,6 +135,69 @@ with TestClient(app) as client:
     assert surface_profile.status_code == 200 and surface_profile.json()["asset_count"] == 1
     surface_timeline = client.get("/api/surface/timeline?organization=CI%20Org")
     assert surface_timeline.status_code == 200 and surface_timeline.json()["count"] == 1
+
+    # Phase 17: create an auditable response case from Phase 16 evidence and exercise approval gates.
+    denied_response_case = client.post(
+        f"/api/response-cases/from-asset/{surface_asset_id}", json={"title": "Denied response case"})
+    assert denied_response_case.status_code == 403, denied_response_case.text
+    created_response_case = client.post(
+        f"/api/response-cases/from-asset/{surface_asset_id}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret", "X-Response-Actor": "CI Analyst"},
+        json={"title": "CI response case", "owner": "CI SecOps"})
+    assert created_response_case.status_code == 201, created_response_case.text
+    response_case = created_response_case.json()
+    assert response_case["status"] == "open"
+    assert response_case["priority"] == "critical"
+    assert any(item["action_key"] == "validate-cve-applicability" for item in response_case["actions"])
+    remediation = next(item for item in response_case["actions"] if item["action_key"] == "prepare-remediation-change")
+    assert remediation["requires_approval"] is True and remediation["approval_status"] == "pending"
+    case_id = response_case["id"]
+    blocked_action = client.patch(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"status": "in_progress"})
+    assert blocked_action.status_code == 409, blocked_action.text
+    missing_resolution_note = client.patch(
+        f"/api/response-cases/{case_id}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"status": "accepted_risk"})
+    assert missing_resolution_note.status_code == 422, missing_resolution_note.text
+    triaged = client.patch(
+        f"/api/response-cases/{case_id}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret", "X-Response-Actor": "CI Analyst"},
+        json={"status": "triaged", "note": "Evidence reviewed by integration test."})
+    assert triaged.status_code == 200 and triaged.json()["status"] == "triaged", triaged.text
+    approved = client.patch(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret", "X-Response-Actor": "Change Approver"},
+        json={"approval_status": "approved", "note": "Synthetic approval for PostgreSQL integration test."})
+    assert approved.status_code == 200, approved.text
+    started = client.patch(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"status": "in_progress", "result_note": "Approved change preparation started."})
+    assert started.status_code == 200, started.text
+    finished = client.patch(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"status": "completed", "result_note": "Synthetic completion recorded."})
+    assert finished.status_code == 200, finished.text
+    note = client.post(
+        f"/api/response-cases/{case_id}/activities",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"note": "Integration test activity entry."})
+    assert note.status_code == 201, note.text
+    case_detail = client.get(f"/api/response-cases/{case_id}")
+    assert case_detail.status_code == 200, case_detail.text
+    assert any(item["activity_type"] == "action_approval_changed" for item in case_detail.json()["activity"])
+    assert any(item["note"] == "Integration test activity entry." for item in case_detail.json()["activity"])
+    cases_summary = client.get("/api/response-cases/summary").json()
+    assert cases_summary["total_cases"] == 1 and cases_summary["by_priority"]["critical"] == 1
+    closed = client.patch(
+        f"/api/response-cases/{case_id}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"status": "closed", "note": "Synthetic case closed after integration coverage."})
+    assert closed.status_code == 200 and closed.json()["status"] == "closed", closed.text
     quality_report = client.get("/api/intelligence/data-quality")
     assert quality_report.status_code == 200, quality_report.text
     assert quality_report.json()["ioc_scoring"]["scored"] >= 0
@@ -255,7 +319,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261231_0009", revision
+    assert revision == "20261231_0010", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -267,6 +331,7 @@ with clean_engine.connect() as connection:
         "external_surface_assets", "external_surface_observations", "external_surface_assessments",
         "external_surface_scope_targets", "org_intel_custom_organizations", "org_intel_custom_countries",
         "intelligence_graph_nodes", "intelligence_graph_edges", "intelligence_graph_snapshots",
+        "response_cases", "response_case_actions", "response_case_activity",
     }
     assert expected <= tables, sorted(expected - tables)
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
