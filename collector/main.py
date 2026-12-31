@@ -1707,6 +1707,13 @@ def evaluate_early_warning():
             Event.collected_at>=cutoff).scalar() or 0)
         high_ioc_count=int(session.query(func.count(IOC.id)).filter(
             IOC.created_at>=cutoff,IOC.reputation_score>=high_ioc_threshold).scalar() or 0)
+        high_epss_count=int(session.query(func.count(func.distinct(func.coalesce(
+            func.nullif(func.upper(Event.external_id), ""), Event.source_key)))).filter(
+            Event.category=="vulnerability",Event.collected_at>=cutoff,Event.epss_score>=0.5).scalar() or 0)
+        public_exploit_count=int(session.query(func.count(func.distinct(func.coalesce(
+            func.nullif(func.upper(Event.external_id), ""), Event.source_key)))).filter(
+            Event.category=="vulnerability",Event.collected_at>=cutoff,
+            Event.source_name.ilike("%exploit-db%")).scalar() or 0)
         campaign_count=int(session.query(func.count(CampaignLifecycleState.hypothesis_id)).filter(
             CampaignLifecycleState.status.in_(["emerging","strengthening"]),
             CampaignLifecycleState.updated_at>=cutoff,
@@ -1729,6 +1736,8 @@ def evaluate_early_warning():
         if "news" in categories:families.add("threat-news")
         if kev_count:families.add("known-exploited-vulnerability")
         if high_ioc_count:families.add("high-reputation-ioc")
+        if high_epss_count:families.add("high-epss-vulnerability")
+        if public_exploit_count:families.add("public-exploit-reference")
         if campaign_count:families.add("campaign")
         if rising_risk_count:families.add("strategic-risk")
         if ioc_sources:families.add("ioc-observation")
@@ -1740,6 +1749,8 @@ def evaluate_early_warning():
             "kev_added_24h":kev_count,
             "critical_vulns_24h":critical_count,
             "high_confidence_iocs_24h":high_ioc_count,
+            "high_epss_vulns_24h":high_epss_count,
+            "public_exploit_refs_24h":public_exploit_count,
             "active_campaigns_24h":campaign_count,
             "rising_risk_entities_24h":rising_risk_count,
             "active_sources_24h":active_sources,
@@ -1876,7 +1887,12 @@ def evaluate_entity_early_warnings():
                 "event_count_24h":len(recent),"baseline_events_daily":round(len(previous)/6.0,2),
                 "kev_added_24h":sum(1 for event in recent if "cisa kev" in (event.source_name or "").casefold()),
                 "critical_vulns_24h":sum(1 for event in recent if event.category=="vulnerability" and (event.cvss_score or 0)>=9),
-                "high_confidence_iocs_24h":high_iocs,"campaigns_24h":campaigns,
+                "high_confidence_iocs_24h":high_iocs,
+                "high_epss_vulns_24h":len({(event.external_id or event.source_key) for event in recent
+                    if event.category=="vulnerability" and event.epss_score is not None and event.epss_score>=0.5}),
+                "public_exploit_refs_24h":len({(event.external_id or event.source_key) for event in recent
+                    if event.category=="vulnerability" and "exploit-db" in (event.source_name or "").casefold()}),
+                "campaigns_24h":campaigns,
                 "active_sources_24h":len(sources),"matched_event_count_7d":len(matched),
                 "matching_ioc_count":len(iocs)
             }
