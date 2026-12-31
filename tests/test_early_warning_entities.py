@@ -44,3 +44,24 @@ def test_entity_warning_ignores_non_finite_metrics_and_strategic_scores():
     )
     assert result["score"] == 0
     assert result["signals"] == []
+
+
+def test_entity_warning_separates_high_epss_from_public_exploit_references():
+    result = assess_entity_warning({
+        "high_epss_vulns_24h": 2,
+        "public_exploit_refs_24h": 1,
+    })
+    signals = {item["key"]: item for item in result["signals"]}
+    assert "high_epss_vulnerabilities" in signals
+    assert "public_exploit_references" in signals
+    assert "does not confirm" in signals["public_exploit_references"]["detail"].lower()
+    assert result["score"] > 0
+
+
+def test_entity_warning_ignores_invalid_epss_and_exploit_metrics():
+    result = assess_entity_warning({
+        "high_epss_vulns_24h": float("inf"),
+        "public_exploit_refs_24h": float("nan"),
+    })
+    assert result["score"] == 0
+    assert result["signals"] == []
