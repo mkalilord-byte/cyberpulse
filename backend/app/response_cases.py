@@ -512,6 +512,18 @@ def update_response_case_action(
             )
     if "status" in changes:
         action.completed_at = now if changes["status"] == "completed" else None
+        if changes["status"] != "completed" and action.verification_status != "not_assessed":
+            previous_verification = action.verification_status
+            action.verification_status = "not_assessed"
+            action.verified_at = None
+            action.verified_by = None
+            action.verification_note = ""
+            _add_activity(
+                db, case.id, "action_verification_reset", actor,
+                note="Verification reset because the completed task was reopened.",
+                action_id=action.id, from_value=previous_verification, to_value="not_assessed",
+                metadata={"action_key": action.action_key},
+            )
     action.updated_at = now
     case.updated_at = now
     db.commit()
