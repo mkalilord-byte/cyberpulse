@@ -15,12 +15,19 @@ type Entity={
 type EntityResponse={items:Entity[];total:number;counts:{entity_type:string;total:number;elevated:number;peak_score:number}[];methodology:string};
 type Trend={
  status:string;direction:string;sample_count:number;history_hours:number;current_score:number|null;
- trend_points_per_hour:number|null;acceleration_points_per_hour:number|null;projected_score:number|null;
+ trend_points_per_hour:number|null;robust_slope_points_per_hour?:number|null;ols_slope_points_per_hour?:number|null;
+ acceleration_points_per_hour:number|null;projected_score:number|null;projection_lower?:number|null;projection_upper?:number|null;
  horizon_hours:number;projection_delta:number|null;confidence:number;coverage:number|null;volatility:number|null;
- signals:{key:string;label:string;detail:string}[];reason?:string;
+ model_agreement?:boolean|null;quality_grade?:string;uncertainty_half_width?:number;method?:string;
+ smoothed_score?:number|null;signals:{key:string;label:string;detail:string}[];reason?:string;
  entity_key?:string;entity_type?:string;entity_name?:string;current_band?:string;
 };
-type PredictiveResponse={global:Trend;entities:Trend[];entity_count:number;horizon_hours:number;methodology:string};
+type PredictiveResponse={
+ global:Trend;entities:Trend[];entity_count:number;horizon_hours:number;methodology:string;
+ top_drivers:{key:string;label:string;assessment_persistence:number;latest_detail:string|null;latest_at:string|null;latest_points:number|null}[];
+ latest_context:{score:number|null;band:string;confidence:number;coverage:number;baseline_mature:boolean;metrics:Record<string,number>;signals:Signal[];assessed_at:string|null};
+ vulnerability_outlook:{series:{day:string;vulnerability_records:number;high_epss_records:number;kev_records:number;public_exploit_records:number}[];records_24h:number;high_epss_24h:number;kev_24h:number;public_exploit_24h:number;records_previous_6d:number;methodology:string};
+};
 
 const metricLabels:Record<string,string>={
  event_count_24h:'Events collected · 24h',baseline_events_daily:'Prior daily event baseline',
@@ -39,21 +46,25 @@ export default function EarlyWarningCenter(){
  const [prediction,setPrediction]=useState<PredictiveResponse|null>(null);
  const [entityType,setEntityType]=useState('all');
  const [search,setSearch]=useState('');
+ const [horizon,setHorizon]=useState('24');
  const [error,setError]=useState('');
  const [loading,setLoading]=useState(true);
  const load=async()=>{
   try{
-   const [globalResponse,entityResponse]=await Promise.all([
+   const [globalResponse,entityResponse,predictiveResponse]=await Promise.all([
     fetch('/api/fusion/early-warning?limit=48'),
-    fetch('/api/fusion/early-warning/entities?limit=300')
+    fetch('/api/fusion/early-warning/entities?limit=300'),
+    fetch('/api/fusion/predictive-v2?horizon_hours='+encodeURIComponent(horizon)+'&entity_limit=50')
    ]);
-   if(!globalResponse.ok||!entityResponse.ok)throw new Error('API unavailable');
-   const [globalPayload,entityPayload]=await Promise.all([globalResponse.json(),entityResponse.json()]);
-   setData(globalPayload);setEntities(entityPayload);setError('');
+   if(!globalResponse.ok||!entityResponse.ok||!predictiveResponse.ok)throw new Error('API unavailable');
+   const [globalPayload,entityPayload,predictivePayload]=await Promise.all([
+    globalResponse.json(),entityResponse.json(),predictiveResponse.json()
+   ]);
+   setData(globalPayload);setEntities(entityPayload);setPrediction(predictivePayload);setError('');
   }catch{setError('Early Warning API non disponibile. Verificare il collector e la creazione delle tabelle dopo il deploy.')}
   finally{setLoading(false)}
  };
- useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[]);
+ useEffect(()=>{load();const timer=setInterval(load,60000);return()=>clearInterval(timer)},[horizon]);
  const latest=data?.latest;
  const history=data?.items||[];
  const metrics=latest?.metrics||{};
@@ -102,23 +113,37 @@ export default function EarlyWarningCenter(){
      </div>
     </div>
     <div className="intelBlock predictiveThreatBlock">
-     <div className="intelHeading"><div><h4>Predictive Threat Intelligence · 24h outlook</h4><p>Temporal extrapolation of observed early-warning index history.</p></div><span>{prediction?.global.status==='available'?'TREND AVAILABLE':'HISTORY REQUIRED'}</span></div>
+     <div className="intelHeading predictiveHeading"><div><h4>Predictive Threat Intelligence · {horizon}h outlook</h4><p>Robust trend ensemble on the observed early-warning index.</p></div><div className="predictiveActions"><select aria-label="Projection horizon" value={horizon} onChange={event=>setHorizon(event.target.value)}><option value="6">6 hours</option><option value="24">24 hours</option><option value="72">72 hours</option><option value="168">7 days</option></select><span>{prediction?.global.status==='available'?'TREND AVAILABLE':'HISTORY REQUIRED'}</span></div></div>
      {!prediction||prediction.global.status!=='available'?
       <p className="intelEmpty">{prediction?.global.reason||'Predictive trend is not yet available. At least three assessments spanning two hours are required; missing history is not treated as low risk.'}</p>:
       <>
        <div className="predictiveHero">
         <div><small>OBSERVED INDEX</small><b>{prediction.global.current_score?.toFixed(1)??'—'}</b></div>
-        <div><small>24H PROJECTED INDEX</small><b>{prediction.global.projected_score?.toFixed(1)??'—'}</b></div>
+        <div><small>{horizon}H PROJECTED INDEX</small><b>{prediction.global.projected_score?.toFixed(1)??'—'}</b><small className="predictiveRange">Range {prediction.global.projection_lower?.toFixed(1)??'—'}–{prediction.global.projection_upper?.toFixed(1)??'—'}</small></div>
         <div><small>TREND</small><b className={'trend-'+prediction.global.direction}>{prediction.global.direction.toUpperCase()}</b></div>
-        <div><small>MODEL CONFIDENCE*</small><b>{prediction.global.confidence.toFixed(0)}%</b></div>
+        <div><small>MODEL CONFIDENCE*</small><b>{prediction.global.confidence.toFixed(0)}%</b><small className="predictiveRange">Quality {prediction.global.quality_grade||'—'}</small></div>
        </div>
        <div className="earlyWarningMetrics">
         <div><span>Observed trend</span><b>{prediction.global.trend_points_per_hour?.toFixed(3)??'—'} points/hour</b></div>
         <div><span>Projection delta</span><b>{prediction.global.projection_delta!==null?(prediction.global.projection_delta>0?'+':'')+prediction.global.projection_delta.toFixed(1):'—'}</b></div>
         <div><span>History window</span><b>{prediction.global.history_hours.toFixed(1)} hours · {prediction.global.sample_count} samples</b></div>
         <div><span>Historical volatility</span><b>{prediction.global.volatility?.toFixed(2)??'—'}</b></div>
+        <div><span>Robust / OLS agreement</span><b>{prediction.global.model_agreement===undefined?'—':prediction.global.model_agreement?'Aligned':'Disagreement'}</b></div>
+        <div><span>Smoothed observed index</span><b>{prediction.global.smoothed_score?.toFixed(1)??'—'}</b></div>
        </div>
        {prediction.global.signals.length>0&&<div className="earlyWarningSignals">{prediction.global.signals.map(signal=><article key={signal.key}><b>{signal.label}</b><p>{signal.detail}</p></article>)}</div>}
+       {prediction.top_drivers.length>0&&<div className="predictiveDrivers"><b>Persistent warning drivers · recent assessments</b><div>{prediction.top_drivers.slice(0,6).map(driver=><article key={driver.key}><span>{driver.label}</span><strong>{driver.assessment_persistence} cycles</strong><small>{driver.latest_detail||'No detail supplied'}</small></article>)}</div></div>}
+       <div className="predictiveVulnerability">
+        <b>Vulnerability trajectory · 14 days</b>
+        <div className="predictiveVulnerabilityStats">
+         <span>{prediction.vulnerability_outlook.records_24h} new CVE records · 24h</span>
+         <span>{prediction.vulnerability_outlook.high_epss_24h} EPSS ≥ 0.5</span>
+         <span>{prediction.vulnerability_outlook.kev_24h} CISA KEV</span>
+         <span>{prediction.vulnerability_outlook.public_exploit_24h} public exploit references</span>
+        </div>
+        <div className="predictiveVulnerabilitySeries">{prediction.vulnerability_outlook.series.map(day=><div key={day.day} title={new Date(day.day).toLocaleDateString()+' · '+day.vulnerability_records+' vulnerabilities · '+day.high_epss_records+' high EPSS · '+day.kev_records+' KEV · '+day.public_exploit_records+' exploit refs'}><span>{new Date(day.day).toLocaleDateString(undefined,{month:'numeric',day:'numeric'})}</span><i><b style={{width:Math.max(2,Math.min(100,day.vulnerability_records/Math.max(1,...prediction.vulnerability_outlook.series.map(x=>x.vulnerability_records))*100))+'%'}}/></i><small>{day.vulnerability_records}</small></div>)}</div>
+        <small>{prediction.vulnerability_outlook.methodology}</small>
+       </div>
        <div className="predictiveEntities"><b>Entity-level projected movement</b>
         {prediction.entities.filter(item=>item.status==='available').slice(0,8).map(item=><div key={item.entity_key}>
          <span>{item.entity_name} <small>{item.entity_type}</small></span>
