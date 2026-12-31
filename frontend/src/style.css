@@ -1291,3 +1291,13 @@ html[data-theme="light"] .actorIntelToolbar select{background:#fff;border-color:
 html[data-theme="light"] .actorIntelRelationGroup{background:#f8fafc;border-color:#d9e1eb}
 @media(max-width:980px){.actorIntelLayout{grid-template-columns:1fr}.actorIntelList{max-height:420px}.actorIntelToolbar{grid-template-columns:1fr 200px auto}}
 @media(max-width:650px){.actorIntelToolbar{grid-template-columns:1fr}.actorIntelMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.actorIntelProfileHead{flex-direction:column}}
+
+
+.actorIntelStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.actorIntelStats>div{display:flex;flex-direction:column;gap:6px;padding:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.actorIntelStats>div b{font:600 21px 'DM Mono',monospace}
+.actorIntelStats>div span{color:var(--muted);font-size:9px;letter-spacing:.07em}
+.actorIntelHeadActions{display:flex;align-items:center;gap:12px}
+.actorIntelHeadActions button{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--accent);font:inherit;font-size:10px;cursor:pointer}
+html[data-theme="light"] .actorIntelStats>div{background:#fff;border-color:#d9e1eb}
+@media(max-width:650px){.actorIntelStats{grid-template-columns:repeat(2,minmax(0,1fr))}.actorIntelHeadActions{flex-wrap:wrap}}
