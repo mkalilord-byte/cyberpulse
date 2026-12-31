@@ -180,7 +180,7 @@ export default function ResponseOrchestration(){
         <label>Outcome / evidence note<input key={action.id+'-note-'+action.result_note} defaultValue={action.result_note} placeholder="Record the outcome or evidence" disabled={busy||!writeToken.trim()} onBlur={e=>{if(e.target.value!==action.result_note)void updateAction(action,{result_note:e.target.value})}}/></label>
        </div>
        {action.result_note&&<small className="responseResultNote">{'Outcome: '+action.result_note}</small>}
-       {action.status==='completed'&&<div className="responseVerification">
+       {action.status==='completed'&&['remediation','containment'].includes(action.category)&&<div className="responseVerification">
         <div><b>{'OUTCOME VERIFICATION: '+human(action.verification_status).toUpperCase()}</b>
          {action.verified_at&&<small>{'Recorded by '+(action.verified_by||'operator')+' · '+date(action.verified_at)}</small>}
         </div>
