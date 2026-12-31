@@ -13,6 +13,7 @@ from .models import Event, IOC, AttackObject, AttackRelationship, IntelligenceCo
 from .campaign_attribution import assess_attribution_confidence
 from .campaign_evidence import assess_campaign_evidence, actor_context_by_cluster
 from .predictive_intel import analyze_trend
+from .predictive_intel_v2 import analyze_trend_v2
 
 router = APIRouter(prefix="/api/fusion", tags=["threat-intelligence-fusion"])
 CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
@@ -801,6 +802,172 @@ def fusion_predictive_intelligence(
             "Trend direction and acceleration describe observed index movement; projected scores "
             "are scenario indicators, not incident probabilities, confirmed attacks or attribution. "
             "Insufficient history is explicitly unassessed."
+        ),
+    }
+
+
+
+@router.get("/predictive-v2")
+def fusion_predictive_intelligence_v2(
+    horizon_hours: float = Query(24, ge=1, le=168),
+    entity_limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Robust index outlook with model diagnostics, persisted signal drivers and vulnerability trajectory."""
+    now = datetime.now(timezone.utc)
+    rows = db.execute(text("""
+        SELECT created_at, score, coverage, band, confidence, metrics, signals, baseline_mature
+        FROM early_warning_snapshots
+        ORDER BY created_at DESC LIMIT 48
+    """)).mappings().all()
+    global_samples = [
+        {"at": row["created_at"], "score": row["score"], "coverage": row["coverage"]}
+        for row in reversed(rows)
+    ]
+    global_trend = analyze_trend_v2(global_samples, horizon_hours=horizon_hours)
+
+    def decode(value, fallback):
+        if isinstance(value, (dict, list)):
+            return value
+        try:
+            result = json.loads(value or "")
+            return result if isinstance(result, type(fallback)) else fallback
+        except (TypeError, ValueError):
+            return fallback
+
+    latest_row = rows[0] if rows else None
+    latest_metrics = decode(latest_row["metrics"], {}) if latest_row else {}
+    latest_signals = decode(latest_row["signals"], []) if latest_row else []
+    recent_drivers = {}
+    cutoff = now - timedelta(hours=24)
+    for row in rows:
+        stamp = row["created_at"]
+        if stamp is None:
+            continue
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        if stamp.astimezone(timezone.utc) < cutoff:
+            continue
+        for signal in decode(row["signals"], []):
+            if not isinstance(signal, dict) or not signal.get("key"):
+                continue
+            key = str(signal["key"])
+            item = recent_drivers.setdefault(key, {
+                "key": key, "label": signal.get("label") or key,
+                "assessment_persistence": 0, "latest_detail": None,
+                "latest_at": None, "latest_points": None,
+            })
+            item["assessment_persistence"] += 1
+            if item["latest_at"] is None or stamp.isoformat() >= item["latest_at"]:
+                item["latest_at"] = stamp.isoformat()
+                item["latest_detail"] = signal.get("detail")
+                item["latest_points"] = signal.get("points")
+    top_drivers = sorted(recent_drivers.values(), key=lambda item: (
+        item["assessment_persistence"], item["latest_points"] or 0
+    ), reverse=True)[:12]
+
+    entity_rows = db.execute(text("""
+        SELECT entity_key, entity_type, entity_name, score, band, confidence,
+               coverage, strategic_score, strategic_delta, metrics, signals, history, updated_at
+        FROM early_warning_entity_states
+        ORDER BY score DESC, ABS(COALESCE(strategic_delta,0)) DESC, updated_at DESC
+        LIMIT :limit
+    """), {"limit": entity_limit}).mappings().all()
+    entity_trends = []
+    for row in entity_rows:
+        history = decode(row["history"], [])
+        trend = analyze_trend_v2(history, horizon_hours=horizon_hours)
+        trend.update({
+            "entity_key": row["entity_key"], "entity_type": row["entity_type"],
+            "entity_name": row["entity_name"], "current_band": row["band"],
+            "current_confidence": row["confidence"],
+            "strategic_score": row["strategic_score"],
+            "strategic_delta": row["strategic_delta"],
+            "updated_at": _iso(row["updated_at"]),
+            "latest_signals": decode(row["signals"], []),
+            "latest_metrics": decode(row["metrics"], {}),
+        })
+        entity_trends.append(trend)
+    entity_trends.sort(key=lambda item: (
+        item.get("status") == "available",
+        item.get("direction") == "rising",
+        item.get("projected_score") if item.get("projected_score") is not None else -1,
+        item.get("confidence") or 0,
+    ), reverse=True)
+
+    daily_rows = db.execute(text("""
+        WITH cve_days AS (
+            SELECT date_trunc('day', collected_at) AS day,
+                   COALESCE(NULLIF(upper(external_id), ''), source_key) AS cve_key,
+                   MAX(CASE WHEN epss_score >= 0.5 THEN 1 ELSE 0 END) AS high_epss,
+                   MAX(CASE WHEN lower(source_name) LIKE '%cisa kev%' THEN 1 ELSE 0 END) AS in_kev,
+                   MAX(CASE WHEN lower(source_name) LIKE '%exploit-db%' THEN 1 ELSE 0 END) AS public_exploit
+            FROM events
+            WHERE category='vulnerability'
+              AND collected_at >= NOW() - INTERVAL '14 days'
+            GROUP BY date_trunc('day', collected_at),
+                     COALESCE(NULLIF(upper(external_id), ''), source_key)
+        )
+        SELECT day, COUNT(*) AS vulnerability_records,
+               SUM(high_epss) AS high_epss_records,
+               SUM(in_kev) AS kev_records,
+               SUM(public_exploit) AS public_exploit_records
+        FROM cve_days GROUP BY day ORDER BY day
+    """)).mappings().all()
+    vulnerability_series = [{
+        "day": _iso(row["day"]),
+        "vulnerability_records": int(row["vulnerability_records"] or 0),
+        "high_epss_records": int(row["high_epss_records"] or 0),
+        "kev_records": int(row["kev_records"] or 0),
+        "public_exploit_records": int(row["public_exploit_records"] or 0),
+    } for row in daily_rows]
+
+    vulnerability_summary = db.execute(text("""
+        SELECT
+          COUNT(DISTINCT COALESCE(NULLIF(upper(external_id), ''), source_key))
+            FILTER (WHERE collected_at >= NOW() - INTERVAL '24 hours') AS records_24h,
+          COUNT(DISTINCT COALESCE(NULLIF(upper(external_id), ''), source_key))
+            FILTER (WHERE collected_at >= NOW() - INTERVAL '24 hours' AND epss_score >= 0.5) AS high_epss_24h,
+          COUNT(DISTINCT COALESCE(NULLIF(upper(external_id), ''), source_key))
+            FILTER (WHERE collected_at >= NOW() - INTERVAL '24 hours' AND lower(source_name) LIKE '%cisa kev%') AS kev_24h,
+          COUNT(DISTINCT COALESCE(NULLIF(upper(external_id), ''), source_key))
+            FILTER (WHERE collected_at >= NOW() - INTERVAL '24 hours' AND lower(source_name) LIKE '%exploit-db%') AS public_exploit_24h,
+          COUNT(DISTINCT COALESCE(NULLIF(upper(external_id), ''), source_key))
+            FILTER (WHERE collected_at >= NOW() - INTERVAL '7 days' AND collected_at < NOW() - INTERVAL '24 hours') AS records_previous_6d
+        FROM events WHERE category='vulnerability'
+          AND collected_at >= NOW() - INTERVAL '7 days'
+    """)).mappings().first() or {}
+    vulnerability_outlook = {
+        "series": vulnerability_series,
+        "records_24h": int(vulnerability_summary.get("records_24h") or 0),
+        "high_epss_24h": int(vulnerability_summary.get("high_epss_24h") or 0),
+        "kev_24h": int(vulnerability_summary.get("kev_24h") or 0),
+        "public_exploit_24h": int(vulnerability_summary.get("public_exploit_24h") or 0),
+        "records_previous_6d": int(vulnerability_summary.get("records_previous_6d") or 0),
+        "methodology": "Distinct vulnerability identifiers from the local collected event corpus. EPSS >= 0.5, CISA KEV membership and Exploit-DB public references are separate signals. A public exploit reference is not confirmation of exploitation.",
+    }
+    return {
+        "generated_at": now.isoformat(),
+        "global": global_trend,
+        "entities": entity_trends,
+        "entity_count": len(entity_trends),
+        "horizon_hours": horizon_hours,
+        "top_drivers": top_drivers,
+        "latest_context": {
+            "score": latest_row["score"] if latest_row else None,
+            "band": latest_row["band"] if latest_row else "unassessed",
+            "confidence": latest_row["confidence"] if latest_row else 0,
+            "coverage": latest_row["coverage"] if latest_row else 0,
+            "baseline_mature": latest_row["baseline_mature"] if latest_row else False,
+            "metrics": latest_metrics, "signals": latest_signals,
+            "assessed_at": _iso(latest_row["created_at"]) if latest_row else None,
+        },
+        "vulnerability_outlook": vulnerability_outlook,
+        "methodology": (
+            "Robust Theil-Sen pairwise slope blended with OLS direction and an EWMA-smoothed latest level. "
+            "Lower/upper values are heuristic dispersion bounds, not statistically calibrated confidence intervals. "
+            "Entity outlook uses persisted entity history. No model output is an incident probability, exploitation forecast, "
+            "confirmed attack, compromise finding or actor attribution."
         ),
     }
 
