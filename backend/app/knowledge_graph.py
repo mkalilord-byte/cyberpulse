@@ -113,6 +113,7 @@ def build_graph(db):
                     edge(aid, ioc_nodes[ioc["id"]], "same_observed_indicator", min(row["confidence"], ioc["confidence"] or 50),
                          {"source": "External surface + IOC exact value match", "asset_id": row["id"]})
     now = datetime.now(timezone.utc)
+    db.execute(text("UPDATE intelligence_graph_nodes SET active=FALSE"))
     for item in nodes.values():
         db.execute(text("""INSERT INTO intelligence_graph_nodes(id,node_type,label,external_id,attributes_json)
             VALUES(:id,:type,:label,:external_id,:attrs)
@@ -120,14 +121,13 @@ def build_graph(db):
             attributes_json=EXCLUDED.attributes_json,last_seen=now(),active=TRUE"""),
             {"id": item["id"], "type": item["type"], "label": item["label"],
              "external_id": item["external_id"], "attrs": _json(item["attributes"])})
-    db.execute(text("UPDATE intelligence_graph_nodes SET active=FALSE WHERE id <> ALL(:ids)"), {"ids": list(nodes) or ["__none__"]})
+    db.execute(text("UPDATE intelligence_graph_edges SET active=FALSE"))
     for item in edges.values():
         db.execute(text("""INSERT INTO intelligence_graph_edges(id,source_id,target_id,relationship,confidence,evidence_json)
             VALUES(:id,:source,:target,:relationship,:confidence,:evidence)
             ON CONFLICT(id) DO UPDATE SET confidence=EXCLUDED.confidence,evidence_json=EXCLUDED.evidence_json,last_seen=now(),active=TRUE"""),
             {"id": item["id"], "source": item["source"], "target": item["target"],
              "relationship": item["relationship"], "confidence": item["confidence"], "evidence": _json(item["evidence"])})
-    db.execute(text("UPDATE intelligence_graph_edges SET active=FALSE WHERE id <> ALL(:ids)"), {"ids": list(edges) or ["__none__"]})
     db.execute(text("""INSERT INTO intelligence_graph_snapshots(node_count,edge_count,source_counts_json)
         VALUES(:nodes,:edges,:sources)"""), {"nodes": len(nodes), "edges": len(edges),
         "sources": _json({"iocs":len(iocs),"events":len(events),"attack_objects":len(attacks),"attack_relationships":len(relationships),"assets":len(assets),"correlations":len(correlations)})})
