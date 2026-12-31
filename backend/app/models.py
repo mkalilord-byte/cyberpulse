@@ -260,6 +260,10 @@ class ResponseCaseAction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_status: Mapped[str] = mapped_column(String(24), default="not_assessed", index=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    verification_note: Mapped[str] = mapped_column(Text, default="")
     __table_args__ = (UniqueConstraint("case_id", "action_key", name="uq_response_case_action_key"),)
 
 
@@ -275,6 +279,28 @@ class ResponseCaseActivity(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
+class RiskPostureSnapshot(Base):
+    __tablename__ = "risk_posture_snapshots"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    scope_key: Mapped[str] = mapped_column(String(160), default="*", index=True)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    exposure_risk_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    coverage_percent: Mapped[float] = mapped_column(Float, default=0)
+    asset_count: Mapped[int] = mapped_column(Integer, default=0)
+    assessed_asset_count: Mapped[int] = mapped_column(Integer, default=0)
+    critical_assets: Mapped[int] = mapped_column(Integer, default=0)
+    high_assets: Mapped[int] = mapped_column(Integer, default=0)
+    open_cases: Mapped[int] = mapped_column(Integer, default=0)
+    overdue_cases: Mapped[int] = mapped_column(Integer, default=0)
+    planned_actions: Mapped[int] = mapped_column(Integer, default=0)
+    completed_actions: Mapped[int] = mapped_column(Integer, default=0)
+    verified_actions: Mapped[int] = mapped_column(Integer, default=0)
+    ineffective_actions: Mapped[int] = mapped_column(Integer, default=0)
+    awaiting_verification: Mapped[int] = mapped_column(Integer, default=0)
+    data_json: Mapped[str] = mapped_column(Text, default="{}")
+    fingerprint: Mapped[str] = mapped_column(String(64), unique=True, index=True)
 
 
 class CollectorRuntime(Base):
