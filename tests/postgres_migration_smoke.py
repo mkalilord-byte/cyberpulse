@@ -93,8 +93,12 @@ with TestClient(app) as client:
             asset_key="ci:domain:example.org", organization="CI Org", root_domain="example.org",
             asset_type="domain", asset_value="example.org", source_name="RDAP",
             source_url="https://rdap.org/domain/example.org", first_seen=now, last_seen=now,
-            status="active", confidence=90, metadata_json='{"registrar":"CI","vulnerabilities":["CVE-2026-99999"]}')
+            status="active", confidence=90, metadata_json='{"registrar":"CI"}')
         db.add(surface_asset)
+        db.add(models.IOC(
+            ioc_value="example.org", ioc_type="domain", source_name="CI response feed",
+            threat_type="testing", confidence=95, reputation_score=96, confidence_score=95,
+            first_seen=now, last_seen=now, reference="https://example.invalid/response-ioc"))
         db.flush()
         db.add(models.ExternalSurfaceObservation(asset_id=surface_asset.id, observed_at=now,
             source_name="RDAP", observation_type="rdap_domain_registration", fingerprint="a"*64,
@@ -148,8 +152,8 @@ with TestClient(app) as client:
     response_case = created_response_case.json()
     assert response_case["status"] == "open"
     assert response_case["priority"] == "critical"
-    assert any(item["action_key"] == "validate-cve-applicability" for item in response_case["actions"])
-    remediation = next(item for item in response_case["actions"] if item["action_key"] == "prepare-remediation-change")
+    assert any(item["action_key"] == "validate-ioc-overlap" for item in response_case["actions"])
+    remediation = next(item for item in response_case["actions"] if item["action_key"] == "prepare-containment-review")
     assert remediation["requires_approval"] is True and remediation["approval_status"] == "pending"
     case_id = response_case["id"]
     blocked_action = client.patch(
