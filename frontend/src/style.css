@@ -1301,3 +1301,31 @@ html[data-theme="light"] .actorIntelRelationGroup{background:#f8fafc;border-colo
 .actorIntelHeadActions button{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--accent);font:inherit;font-size:10px;cursor:pointer}
 html[data-theme="light"] .actorIntelStats>div{background:#fff;border-color:#d9e1eb}
 @media(max-width:650px){.actorIntelStats{grid-template-columns:repeat(2,minmax(0,1fr))}.actorIntelHeadActions{flex-wrap:wrap}}
+
+
+/* Phase 15 – robust predictive early-warning outlook */
+.predictiveHeading{align-items:flex-start;gap:12px}
+.predictiveActions{display:flex;align-items:center;gap:10px;flex:none}
+.predictiveActions select{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:10px}
+.predictiveRange{display:block!important;margin-top:4px;color:var(--muted);font-size:9px!important;font-weight:400}
+.predictiveDrivers,.predictiveVulnerability{margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:9px;background:rgba(125,150,175,.045)}
+.predictiveDrivers> b,.predictiveVulnerability> b{display:block;margin-bottom:10px;font-size:11px}
+.predictiveDrivers>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.predictiveDrivers article{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--panel)}
+.predictiveDrivers article>span{font-size:10px;font-weight:600}
+.predictiveDrivers article>strong{font:600 10px 'DM Mono',monospace;color:var(--accent)}
+.predictiveDrivers article>small{font-size:9px;line-height:1.45;color:var(--muted)}
+.predictiveVulnerabilityStats{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.predictiveVulnerabilityStats span{padding:6px 8px;border:1px solid var(--line);border-radius:6px;color:var(--muted);font-size:9px}
+.predictiveVulnerabilitySeries{display:flex;flex-direction:column;gap:7px;margin:10px 0}
+.predictiveVulnerabilitySeries>div{display:grid;grid-template-columns:44px minmax(0,1fr) 28px;gap:8px;align-items:center}
+.predictiveVulnerabilitySeries>div>span,.predictiveVulnerabilitySeries>div>small{font:9px 'DM Mono',monospace;color:var(--muted)}
+.predictiveVulnerabilitySeries>div>small{text-align:right}
+.predictiveVulnerabilitySeries i{display:block;height:7px;overflow:hidden;border-radius:8px;background:rgba(125,150,175,.15)}
+.predictiveVulnerabilitySeries i b{display:block;height:100%;border-radius:8px;background:var(--accent)}
+.predictiveVulnerability>small{display:block;color:var(--muted);font-size:9px;line-height:1.5}
+html[data-theme="light"] .predictiveActions select,
+html[data-theme="light"] .predictiveDrivers article,
+html[data-theme="light"] .predictiveDrivers,
+html[data-theme="light"] .predictiveVulnerability{background:#fff;border-color:#d9e1eb;color:#172638}
+@media(max-width:680px){.predictiveHeading{flex-direction:column}.predictiveActions{width:100%;justify-content:space-between}.predictiveDrivers>div{grid-template-columns:1fr}}

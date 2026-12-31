@@ -61,6 +61,8 @@ def assess_entity_warning(metrics, strategic_score=None, strategic_delta=None):
     kev = number("kev_added_24h")
     critical = number("critical_vulns_24h")
     iocs = number("high_confidence_iocs_24h")
+    high_epss = number("high_epss_vulns_24h")
+    public_exploits = number("public_exploit_refs_24h")
     campaigns = number("campaigns_24h")
     sources = number("active_sources_24h")
     signals = []
@@ -80,6 +82,16 @@ def assess_entity_warning(metrics, strategic_score=None, strategic_delta=None):
         score += points
         signals.append({"key":"critical_vulnerability","label":"Critical vulnerability evidence","points":round(points,1),
                         "detail":f"{critical:.0f} newly collected CVSS ≥ 9 vulnerability records mention this entity."})
+    if high_epss >= 1:
+        points = min(12.0, 7.0 + (high_epss - 1) * 1.5)
+        score += points
+        signals.append({"key":"high_epss_vulnerabilities","label":"High EPSS vulnerability evidence","points":round(points,1),
+                        "detail":f"{high_epss:.0f} distinct vulnerability identifiers have EPSS ≥ 0.5 and explicitly mention this entity."})
+    if public_exploits >= 1:
+        points = min(10.0, 5.0 + (public_exploits - 1) * 1.0)
+        score += points
+        signals.append({"key":"public_exploit_references","label":"Public exploit references","points":round(points,1),
+                        "detail":f"{public_exploits:.0f} entity-matched vulnerability identifiers have public Exploit-DB references; this does not confirm exploitation in the wild."})
     if iocs >= 2:
         points = min(16.0, 8.0 + (iocs - 2) * 2.0)
         score += points
@@ -116,4 +128,4 @@ def assess_entity_warning(metrics, strategic_score=None, strategic_delta=None):
     coverage = round(min(100.0, min(sources, 5) * 12.0 + min(families, 5) * 8.0), 1)
     return {"score":score,"band":band,"confidence":confidence,"coverage":coverage,
             "signals":signals,"alert_eligible":score >= 65 and confidence >= 50 and len(signals) >= 2,
-            "method_version":"entity-warning-v1"}
+            "method_version":"entity-warning-v2"}
