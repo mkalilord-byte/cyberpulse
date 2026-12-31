@@ -168,7 +168,7 @@ with TestClient(app) as client:
     missing_resolution_note = client.patch(
         f"/api/response-cases/{case_id}",
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
-        json={"status": "accepted_risk"})
+        json={"status": "closed"})
     assert missing_resolution_note.status_code == 422, missing_resolution_note.text
     triaged = client.patch(
         f"/api/response-cases/{case_id}",
