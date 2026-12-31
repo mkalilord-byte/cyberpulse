@@ -26,15 +26,11 @@ export default function RiskPostureCenter(){
  }
  useEffect(()=>{
   let active=true;
-  const refresh=async()=>{try{await load('');if(active)setError('')}catch(e){if(active)setError(e instanceof Error?e.message:'Unable to load risk posture')}finally{if(active)setLoading(false)}};
+  const refresh=async()=>{try{await load(scope);if(active)setError('')}catch(e){if(active)setError(e instanceof Error?e.message:'Unable to load risk posture')}finally{if(active)setLoading(false)}};
   void refresh();const timer=window.setInterval(()=>void refresh(),60000);
   return()=>{active=false;window.clearInterval(timer)};
- },[]);
- useEffect(()=>{
-  if(!scope)return;
-  void load(scope).catch(e=>setError(e instanceof Error?e.message:'Unable to load organization history'));
  },[scope]);
- const latest=summary?.latest;
+ const latest=scope?(summary?.organizations.find(item=>item.scope===scope)||null):summary?.latest;
  return <section className="riskPostureWorkspace">
   <div className="toolbar"><div><h3>Continuous Risk Posture & Remediation Effectiveness</h3><p>Collector-cycle snapshots, comparable exposure trends and independently verified remediation outcomes.</p></div><span className="correlationTotal">CONTINUOUS MEASUREMENT</span></div>
   {error&&<div className="error">{error}</div>}
