@@ -309,7 +309,7 @@ def intelligence_analyst(query: str = Query(..., min_length=3, max_length=200),
                 analysis=generated
                 model_used=model
         except Exception as exc:
-            analysis += " Il modello AI non è raggiungibile; viene restituita la sintesi basata sulle evidenze. Dettaglio tecnico: "+str(exc)[:240]
+            analysis += " Il modello AI non è raggiungibile; viene restituita la sintesi basata sulle evidenze. I dettagli tecnici sono disponibili esclusivamente nei log operativi protetti."
     return {"query":term,"analysis":analysis,"method":"openai-compatible" if model_used else "evidence-only",
         "model":model_used,"evidence":evidence,
         "caveats":["Le correlazioni e i punteggi sono indicatori euristici, non probabilità.",
