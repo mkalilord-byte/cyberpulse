@@ -32,7 +32,8 @@ type PredictiveResponse={
 const metricLabels:Record<string,string>={
  event_count_24h:'Events collected · 24h',baseline_events_daily:'Prior daily event baseline',
  kev_added_24h:'New CISA KEV entries',critical_vulns_24h:'New critical vulnerabilities',
- high_confidence_iocs_24h:'New high-reputation IOCs',active_campaigns_24h:'Emerging / strengthening campaigns',
+ high_confidence_iocs_24h:'New high-reputation IOCs',high_epss_vulns_24h:'New vulnerabilities with EPSS ≥ 0.5',
+ public_exploit_refs_24h:'New public exploit references',active_campaigns_24h:'Emerging / strengthening campaigns',
  rising_risk_entities_24h:'Entities with rising strategic risk',active_sources_24h:'Distinct active sources',
  signal_families_24h:'Independent signal families',
 };
