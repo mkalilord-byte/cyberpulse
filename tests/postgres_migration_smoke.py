@@ -255,7 +255,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261230_0008", revision
+    assert revision == "20261231_0009", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -266,6 +266,7 @@ with clean_engine.connect() as connection:
         "watchlists", "watchlist_items", "watchlist_alerts",
         "external_surface_assets", "external_surface_observations", "external_surface_assessments",
         "external_surface_scope_targets", "org_intel_custom_organizations", "org_intel_custom_countries",
+        "intelligence_graph_nodes", "intelligence_graph_edges", "intelligence_graph_snapshots",
     }
     assert expected <= tables, sorted(expected - tables)
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
