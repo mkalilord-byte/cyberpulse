@@ -108,7 +108,6 @@ def build_graph(db):
             row["asset_value"], row["asset_type"], organization=row["organization"],
             source=row["source_name"], source_url=row["source_url"])
         if row["asset_type"] in {"domain","subdomain","ip"}:
-            match = next((v for k,v in ioc_nodes.items() if False), None)
             for ioc in iocs:
                 if ioc["ioc_value"].casefold() == row["asset_value"].casefold():
                     edge(aid, ioc_nodes[ioc["id"]], "same_observed_indicator", min(row["confidence"], ioc["confidence"] or 50),
@@ -152,7 +151,7 @@ def get_graph(q: str = Query("", max_length=240), limit: int = Query(1200, ge=1,
                 linked.update([item["source"], item["target"]])
         nodes = {key:value for key,value in nodes.items() if key in linked}
         edges = {key:value for key,value in edges.items() if item_in_nodes(value, linked)}
-    node_list = list(nodes.values())[:limit]
+    node_list = [{**value, **value.get("attributes", {})} for value in list(nodes.values())[:limit]]
     allowed = {item["id"] for item in node_list}
     edge_list = [item for item in edges.values() if item["source"] in allowed and item["target"] in allowed][:limit*4]
     return {"nodes": node_list, "edges": edge_list, "total_nodes": len(nodes), "total_edges": len(edges),
