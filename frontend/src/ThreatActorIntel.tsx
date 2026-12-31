@@ -34,6 +34,7 @@ export default function ThreatActorIntel({onOpenGraph}:{onOpenGraph:(query:strin
  const [query,setQuery]=useState('');
  const [level,setLevel]=useState('all');
  const [busy,setBusy]=useState(true),[detailBusy,setDetailBusy]=useState(false),[error,setError]=useState('');
+ const [visibleCount,setVisibleCount]=useState(15);
  async function load(){
   setBusy(true);setError('');
   try{
@@ -47,7 +48,7 @@ export default function ThreatActorIntel({onOpenGraph}:{onOpenGraph:(query:strin
   }catch(e){setError(e instanceof Error?e.message:'Unable to load actor intelligence')}
   finally{setBusy(false)}
  }
- useEffect(()=>{void load()},[level]);
+ useEffect(()=>{setVisibleCount(15);void load()},[level]);
  async function search(){await load()}
  async function openActor(actor:ActorSummary){
   setDetailBusy(true);setError('');
@@ -78,13 +79,14 @@ export default function ThreatActorIntel({onOpenGraph}:{onOpenGraph:(query:strin
   {error&&<div className="error">{error}</div>}
   {busy?<div className="empty">Loading threat actor profiles…</div>:<div className="actorIntelLayout">
    <div className="actorIntelList">
-    <div className="surfaceListHeader"><b>ATT&CK intrusion sets</b><span>{actors.length} shown</span></div>
+    <div className="surfaceListHeader"><b>ATT&CK intrusion sets</b><span>{Math.min(visibleCount,actors.length)} of {actors.length} shown</span></div>
     {actors.length===0?<div className="empty">No actor profiles match the selected search or review level. The ATT&CK actor dataset may not yet be populated.</div>:actors.map(actor=><button type="button" key={actor.stix_id} className={'actorIntelCard '+(profile?.stix_id===actor.stix_id?'selected':'')} onClick={()=>void openActor(actor)}>
      <span className="actorIntelCardHead"><b>{actor.name}</b><i>{actor.external_id||'Intrusion set'}</i></span>
      {actor.aliases.length>0&&<small>{actor.aliases.slice(0,4).join(' · ')}</small>}
      <span className="actorIntelMeta"><span>{actor.event_count} events</span><span>{actor.ioc_count} IOCs</span><span>{actor.related_campaign_count} campaigns</span></span>
      <span className="actorIntelCardFoot"><b className={'actorLevel actorLevel-'+actor.attribution_assessment.level}>{levelLabel(actor.attribution_assessment.level)}</b><span>{actor.attribution_assessment.score===null?'Unassessed':actor.attribution_assessment.score+'/100 evidence'}</span></span>
     </button>)}
+    {actors.length>visibleCount&&<button type="button" className="actorShowMore" onClick={()=>setVisibleCount(v=>Math.min(v+15,actors.length))}>Show 15 more · {actors.length-visibleCount} remaining</button>}
    </div>
    <div className="actorIntelDetail">
     {detailBusy?<div className="empty">Loading actor profile and evidence…</div>:!profile?<div className="empty">Select a threat actor to inspect its ATT&CK profile, documented relationships, linked telemetry and evidence assessment.</div>:<>
