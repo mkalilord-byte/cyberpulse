@@ -189,7 +189,7 @@ export default function App(){
   {activeView==='alerts' && <CampaignAlertCenter />}
   {activeView==='earlywarning' && <EarlyWarningCenter />}
   {activeView==='advanced' && <AdvancedThreatIntel />}
-  {activeView==='actorintel' && <ThreatActorIntel />}
+  {activeView==='actorintel' && <ThreatActorIntel onOpenGraph={(term)=>{setQ(term);setActiveView('graph')}} />}
   {activeView==='graph' && <GraphExplorer initialQuery={q} />}
   {activeView==='hunting' && <ThreatHunting onOpenGraph={()=>setActiveView('graph')} />}
   {activeView==='watchlists' && <Watchlists />}
