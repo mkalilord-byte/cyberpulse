@@ -159,8 +159,8 @@ export default function ResponseOrchestration(){
          <button type="button" className="responseReject" disabled={busy||!writeToken.trim()} onClick={()=>void updateAction(action,{approval_status:'rejected',note:'Rejected by '+actor})}>Reject</button></div>}
        </div>}
        <div className="responseActionControls">
-        <label>Task status<select value={action.status} disabled={busy||!writeToken.trim()||(action.requires_approval&&action.approval_status!=='approved')} onChange={e=>void updateAction(action,{status:e.target.value,result_note:action.result_note})}>
-         <option value="planned">Planned</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="waived">Waived</option></select></label>
+        <label>Task status<select value={action.status} disabled={busy||!writeToken.trim()} onChange={e=>void updateAction(action,{status:e.target.value,result_note:action.result_note,note:e.target.value==='waived'?'Waived by '+actor:''})}>
+         <option value="planned">Planned</option><option value="in_progress" disabled={action.requires_approval&&action.approval_status!=='approved'}>In progress</option><option value="completed" disabled={action.requires_approval&&action.approval_status!=='approved'}>Completed</option><option value="waived">Waived</option></select></label>
         <label>Assignee<input key={action.id+'-'+(action.assignee||'')} defaultValue={action.assignee||''} placeholder="Assignee" disabled={busy||!writeToken.trim()} onBlur={e=>{if(e.target.value!==(action.assignee||''))void updateAction(action,{assignee:e.target.value||null})}}/></label>
        </div>
        {action.result_note&&<small className="responseResultNote">{'Outcome: '+action.result_note}</small>}
