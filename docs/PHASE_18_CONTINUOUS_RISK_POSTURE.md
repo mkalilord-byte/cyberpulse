@@ -27,7 +27,7 @@ Response case actions gain verification state:
 - `verified`: the analyst recorded evidence that the remediation outcome was verified.
 - `ineffective`: the analyst recorded that the completed action did not achieve the intended result.
 
-Only completed actions may be verified or marked ineffective, and a non-empty evidence note is mandatory. Each decision is written to the response-case activity audit trail. The effectiveness percentage is verified / (verified + ineffective); completed but unverified actions are reported separately and excluded from the denominator.
+Only completed remediation or containment actions may be verified or marked ineffective, and a non-empty evidence note is mandatory. Triage, analysis and investigation tasks are excluded from remediation-effectiveness metrics. Each decision is written to the response-case activity audit trail. The effectiveness percentage is verified / (verified + ineffective); completed but unverified actions are reported separately and excluded from the denominator.
 
 ## API
 - `GET /api/risk-posture/summary` — latest global and organization snapshots with comparisons and verification metrics.
