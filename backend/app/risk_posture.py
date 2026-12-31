@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
-from .models import RiskPostureSnapshot
+from .models import ExternalSurfaceAsset, RiskPostureSnapshot
 
 router = APIRouter(prefix="/api/risk-posture", tags=["Continuous Risk Posture"])
 
@@ -191,23 +191,20 @@ def risk_posture_asset_history(
     limit: int = Query(30, ge=1, le=180),
     db: Session = Depends(get_db),
 ):
-    rows = db.scalars(
-        select(RiskPostureSnapshot)
-        .order_by(RiskPostureSnapshot.captured_at.desc(), RiskPostureSnapshot.id.desc())
-        .limit(2000)
-    ).all()
+    asset = db.get(ExternalSurfaceAsset, asset_id)
+    if asset is None:
+        raise HTTPException(status_code=404, detail="External surface asset not found")
+    rows = list(reversed(_rows(db, asset.organization, limit)))
     history = []
-    for row in reversed(rows):
+    for row in rows:
         assets = _object(row.data_json).get("assets", {})
         item = assets.get(str(asset_id))
-        if item is None:
-            continue
-        history.append({
-            "scope": row.scope_key, "captured_at": row.captured_at,
-            "risk_score": item.get("risk_score"), "risk_band": item.get("risk_band"),
-            "coverage_percent": item.get("coverage_percent"),
-        })
-    history = history[-limit:]
+        if item is not None:
+            history.append({
+                "scope": row.scope_key, "captured_at": row.captured_at,
+                "risk_score": item.get("risk_score"), "risk_band": item.get("risk_band"),
+                "coverage_percent": item.get("coverage_percent"),
+            })
     if not history:
         raise HTTPException(status_code=404, detail="No posture history is available for this asset")
     return {"asset_id": asset_id, "count": len(history), "history": history}
