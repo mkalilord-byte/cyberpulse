@@ -223,6 +223,60 @@ class ExternalSurfaceAssessment(Base):
     evidence_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class ResponseCase(Base):
+    __tablename__ = "response_cases"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    case_key: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    organization: Mapped[str] = mapped_column(String(160), default="unknown", index=True)
+    asset_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("external_surface_assets.id", ondelete="SET NULL"), nullable=True, index=True)
+    asset_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
+    evidence_snapshot_json: Mapped[str] = mapped_column(Text, default="{}")
+    priority: Mapped[str] = mapped_column(String(24), default="none", index=True)
+    status: Mapped[str] = mapped_column(String(32), default="open", index=True)
+    owner: Mapped[str | None] = mapped_column(String(160), nullable=True, index=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    created_by: Mapped[str] = mapped_column(String(160), default="operator")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ResponseCaseAction(Base):
+    __tablename__ = "response_case_actions"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    case_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("response_cases.id", ondelete="CASCADE"), index=True)
+    action_key: Mapped[str] = mapped_column(String(80))
+    category: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(240))
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(24), default="planned", index=True)
+    requires_approval: Mapped[bool] = mapped_column(Boolean, default=False)
+    approval_status: Mapped[str] = mapped_column(String(24), default="not_required", index=True)
+    assignee: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    result_note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("case_id", "action_key", name="uq_response_case_action_key"),)
+
+
+class ResponseCaseActivity(Base):
+    __tablename__ = "response_case_activity"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    case_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("response_cases.id", ondelete="CASCADE"), index=True)
+    action_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("response_case_actions.id", ondelete="SET NULL"), nullable=True, index=True)
+    activity_type: Mapped[str] = mapped_column(String(64), index=True)
+    actor: Mapped[str] = mapped_column(String(160), default="operator")
+    from_value: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    to_value: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True)
+
+
 class CollectorRuntime(Base):
     __tablename__ = "collector_runtime_status"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

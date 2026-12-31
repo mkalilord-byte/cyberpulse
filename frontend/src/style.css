@@ -1370,3 +1370,71 @@ html[data-theme="light"] .predictiveVulnerability{background:#fff;border-color:#
 @media(max-width:700px){.exposureThreatStats{grid-template-columns:repeat(3,minmax(0,1fr))}.exposureThreatFilters{grid-template-columns:repeat(2,minmax(0,1fr))}.exposureThreatItem{grid-template-columns:minmax(0,1fr) auto 35px}}
 @media(max-width:480px){.exposureThreatStats{grid-template-columns:repeat(2,minmax(0,1fr))}.exposureThreatFilters{grid-template-columns:1fr}.exposureThreatDetailMetrics{grid-template-columns:repeat(3,minmax(0,1fr))}}
 html[data-theme="light"] .exposureThreatStats>div,html[data-theme="light"] .exposureThreatDetailMetrics>div,html[data-theme="light"] .exposureThreatList,html[data-theme="light"] .exposureThreatDetail{background:#fff;border-color:#d9e1eb}
+
+/* Phase 17 – Risk Response & Remediation Orchestration */
+.responseWorkspace{margin-top:8px}
+.responseStats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin:17px 0}
+.responseStats>div,.responseDetailMetrics>div{display:flex;flex-direction:column;gap:6px;min-width:0;padding:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.responseStats b,.responseDetailMetrics b{font:600 21px 'DM Mono',monospace;color:var(--text)}
+.responseStats span,.responseDetailMetrics span{font-size:9px;letter-spacing:.06em;color:var(--muted)}
+.responseAdmin,.responseCreate,.responseCaseList,.responseCaseDetail{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:14px;min-width:0}
+.responseAdmin{display:grid;grid-template-columns:minmax(180px,1fr) minmax(280px,1.3fr);gap:14px;align-items:center;margin-bottom:12px}
+.responseAdmin>div:first-child{display:flex;flex-direction:column;gap:6px}.responseAdmin b{font-size:11px}.responseAdmin small{font-size:9px;line-height:1.55;color:var(--muted)}
+.responseAdminFields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.responseWorkspace input,.responseWorkspace select,.responseWorkspace textarea{width:100%;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:10px}
+.responseWorkspace textarea{resize:vertical;line-height:1.5}
+.responseWorkspace button{border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--accent);padding:8px 11px;font:600 10px Manrope,sans-serif;cursor:pointer}
+.responseWorkspace button:disabled{opacity:.45;cursor:not-allowed}
+.responseCreate{margin-bottom:13px}
+.responseSectionHead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
+.responseSectionHead h4{font-size:12px;margin:0}.responseSectionHead p{font-size:9px;color:var(--muted);margin:5px 0 0}
+.responseCreateGrid{display:grid;grid-template-columns:2fr 1.5fr 1fr 1fr;gap:8px;margin-bottom:8px}
+.responseCreateGrid label,.responseEditGrid label,.responseActionControls label{display:flex;flex-direction:column;gap:5px;font-size:9px;color:var(--muted)}
+.responseCreateGrid input,.responseCreateGrid select{font-size:10px}
+.responseCreateFooter,.responseFormFooter{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px}
+.responseCreateFooter span{font-size:9px;color:var(--muted);line-height:1.5}
+.responseFilters{display:grid;grid-template-columns:minmax(220px,2fr) minmax(180px,1fr) auto;gap:9px;align-items:center;margin:0 0 12px}
+.responseFilters span{font-size:9px;color:var(--muted);text-align:right}
+.responseLayout{display:grid;grid-template-columns:minmax(280px,.8fr) minmax(0,1.5fr);gap:12px;align-items:start}
+.responseCaseList{max-height:1050px;overflow:auto}
+.responseCaseCard{display:flex;flex-direction:column;gap:7px;width:100%;text-align:left;margin-top:8px;padding:11px;border:1px solid var(--line)!important;border-radius:8px;background:transparent}
+.responseCaseCard.selected{border-color:var(--accent)!important;background:rgba(95,150,180,.08)}
+.responseCaseCardTop,.responseCaseCardBottom{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.responseCaseCardTop>b{font:10px 'DM Mono',monospace;color:var(--muted)}
+.responseCaseTitle{font-size:11px;color:var(--text);text-align:left;overflow-wrap:anywhere}
+.responseCaseCard>small{font-size:9px;color:var(--muted);overflow-wrap:anywhere}
+.responseCaseCardBottom{flex-wrap:wrap;font-size:8px;color:var(--muted)}
+.responsePriority{flex:none;padding:5px 7px;border:1px solid var(--line);border-radius:5px;font:600 8px 'DM Mono',monospace;color:var(--muted)}
+.responsePriority.priority-critical{color:#d65e5e;border-color:#d65e5e}.responsePriority.priority-high{color:#d28a42;border-color:#d28a42}.responsePriority.priority-moderate{color:#b18a43;border-color:#b18a43}.responsePriority.priority-contextual{color:var(--accent);border-color:var(--accent)}
+.responseCaseDetail{max-height:1300px;overflow:auto}
+.responseDetailHeader{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.responseDetailHeader>div{min-width:0}.responseDetailHeader span{font:9px 'DM Mono',monospace;color:var(--accent)}
+.responseDetailHeader h4{font-size:15px;margin:7px 0;overflow-wrap:anywhere}
+.responseDetailHeader small{font-size:9px;color:var(--muted)}
+.responseDescription{font-size:10px;line-height:1.55;color:var(--muted)}
+.responseDetailMetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:13px 0}
+.responseCaseEdit,.responseActions,.responseActivityForm{border-top:1px solid var(--line);padding-top:14px;margin-top:16px}
+.responseEditGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.responseAction{border:1px solid var(--line);border-radius:8px;padding:11px;margin:8px 0;background:rgba(120,140,160,.035)}
+.responseActionHead{display:flex;justify-content:space-between;gap:10px;margin-bottom:7px}
+.responseActionHead span{font:9px 'DM Mono',monospace;text-transform:uppercase;color:var(--accent)}
+.responseActionHead b{font-size:9px;color:var(--muted)}
+.responseAction>strong{font-size:11px}.responseAction>p{font-size:10px;line-height:1.55;color:var(--muted);margin:7px 0}
+.responseApproval{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px;margin:9px 0;border:1px solid var(--line);border-radius:6px}
+.responseApproval>span{font:9px 'DM Mono',monospace;color:var(--muted)}
+.responseApproval>div{display:flex;gap:6px}.responseApproval button{padding:5px 8px;font-size:9px}
+.responseApproval .responseReject{color:#cc7777}
+.responseApproval.approval-approved{border-color:#408a68}.responseApproval.approval-rejected{border-color:#aa5555}
+.responseActionControls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.responseResultNote{display:block;color:var(--muted);font-size:9px;margin-top:8px;line-height:1.5}
+.responseTimeline{display:grid;gap:0;margin-top:12px}
+.responseTimeline article{padding:10px 0;border-top:1px solid var(--line)}
+.responseTimeline span{font:9px 'DM Mono',monospace;color:var(--accent)}
+.responseTimeline p{font-size:10px;line-height:1.5;margin:6px 0;color:var(--text);overflow-wrap:anywhere}
+.responseTimeline small{font-size:8px;color:var(--muted)}
+.responseEvidenceSnapshot{margin-top:14px;border-top:1px solid var(--line);padding-top:12px;font-size:10px;color:var(--muted)}
+.responseEvidenceSnapshot summary{cursor:pointer}.responseEvidenceSnapshot pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:250px;overflow:auto;padding:9px;border-radius:6px;background:rgba(100,120,140,.08);font:9px/1.5 'DM Mono',monospace}
+html[data-theme="light"] .responseStats>div,html[data-theme="light"] .responseDetailMetrics>div,html[data-theme="light"] .responseAdmin,html[data-theme="light"] .responseCreate,html[data-theme="light"] .responseCaseList,html[data-theme="light"] .responseCaseDetail{background:#fff;border-color:#d9e1eb}
+@media(max-width:1050px){.responseLayout{grid-template-columns:1fr}.responseCaseList{max-height:450px}}
+@media(max-width:750px){.responseStats{grid-template-columns:repeat(3,minmax(0,1fr))}.responseAdmin{grid-template-columns:1fr}.responseCreateGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){.responseStats{grid-template-columns:repeat(2,minmax(0,1fr))}.responseCreateGrid,.responseAdminFields,.responseEditGrid,.responseActionControls{grid-template-columns:1fr}.responseFilters{grid-template-columns:1fr}.responseFilters span{text-align:left}.responseCreateFooter{align-items:flex-start;flex-direction:column}}
