@@ -218,15 +218,15 @@ function GraphExplorer({initialQuery=''}:{initialQuery?:string}){
  const [data,setData]=useState<GraphData>({nodes:[],edges:[],total_nodes:0,total_edges:0,limit:1200,note:''});
  const [query,setQuery]=useState(initialQuery),[kind,setKind]=useState('all'),[selected,setSelected]=useState(''),[edgeSelected,setEdgeSelected]=useState('');
  const [busy,setBusy]=useState(true),[failed,setFailed]=useState(false);
- useEffect(()=>{let active=true;const timer=setTimeout(async()=>{try{const p=new URLSearchParams({limit:'1200'});if(query.trim())p.set('q',query.trim());const r=await fetch(`/api/intelligence/graph?${p.toString()}`);if(!r.ok)throw new Error('graph');const d=await r.json();if(active){setData(d);setFailed(false);setSelected('');setEdgeSelected('')}}catch{if(active)setFailed(true)}finally{if(active)setBusy(false)}},250);return()=>{active=false;clearTimeout(timer)}},[query]);
+ useEffect(()=>{let active=true;const timer=setTimeout(async()=>{try{const p=new URLSearchParams({limit:'1200'});if(query.trim())p.set('q',query.trim());const r=await fetch(`/api/knowledge-graph/graph?${p.toString()}`);if(!r.ok)throw new Error('graph');const d=await r.json();if(active){setData(d);setFailed(false);setSelected('');setEdgeSelected('')}}catch{if(active)setFailed(true)}finally{if(active)setBusy(false)}},250);return()=>{active=false;clearTimeout(timer)}},[query]);
  const visible=data.nodes.filter(n=>kind==='all'||n.type===kind);
  const visibleIds=new Set(visible.map(n=>n.id));
  const edges=data.edges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target));
  const chosen=data.nodes.find(n=>n.id===selected);
  const selectedEdge=data.edges.find(e=>e.id===edgeSelected);
- const groups=['ioc','malware','tool','intrusion-set','campaign','event','attack-pattern'];
+ const groups=['ioc','malware','tool','intrusion-set','campaign','event','vulnerability','asset','attack-pattern'];
  const positions:Record<string,{x:number;y:number}>={};
- const xFor=(type:string)=>({ioc:90,malware:330,tool:330,'intrusion-set':570,campaign:810,event:330,'attack-pattern':570}[type]||570);
+ const xFor=(type:string)=>({ioc:90,asset:90,malware:330,tool:330,event:330,vulnerability:570,'intrusion-set':570,campaign:810,'attack-pattern':570}[type]||570);
  const yCounts:Record<string,number>={};
  visible.forEach(n=>{const x=xFor(n.type);const idx=yCounts[n.type]||0;yCounts[n.type]=idx+1;positions[n.id]={x,y:62+idx*88}});
  const maxY=Math.max(300,...Object.values(yCounts).map(v=>62+Math.max(0,v-1)*88+55));
