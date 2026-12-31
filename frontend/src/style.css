@@ -1223,3 +1223,81 @@ html[data-theme="light"] .surfaceAssetBottom{color:#25364a!important}
   margin-top:5px;
   letter-spacing:.02em;
 }
+
+
+/* Phase 14 – Threat Actor Intelligence workspace */
+.actorIntel{display:flex;flex-direction:column;gap:14px}
+.actorIntelStats>div{min-width:0}
+.actorIntelToolbar{display:grid;grid-template-columns:minmax(260px,1fr) minmax(190px,240px) auto;gap:10px;align-items:center}
+.actorIntelToolbar select{min-width:0;padding:11px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text);font:inherit}
+.actorIntelLayout{display:grid;grid-template-columns:minmax(270px,360px) minmax(0,1fr);gap:14px;align-items:start}
+.actorIntelList,.actorIntelDetail{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.actorIntelList{padding:10px;max-height:calc(100vh - 260px);overflow:auto}
+.actorIntelList .surfaceListHeader{padding:8px 8px 12px}
+.actorIntelCard{display:flex;flex-direction:column;gap:8px;width:100%;margin:0 0 8px;padding:12px;text-align:left;border:1px solid var(--line);border-radius:9px;background:transparent;color:var(--text);cursor:pointer}
+.actorIntelCard:hover,.actorIntelCard.selected{border-color:var(--accent);background:var(--panel-strong,rgba(40,160,160,.08))}
+.actorIntelCardHead,.actorIntelCardFoot,.actorIntelMeta{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.actorIntelCardHead b{font-size:13px;line-height:1.35}
+.actorIntelCardHead i{flex:none;color:var(--muted);font:10px 'DM Mono',monospace}
+.actorIntelCard>small{color:var(--muted);font-size:10px;line-height:1.5}
+.actorIntelMeta{justify-content:flex-start;flex-wrap:wrap;color:var(--muted);font-size:10px}
+.actorIntelMeta span{padding:3px 6px;border-radius:5px;background:rgba(125,150,175,.10)}
+.actorIntelCardFoot{flex-wrap:wrap;color:var(--muted);font-size:10px}
+.actorLevel{display:inline-flex;align-items:center;padding:4px 7px;border-radius:5px;font-size:9px;line-height:1.35;text-transform:uppercase;letter-spacing:.04em;background:rgba(125,150,175,.12);color:var(--muted)}
+.actorLevel-strong_review_candidate{color:#efb46f;background:rgba(220,150,50,.14)}
+.actorLevel-moderate_review_candidate{color:#d8c278;background:rgba(190,165,65,.14)}
+.actorLevel-weak_review_candidate{color:#8fb4db;background:rgba(75,130,190,.14)}
+.actorIntelDetail{min-width:0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.actorIntelProfileHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.actorIntelProfileHead small{color:var(--accent);font:10px 'DM Mono',monospace;letter-spacing:.08em}
+.actorIntelProfileHead h3{margin:5px 0;font-size:20px}
+.actorIntelProfileHead p{color:var(--muted);font-size:11px}
+.actorIntelProfileHead>a,.actorIntelRelation>a,.actorIntelEvidence>a,.actorIntelTimeline>a{flex:none;color:var(--accent);font-size:10px;text-decoration:none}
+.actorIntelDescription{margin:12px 0;color:var(--muted);font-size:12px;line-height:1.6}
+.actorIntelMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.actorIntelMetrics>div{display:flex;flex-direction:column;gap:5px;padding:10px;border:1px solid var(--line);border-radius:8px;background:rgba(125,150,175,.06)}
+.actorIntelMetrics b{font:600 19px 'DM Mono',monospace}
+.actorIntelMetrics span{color:var(--muted);font-size:9px;letter-spacing:.06em}
+.actorIntelAssessment,.actorIntelSection{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.actorIntelSection h4,.actorIntelAssessment h4{margin:0 0 10px;font-size:12px}
+.actorIntelSectionHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.actorIntelAssessmentScore{display:flex;align-items:baseline;gap:8px;margin:8px 0;color:var(--muted);font-size:11px}
+.actorIntelAssessmentScore strong{font:600 30px 'DM Mono',monospace;color:var(--text)}
+.actorIntelMiniMetrics{margin:8px 0}
+.actorIntelAssessment ul{margin:10px 0;padding-left:18px;color:var(--muted);font-size:11px;line-height:1.65}
+.actorIntelAssessment>p:not(.attackFoot){color:var(--muted);font-size:11px;line-height:1.55}
+.actorIntelRelationGroup{margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:8px}
+.actorIntelRelationGroup> b{display:block;margin-bottom:8px;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.actorIntelRelation{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.actorIntelRelation>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.actorIntelRelation strong{font-size:11px}
+.actorIntelRelation small{color:var(--muted);font-size:10px}
+.actorIntelRelationGroup .empty{padding:6px 0;border:0;background:transparent;font-size:10px}
+.actorIntelEvidence{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.actorIntelEvidence>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.actorIntelEvidence b{font-size:11px;overflow-wrap:anywhere}
+.actorIntelEvidence span{font-size:10px;color:var(--muted);line-height:1.45}
+.actorIntelEvidence details{font-size:10px;color:var(--muted)}
+.actorIntelEvidence details p{white-space:pre-wrap;overflow-wrap:anywhere}
+.actorIntelTimeline{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.actorIntelTimeline>i{width:7px;height:7px;flex:none;border-radius:50%;background:var(--accent)}
+.actorIntelTimeline>div{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}
+.actorIntelTimeline b{font-size:10px;overflow-wrap:anywhere}
+.actorIntelTimeline span{font-size:9px;color:var(--muted)}
+html[data-theme="light"] .actorIntelList,
+html[data-theme="light"] .actorIntelDetail,
+html[data-theme="light"] .actorIntelCard,
+html[data-theme="light"] .actorIntelToolbar select{background:#fff;border-color:#d9e1eb;color:#172638}
+html[data-theme="light"] .actorIntelRelationGroup{background:#f8fafc;border-color:#d9e1eb}
+@media(max-width:980px){.actorIntelLayout{grid-template-columns:1fr}.actorIntelList{max-height:420px}.actorIntelToolbar{grid-template-columns:1fr 200px auto}}
+@media(max-width:650px){.actorIntelToolbar{grid-template-columns:1fr}.actorIntelMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.actorIntelProfileHead{flex-direction:column}}
+
+
+.actorIntelStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.actorIntelStats>div{display:flex;flex-direction:column;gap:6px;padding:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.actorIntelStats>div b{font:600 21px 'DM Mono',monospace}
+.actorIntelStats>div span{color:var(--muted);font-size:9px;letter-spacing:.07em}
+.actorIntelHeadActions{display:flex;align-items:center;gap:12px}
+.actorIntelHeadActions button{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--accent);font:inherit;font-size:10px;cursor:pointer}
+html[data-theme="light"] .actorIntelStats>div{background:#fff;border-color:#d9e1eb}
+@media(max-width:650px){.actorIntelStats{grid-template-columns:repeat(2,minmax(0,1fr))}.actorIntelHeadActions{flex-wrap:wrap}}
