@@ -1512,3 +1512,51 @@ html[data-theme="light"] .postureStats>div,html[data-theme="light"] .postureScop
 .actorIntelEvidence{gap:10px;padding:10px 0}
 @media(max-width:900px){.enrichmentMetrics{grid-template-columns:repeat(2,minmax(0,1fr))}.actorIntelList{max-height:420px}}
 @media(max-width:520px){.enrichmentHead{flex-direction:column}.enrichmentMore{align-items:flex-start;flex-direction:column}}
+
+
+/* Cross-workspace usability pass: consistent density, responsive layouts and long-list handling. */
+.workspace{min-width:0}
+.workspace>section,.workspace>div{min-width:0}
+.workspace :is(.toolbar,.toolbar>div,.intelHeading,.intelItemHead,.surfaceListHeader,.responseSectionHead,.collectorQualityTitle){min-width:0}
+.workspace :is(.toolbar h3,.toolbar p,.intelHeading h4,.intelItemHead,.surfaceAssetTop,.responseCaseTitle){overflow-wrap:anywhere}
+.workspace :is(.toolbar p,.attackFoot,.intelEmpty,.empty){line-height:1.55}
+.workspace :is(.error,.analystError){line-height:1.5;overflow-wrap:anywhere}
+.workspace :is(.kpiDrilldown,.alertCenterStats>div,.collectorHealthStats>div,.correlationQualityStats>div,.evidenceGapStats>div,.orgIntelStats>div,.responseStats>div,.postureStats>div,.strategicGlobalStats>div,.huntStats>div,.surfaceStats>div){min-width:0}
+.workspace :is(.kpiDrilldown span,.alertCenterStats span,.collectorHealthStats span,.correlationQualityStats span,.evidenceGapStats span,.orgIntelStats span,.responseStats span,.postureStats span,.strategicGlobalStats span,.huntStats span,.surfaceStats span){overflow-wrap:anywhere;line-height:1.4}
+.workspace :is(.advancedThreatList,.correlationQualityList,.evidenceGapList,.earlyWarningHistoryList,.entityWarningList,.surfacePriorityList,.surfaceAssetList,.responseCaseList,.postureHistory,.strategicHistory,.huntResults,.watchlistList,.alertDeliveryList,.riskDeltaList,.detectedCampaignList,.lifecycleList,.fusionAlertList,.intelTimeline){min-width:0}
+.workspace :is(.correlationQualityList,.evidenceGapList,.earlyWarningHistoryList,.entityWarningList,.surfacePriorityList,.surfaceAssetList,.responseCaseList,.postureHistory,.strategicHistory,.huntResults,.watchlistList,.alertDeliveryList,.riskDeltaList,.detectedCampaignList,.lifecycleList,.fusionAlertList,.intelTimeline){max-height:680px;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.workspace :is(.advancedThreatCard,.correlationQualityList article,.evidenceGapList article,.entityWarningList article,.surfacePriority,.responseCaseCard,.huntResultHead,.watchlistList article,.alertDeliveryList article,.riskDeltaList article,.detectedCampaignList article,.lifecycleEvent){min-width:0;overflow-wrap:anywhere}
+.workspace :is(.advancedThreatCard,.correlationQualityList article,.evidenceGapList article,.entityWarningList article,.surfacePriority,.responseCaseCard,.watchlistList article,.alertDeliveryList article){padding:12px 14px}
+.workspace :is(.advancedThreatEvidence,.correlationQualityComponents,.evidenceGapComponents,.surfaceAssetMeta,.responseCaseCardBottom,.watchlistTargets,.alertDeliveryList article,.riskDeltaIntro){line-height:1.5}
+.workspace :is(.orgIntelColumns,.orgIntelGrid,.orgIntelTabs,.alertCenterGrid,.earlyWarningGrid,.strategicGrid,.huntColumns,.watchlistColumns,.responseLayout,.surfaceLayout,.exposureThreatLayout,.fusionGrid){min-width:0}
+.workspace :is(.orgIntelRow,.orgIntelCard,.orgProfile,.orgEvidenceRow,.orgActivityRow,.surfaceRelated,.surfaceTimeline,.responseTimeline,.responseEvidenceSnapshot,.actorIntelRelation,.actorIntelEvidence){min-width:0;overflow-wrap:anywhere}
+.workspace :is(.orgIntelPanel,.orgEventPanel,.strategicPanel,.intelBlock,.executiveReportPanel,.surfacePanel,.responseCaseDetail,.responseVerification,.watchlistPanel,.huntProfile,.huntEntity){min-width:0}
+.workspace :is(.strategicTable,.collectorSourceTableWrap){max-width:100%;overflow:auto;overscroll-behavior:contain}
+.workspace :is(.strategicTable,.collectorSourceTable){min-width:620px}
+.workspace :is(.intelPills,.intelStats,.advancedThreatMetrics,.earlyWarningStats,.executiveMetrics,.surfaceDetailGrid,.responseDetailMetrics){min-width:0}
+.workspace :is(.intelPills,.advancedThreatMetrics,.earlyWarningStats,.executiveMetrics,.surfaceDetailGrid,.responseDetailMetrics)>*{min-width:0;overflow-wrap:anywhere}
+.workspace :is(.intelBlock,.executiveReportPanel,.strategicPanel,.surfacePanel,.responseCaseDetail,.watchlistPanel){padding:14px}
+.workspace :is(.intelBlock p,.executiveReportPanel p,.strategicPanel p,.surfacePanel p,.responseCaseDetail p){line-height:1.55;overflow-wrap:anywhere}
+.workspace details>summary{cursor:pointer}
+.workspace pre{max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+.workspace a{overflow-wrap:anywhere}
+.workspace button:focus-visible,.workspace input:focus-visible,.workspace select:focus-visible,.workspace textarea:focus-visible,.sidebar button:focus-visible{outline:2px solid #55d1cb;outline-offset:2px}
+.workspace :is(input,select,textarea,button){max-width:100%}
+.workspace :is(.filters,.alertFilters,.exposureThreatFilters,.orgIntelFilters,.responseFilters,.entityWarningFilters,.correlationQualityFilters,.evidenceGapFilters,.surfaceControls,.huntSearch,.intelSearch){min-width:0}
+.workspace :is(.alertFilters,.exposureThreatFilters,.orgIntelFilters,.responseFilters,.entityWarningFilters,.correlationQualityFilters,.evidenceGapFilters,.surfaceControls){align-items:center}
+@media(max-width:1100px){
+ .workspace :is(.orgIntelColumns,.alertCenterGrid,.earlyWarningGrid,.strategicGrid,.huntColumns,.watchlistColumns,.responseLayout,.surfaceLayout,.exposureThreatLayout,.fusionGrid){grid-template-columns:minmax(0,1fr)}
+ .workspace :is(.surfaceAssetList,.responseCaseList,.huntResults,.watchlistList){max-height:440px}
+}
+@media(max-width:760px){
+ .workspace{padding-left:16px;padding-right:16px}
+ .workspace :is(.advancedThreatStats,.alertCenterStats,.collectorHealthStats,.correlationQualityStats,.evidenceGapStats,.orgIntelStats,.responseStats,.postureStats,.strategicGlobalStats,.huntStats,.surfaceStats){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .workspace :is(.toolbar,.executiveReportToolbar,.intelActions,.strategicActions,.huntToolbarActions){flex-wrap:wrap}
+ .workspace :is(.strategicTable,.collectorSourceTable){min-width:560px}
+}
+@media(max-width:480px){
+ .workspace :is(.advancedThreatStats,.alertCenterStats,.collectorHealthStats,.correlationQualityStats,.evidenceGapStats,.orgIntelStats,.responseStats,.postureStats,.strategicGlobalStats,.huntStats,.surfaceStats){grid-template-columns:1fr 1fr;gap:7px}
+ .workspace :is(.advancedThreatStats>*,.alertCenterStats>*,.collectorHealthStats>*,.correlationQualityStats>*,.evidenceGapStats>*,.orgIntelStats>*,.responseStats>*,.postureStats>*,.strategicGlobalStats>*,.huntStats>*,.surfaceStats>*){padding:9px}
+ .workspace :is(.intelBlock,.executiveReportPanel,.strategicPanel,.surfacePanel,.responseCaseDetail,.watchlistPanel){padding:10px}
+ .workspace :is(.toolbar h3){font-size:16px}
+}
