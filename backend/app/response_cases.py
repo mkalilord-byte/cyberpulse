@@ -7,7 +7,6 @@ import hmac
 import json
 import os
 import secrets
-from collections import Counter
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -414,6 +413,8 @@ def update_response_case(
             raise HTTPException(status_code=409, detail=f"Invalid case status transition: {row.status} -> {new_status}")
         if new_status in {"closed", "accepted_risk"} and not note:
             raise HTTPException(status_code=422, detail="A resolution or risk-acceptance note is required")
+    if "priority" in changes and changes["priority"] is None:
+        raise HTTPException(status_code=422, detail="Case priority cannot be null")
     old_values = {}
     for field in ("title", "description", "priority", "owner", "due_at", "status"):
         if field not in changes:
@@ -467,10 +468,16 @@ def update_response_case_action(
     note = (changes.pop("note", None) or "").strip()
     now = datetime.now(timezone.utc)
 
+    if "status" in changes and changes["status"] is None:
+        raise HTTPException(status_code=422, detail="Action status cannot be null")
+    if "approval_status" in changes and changes["approval_status"] is None:
+        raise HTTPException(status_code=422, detail="Action approval status cannot be null")
     if changes.get("approval_status") in {"approved", "rejected"} and not note:
         raise HTTPException(status_code=422, detail="An approval or rejection note is required")
     new_approval = changes.get("approval_status", action.approval_status)
     new_status = changes.get("status", action.status)
+    if action.requires_approval and new_approval == "not_required":
+        raise HTTPException(status_code=422, detail="Approval cannot be waived for this action")
     if action.requires_approval and new_status in {"in_progress", "completed"} and new_approval != "approved":
         raise HTTPException(status_code=409, detail="This action requires explicit analyst approval before work can start")
     if new_status in {"completed", "waived"} and action.requires_approval and new_approval != "approved" and new_status == "completed":
