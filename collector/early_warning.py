@@ -26,6 +26,8 @@ def assess_early_warning(metrics, volume_multiplier=2.5, alert_threshold=65):
     kev = _count(m, "kev_added_24h")
     critical = _count(m, "critical_vulns_24h")
     high_iocs = _count(m, "high_confidence_iocs_24h")
+    high_epss = _count(m, "high_epss_vulns_24h")
+    public_exploits = _count(m, "public_exploit_refs_24h")
     campaigns = _count(m, "active_campaigns_24h")
     rising_risk_entities = _count(m, "rising_risk_entities_24h")
     sources = _count(m, "active_sources_24h")
@@ -57,6 +59,22 @@ def assess_early_warning(metrics, volume_multiplier=2.5, alert_threshold=65):
             "key": "critical_vulnerabilities", "label": "Critical vulnerability concentration",
             "points": round(points, 1),
             "detail": f"{critical:.0f} newly collected vulnerability records have CVSS ≥ 9.0.",
+        })
+    if high_epss >= 1:
+        points = min(15.0, 8.0 + (high_epss - 1) * 2.0)
+        score += points
+        signals.append({
+            "key": "high_epss_vulnerabilities", "label": "High EPSS vulnerability activity",
+            "points": round(points, 1),
+            "detail": f"{high_epss:.0f} distinct vulnerability identifiers have EPSS ≥ 0.5 in the last 24h.",
+        })
+    if public_exploits >= 1:
+        points = min(10.0, 5.0 + (public_exploits - 1) * 1.5)
+        score += points
+        signals.append({
+            "key": "public_exploit_references", "label": "Public exploit references emerging",
+            "points": round(points, 1),
+            "detail": f"{public_exploits:.0f} distinct vulnerability identifiers have a new Exploit-DB reference; this is not confirmation of exploitation in the wild.",
         })
     if high_iocs >= 3:
         points = min(18.0, 6.0 + (high_iocs - 3) * 3.0)
@@ -103,5 +121,5 @@ def assess_early_warning(metrics, volume_multiplier=2.5, alert_threshold=65):
         "signals": signals,
         "alert_eligible": score >= threshold and confidence >= 50.0 and len(signals) >= 2,
         "baseline_mature": baseline >= 3.0,
-        "method_version": "early-warning-v1",
+        "method_version": "early-warning-v2",
     }
