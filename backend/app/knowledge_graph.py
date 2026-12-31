@@ -64,7 +64,7 @@ def build_graph(db):
         FROM events ORDER BY collected_at DESC LIMIT 5000""")).mappings().all()
     event_nodes, cve_nodes = {}, {}
     import re
-    cve_re = re.compile(r"\\bCVE-\\d{4}-\\d{4,}\\b", re.I)
+    cve_re = re.compile(r"\bCVE-\d{4}-\d{4,}\b", re.I)
     for row in events:
         eid = node("event", row["id"], row["title"], row["external_id"], url=row["url"],
             source=row["source_name"], category=row["category"], published_at=row["published_at"])
