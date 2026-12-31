@@ -291,6 +291,7 @@ class ResponseCaseAction(Base):
     __tablename__="response_case_actions"
     id:Mapped[int]=mapped_column(BigInteger,primary_key=True)
     case_id:Mapped[int]=mapped_column(BigInteger,index=True)
+    category:Mapped[str]=mapped_column(String(32))
     status:Mapped[str]=mapped_column(String(24),index=True)
     verification_status:Mapped[str]=mapped_column(String(24),default="not_assessed",index=True)
 
@@ -1995,9 +1996,9 @@ def capture_risk_posture_snapshots():
             SELECT c.organization,
                    COUNT(*) FILTER (WHERE a.status='planned') AS planned_actions,
                    COUNT(*) FILTER (WHERE a.status='completed') AS completed_actions,
-                   COUNT(*) FILTER (WHERE a.verification_status='verified') AS verified_actions,
-                   COUNT(*) FILTER (WHERE a.verification_status='ineffective') AS ineffective_actions,
-                   COUNT(*) FILTER (WHERE a.status='completed' AND a.verification_status='not_assessed') AS awaiting_verification
+                   COUNT(*) FILTER (WHERE a.category IN ('remediation','containment') AND a.verification_status='verified') AS verified_actions,
+                   COUNT(*) FILTER (WHERE a.category IN ('remediation','containment') AND a.verification_status='ineffective') AS ineffective_actions,
+                   COUNT(*) FILTER (WHERE a.category IN ('remediation','containment') AND a.status='completed' AND a.verification_status='not_assessed') AS awaiting_verification
             FROM response_case_actions a
             JOIN response_cases c ON c.id=a.case_id
             GROUP BY c.organization
