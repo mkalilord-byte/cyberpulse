@@ -105,9 +105,16 @@ def analyze_trend_v2(samples, horizon_hours=24, max_samples=48):
             if delta_x > 0:
                 pair_slopes.append((y2 - y1) / delta_x)
     robust_slope = median(pair_slopes) if pair_slopes else ols_slope
-    agreement = (robust_slope == 0 and abs(ols_slope) < 0.15) or (
-        (robust_slope > 0 and ols_slope > 0) or (robust_slope < 0 and ols_slope < 0)
+    same_direction = (
+        (abs(robust_slope) < 0.15 and abs(ols_slope) < 0.15)
+        or (robust_slope > 0 and ols_slope > 0)
+        or (robust_slope < 0 and ols_slope < 0)
     )
+    slope_gap = abs(ols_slope - robust_slope)
+    slope_tolerance = max(0.25, 0.5 * max(abs(robust_slope), abs(ols_slope)))
+    # Direction-only agreement hides isolated spikes: materially different slopes
+    # must widen the outlook and be surfaced as an explicit model diagnostic.
+    agreement = same_direction and slope_gap <= slope_tolerance
     slope = (0.7 * robust_slope) + (0.3 * ols_slope)
 
     alpha = 0.35
@@ -181,7 +188,7 @@ def analyze_trend_v2(samples, horizon_hours=24, max_samples=48):
                         "detail": f"Recent segment slope is {abs(acceleration):.3f} points/hour lower than the earlier segment."})
     if not agreement:
         signals.append({"key": "model_disagreement", "label": "Trend methods disagree",
-                        "detail": "Robust pairwise and ordinary least-squares slopes disagree in direction; the projection interval is widened."})
+                        "detail": f"Robust and ordinary least-squares slopes differ materially ({robust_slope:.3f} vs {ols_slope:.3f} points/hour); the projection interval is widened."})
     if volatility >= 8:
         signals.append({"key": "high_volatility", "label": "Observed index is volatile",
                         "detail": f"Median absolute trend deviation is {volatility:.1f} points; interpret the projection cautiously."})
