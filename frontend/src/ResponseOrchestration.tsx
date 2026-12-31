@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useState} from 'react';
 
 type AssetOption={id:number;asset_value:string;asset_type:string;organization:string;exposure_score:number|null};
-type Action={id:number;action_key:string;category:string;title:string;description:string;status:string;requires_approval:boolean;approval_status:string;assignee:string|null;due_at:string|null;result_note:string;completed_at:string|null};
+type Action={id:number;action_key:string;category:string;title:string;description:string;status:string;requires_approval:boolean;approval_status:string;assignee:string|null;due_at:string|null;result_note:string;completed_at:string|null;verification_status:string;verified_at:string|null;verified_by:string|null;verification_note:string};
 type Activity={id:number;action_id:number|null;activity_type:string;actor:string;from_value:string|null;to_value:string|null;note:string;created_at:string};
 type CaseItem={id:number;case_key:string;title:string;description:string;organization:string;asset_id:number|null;asset:Record<string,unknown>;priority:string;status:string;owner:string|null;due_at:string|null;created_by:string;created_at:string;updated_at:string;resolved_at:string|null;action_count:number;evidence_snapshot?:Record<string,unknown>;actions?:Action[];activity?:Activity[]};
 type Summary={total_cases:number;open_cases:number;overdue_cases:number;by_status:Record<string,number>;by_priority:Record<string,number>;write_enabled:boolean;interpretation:string};
@@ -17,6 +17,7 @@ export default function ResponseOrchestration(){
  const [caseStatus,setCaseStatus]=useState('open'),[casePriority,setCasePriority]=useState('none');
  const [caseOwner,setCaseOwner]=useState(''),[caseDueAt,setCaseDueAt]=useState(''),[caseNote,setCaseNote]=useState('');
  const [activityNote,setActivityNote]=useState('');
+ const [verificationNotes,setVerificationNotes]=useState<Record<number,string>>({});
  const [writeToken,setWriteToken]=useState(''),[actor,setActor]=useState('operator');
  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const writeHeaders=()=>({'Content-Type':'application/json','X-Response-Cases-Token':writeToken,'X-Response-Actor':actor});
@@ -88,6 +89,19 @@ export default function ResponseOrchestration(){
    const data=await response.json();if(!response.ok)throw new Error(data.detail||'Unable to update response action');
    setDetail(data);await refresh(data.id);
   }catch(e){setError(e instanceof Error?e.message:'Unable to update response action')}
+  finally{setBusy(false)}
+ }
+ async function verifyAction(action:Action,verificationStatus:'verified'|'ineffective'){
+  if(!detail)return;
+  const note=(verificationNotes[action.id]||'').trim();
+  if(note.length<8){setError('Add at least 8 characters of verification evidence before recording the outcome.');return}
+  setBusy(true);setError('');
+  try{
+   const response=await fetch(API+'/'+detail.id+'/actions/'+action.id+'/verify',{method:'POST',headers:writeHeaders(),body:JSON.stringify({verification_status:verificationStatus,note})});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||'Unable to verify remediation outcome');
+   setVerificationNotes(current=>({...current,[action.id]:''}));
+   setDetail(data);await refresh(data.id);
+  }catch(e){setError(e instanceof Error?e.message:'Unable to verify remediation outcome')}
   finally{setBusy(false)}
  }
  async function addNote(event:React.FormEvent){
@@ -166,6 +180,15 @@ export default function ResponseOrchestration(){
         <label>Outcome / evidence note<input key={action.id+'-note-'+action.result_note} defaultValue={action.result_note} placeholder="Record the outcome or evidence" disabled={busy||!writeToken.trim()} onBlur={e=>{if(e.target.value!==action.result_note)void updateAction(action,{result_note:e.target.value})}}/></label>
        </div>
        {action.result_note&&<small className="responseResultNote">{'Outcome: '+action.result_note}</small>}
+       {action.status==='completed'&&['remediation','containment'].includes(action.category)&&<div className="responseVerification">
+        <div><b>{'OUTCOME VERIFICATION: '+human(action.verification_status).toUpperCase()}</b>
+         {action.verified_at&&<small>{'Recorded by '+(action.verified_by||'operator')+' · '+date(action.verified_at)}</small>}
+        </div>
+        {action.verification_note&&<p>{action.verification_note}</p>}
+        <textarea rows={2} aria-label={'Verification evidence for '+action.title} placeholder="Record independent evidence: validation result, reference, retest or control check (minimum 8 characters)." value={verificationNotes[action.id]??action.verification_note??''} disabled={busy||!writeToken.trim()} onChange={e=>setVerificationNotes(current=>({...current,[action.id]:e.target.value}))}/>
+        <div><button type="button" disabled={busy||!writeToken.trim()||(verificationNotes[action.id]??action.verification_note??'').trim().length<8} onClick={()=>void verifyAction(action,'verified')}>Mark verified</button>
+         <button type="button" className="responseReject" disabled={busy||!writeToken.trim()||(verificationNotes[action.id]??action.verification_note??'').trim().length<8} onClick={()=>void verifyAction(action,'ineffective')}>Mark ineffective</button></div>
+       </div>}
       </article>)}
      </div>
      <form className="responseActivityForm" onSubmit={addNote}><div className="responseSectionHead"><div><h4>Analyst activity</h4><p>{(detail.activity||[]).length} recorded entries</p></div></div>

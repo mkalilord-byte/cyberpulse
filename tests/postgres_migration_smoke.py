@@ -160,11 +160,27 @@ with TestClient(app) as client:
     remediation = next(item for item in response_case["actions"] if item["action_key"] == "prepare-containment-review")
     assert remediation["requires_approval"] is True and remediation["approval_status"] == "pending"
     case_id = response_case["id"]
+    validation_action = next(item for item in response_case["actions"] if item["action_key"] == "validate-ioc-overlap")
+    completed_validation = client.patch(
+        f"/api/response-cases/{case_id}/actions/{validation_action['id']}",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"status": "completed", "result_note": "Indicator and source context reviewed."})
+    assert completed_validation.status_code == 200, completed_validation.text
+    ineligible_verification = client.post(
+        f"/api/response-cases/{case_id}/actions/{validation_action['id']}/verify",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"verification_status": "verified", "note": "The investigation note is not a remediation outcome."})
+    assert ineligible_verification.status_code == 409, ineligible_verification.text
     blocked_action = client.patch(
         f"/api/response-cases/{case_id}/actions/{remediation['id']}",
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
         json={"status": "in_progress"})
     assert blocked_action.status_code == 409, blocked_action.text
+    verify_uncompleted = client.post(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}/verify",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret"},
+        json={"verification_status": "verified", "note": "Attempt before completion."})
+    assert verify_uncompleted.status_code == 409, verify_uncompleted.text
     missing_resolution_note = client.patch(
         f"/api/response-cases/{case_id}",
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
@@ -190,6 +206,14 @@ with TestClient(app) as client:
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
         json={"status": "completed", "result_note": "Synthetic completion recorded."})
     assert finished.status_code == 200, finished.text
+    verified = client.post(
+        f"/api/response-cases/{case_id}/actions/{remediation['id']}/verify",
+        headers={"X-Response-Cases-Token": "ci-response-case-secret", "X-Response-Actor": "CI Verifier"},
+        json={"verification_status": "verified", "note": "Synthetic retest confirms the control now blocks the indicator."})
+    assert verified.status_code == 200, verified.text
+    verified_action = next(item for item in verified.json()["actions"] if item["id"] == remediation["id"])
+    assert verified_action["verification_status"] == "verified"
+    assert verified_action["verified_by"] == "CI Verifier"
     note = client.post(
         f"/api/response-cases/{case_id}/activities",
         headers={"X-Response-Cases-Token": "ci-response-case-secret"},
@@ -198,6 +222,7 @@ with TestClient(app) as client:
     case_detail = client.get(f"/api/response-cases/{case_id}")
     assert case_detail.status_code == 200, case_detail.text
     assert any(item["activity_type"] == "action_approval_changed" for item in case_detail.json()["activity"])
+    assert any(item["activity_type"] == "action_outcome_verified" for item in case_detail.json()["activity"])
     assert any(item["note"] == "Integration test activity entry." for item in case_detail.json()["activity"])
     cases_summary = client.get("/api/response-cases/summary").json()
     assert cases_summary["total_cases"] == 1 and cases_summary["by_priority"]["critical"] == 1
@@ -332,7 +357,7 @@ with TestClient(app) as client:
 clean_engine = create_engine(clean_url, pool_pre_ping=True)
 with clean_engine.connect() as connection:
     revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert revision == "20261231_0010", revision
+    assert revision == "20261231_0011", revision
     tables = set(inspect(connection).get_table_names())
     expected = {
         "events", "iocs", "attack_objects", "attack_relationships",
@@ -344,7 +369,7 @@ with clean_engine.connect() as connection:
         "external_surface_assets", "external_surface_observations", "external_surface_assessments",
         "external_surface_scope_targets", "org_intel_custom_organizations", "org_intel_custom_countries",
         "intelligence_graph_nodes", "intelligence_graph_edges", "intelligence_graph_snapshots",
-        "response_cases", "response_case_actions", "response_case_activity",
+        "response_cases", "response_case_actions", "response_case_activity", "risk_posture_snapshots",
     }
     assert expected <= tables, sorted(expected - tables)
     event_columns = {column["name"] for column in inspect(connection).get_columns("events")}
@@ -363,7 +388,7 @@ with psycopg.connect(admin_url, autocommit=True) as admin:
     admin.execute(f'CREATE DATABASE "{legacy_database}"')
 
 legacy_engine = create_engine(legacy_url, pool_pre_ping=True)
-legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments", "response_cases", "response_case_actions", "response_case_activity"}
+legacy_excluded_tables = {"watchlists", "watchlist_items", "watchlist_alerts", "external_surface_assets", "external_surface_observations", "external_surface_assessments", "response_cases", "response_case_actions", "response_case_activity", "risk_posture_snapshots"}
 Base.metadata.create_all(bind=legacy_engine,
     tables=[table for table in Base.metadata.sorted_tables if table.name not in legacy_excluded_tables],
     checkfirst=True)
@@ -440,7 +465,9 @@ with legacy_engine.connect() as connection:
     assert {"watchlists", "watchlist_items", "watchlist_alerts",
             "external_surface_assets", "external_surface_observations",
             "external_surface_assessments", "response_cases",
-            "response_case_actions", "response_case_activity"} <= legacy_tables
+            "response_case_actions", "response_case_activity", "risk_posture_snapshots"} <= legacy_tables
+    response_action_columns = {column["name"] for column in inspect(connection).get_columns("response_case_actions")}
+    assert {"verification_status", "verified_at", "verified_by", "verification_note"} <= response_action_columns
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
     assert {"correlation_key", "priority_score", "priority_band", "priority_reasons",
             "occurrences", "first_seen_at", "last_seen_at", "updated_at"} <= alert_columns
@@ -459,6 +486,7 @@ with collector_main.Session() as session:
     assert session.query(collector_main.ExternalSurfaceAssessment).count() >= 1
     assessed_asset = session.query(collector_main.ExternalSurfaceAsset).filter_by(asset_value="example.org").one()
     assert assessed_asset.risk_score == 0.0
+    assessed_asset_id = assessed_asset.id
     assert session.execute(text("SELECT COUNT(*) FROM watchlist_alerts")).scalar_one() >= 1
     assert session.query(collector_main.AlertEvent).filter_by(category="watchlist_match").count() >= 1
 collector_main.update_runtime("ci_smoke")
@@ -502,6 +530,33 @@ with collector_main.Session() as session:
     evidence = __import__("json").loads(observed_ioc.scoring_evidence)
     assert evidence["source_count_basis"] == "distinct_persisted_source_observations"
     assert len(evidence["source_observations"]) == 2
+
+# Continuous posture snapshots are recorded by the collector, both globally and by organization.
+posture_scope_count = collector_main.capture_risk_posture_snapshots()
+assert posture_scope_count >= 2, posture_scope_count
+with collector_main.Session() as session:
+    global_posture = session.query(collector_main.RiskPostureSnapshot).filter_by(scope_key="*").order_by(
+        collector_main.RiskPostureSnapshot.captured_at.desc()).first()
+    org_posture = session.query(collector_main.RiskPostureSnapshot).filter_by(scope_key="CI Org").order_by(
+        collector_main.RiskPostureSnapshot.captured_at.desc()).first()
+    assert global_posture is not None and global_posture.assessed_asset_count >= 1
+    assert global_posture.exposure_risk_score == 0.0
+    assert org_posture is not None and org_posture.asset_count == 1
+    assert global_posture.verified_actions >= 1
+    assert global_posture.awaiting_verification >= 0
+
+with TestClient(app) as posture_client:
+    posture_summary = posture_client.get("/api/risk-posture/summary")
+    assert posture_summary.status_code == 200, posture_summary.text
+    latest_posture = posture_summary.json()["latest"]
+    assert latest_posture["assessed_asset_count"] >= 1
+    assert latest_posture["verified_actions"] >= 1
+    posture_history = posture_client.get("/api/risk-posture/history?organization=CI%20Org&limit=5")
+    assert posture_history.status_code == 200, posture_history.text
+    assert posture_history.json()["count"] >= 1
+    asset_history = posture_client.get(f"/api/risk-posture/assets/{assessed_asset_id}")
+    assert asset_history.status_code == 200, asset_history.text
+    assert asset_history.json()["history"][-1]["risk_score"] == 0.0
 
 clean_engine.dispose()
 print("PostgreSQL migration and collector smoke tests passed (fresh + legacy schemas).")

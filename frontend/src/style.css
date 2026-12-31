@@ -1438,3 +1438,45 @@ html[data-theme="light"] .responseStats>div,html[data-theme="light"] .responseDe
 @media(max-width:1050px){.responseLayout{grid-template-columns:1fr}.responseCaseList{max-height:450px}}
 @media(max-width:750px){.responseStats{grid-template-columns:repeat(3,minmax(0,1fr))}.responseAdmin{grid-template-columns:1fr}.responseCreateGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:500px){.responseStats{grid-template-columns:repeat(2,minmax(0,1fr))}.responseCreateGrid,.responseAdminFields,.responseEditGrid,.responseActionControls{grid-template-columns:1fr}.responseFilters{grid-template-columns:1fr}.responseFilters span{text-align:left}.responseCreateFooter{align-items:flex-start;flex-direction:column}}
+
+/* Phase 18 – Continuous Risk Posture and remediation verification */
+.responseVerification{display:grid;gap:8px;margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:7px;background:rgba(70,130,100,.045)}
+.responseVerification>div:first-child{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.responseVerification b{font:9px 'DM Mono',monospace;color:var(--accent)}
+.responseVerification small{font-size:8px;color:var(--muted)}
+.responseVerification p{font-size:9px;line-height:1.5;color:var(--muted);margin:0}
+.responseVerification>div:last-child{display:flex;gap:7px;flex-wrap:wrap}
+.responseVerification>div:last-child button{font-size:9px;padding:6px 9px}
+.responseVerification .responseReject{color:#c77a7a}
+.riskPostureWorkspace{margin-top:8px}
+.postureStats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px;margin:17px 0}
+.postureStats>div{display:flex;flex-direction:column;gap:6px;min-width:0;padding:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.postureStats b{font:600 19px 'DM Mono',monospace;color:var(--text);overflow-wrap:anywhere}
+.postureStats span{font-size:8px;letter-spacing:.06em;color:var(--muted)}
+.postureEffectiveness{grid-template-columns:repeat(4,minmax(0,1fr))}
+.postureScopeBar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:16px 0;padding:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.postureScopeBar>div{display:flex;flex-direction:column;gap:5px}.postureScopeBar b{font-size:11px}.postureScopeBar small{font-size:9px;color:var(--muted)}
+.postureScopeBar select{min-width:210px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font:inherit;font-size:10px}
+.postureComparison{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0 20px}
+.postureComparison>div{display:flex;flex-direction:column;gap:7px;min-width:0;padding:13px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.postureComparison span{font:9px 'DM Mono',monospace;color:var(--muted)}
+.postureComparison b{font:600 15px 'DM Mono',monospace;color:var(--text)}
+.postureComparison small{font-size:9px;line-height:1.4;color:var(--muted)}
+.postureSectionHead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:14px 0}
+.postureSectionHead h4{font-size:12px;margin:0}.postureSectionHead p{font-size:9px;color:var(--muted);margin:5px 0 0}
+.postureHistory{display:grid;gap:7px}
+.postureHistory article{display:grid;grid-template-columns:1.4fr .6fr .6fr 1.2fr;gap:10px;align-items:center;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.postureHistory article>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.postureHistory b{font-size:10px}.postureHistory strong{font:600 13px 'DM Mono',monospace}
+.postureHistory small{font-size:8px;color:var(--muted);line-height:1.35}
+.postureHistory span{font:9px 'DM Mono',monospace;color:var(--muted)}
+.postureHistory .postureBetter{color:#40966b}.postureHistory .postureWorse{color:#c66b6b}
+.postureOrgSection{margin-top:22px}
+.postureOrgGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.postureOrgCard{display:flex;flex-direction:column;align-items:flex-start;gap:7px;padding:13px;border:1px solid var(--line)!important;border-radius:8px;background:var(--panel);text-align:left}
+.postureOrgCard.selected{border-color:var(--accent)!important;background:rgba(90,140,170,.08)}
+.postureOrgCard b{font-size:10px}.postureOrgCard strong{font:600 16px 'DM Mono',monospace;color:var(--text)}
+.postureOrgCard small{font-size:8px;color:var(--muted);line-height:1.4}
+html[data-theme="light"] .postureStats>div,html[data-theme="light"] .postureScopeBar,html[data-theme="light"] .postureComparison>div,html[data-theme="light"] .postureHistory article,html[data-theme="light"] .postureOrgCard{background:#fff;border-color:#d9e1eb}
+@media(max-width:1050px){.postureStats{grid-template-columns:repeat(3,minmax(0,1fr))}.postureOrgGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.postureHistory article{grid-template-columns:1fr 1fr}.postureComparison{grid-template-columns:1fr 1fr}}
+@media(max-width:650px){.postureStats{grid-template-columns:repeat(2,minmax(0,1fr))}.postureEffectiveness{grid-template-columns:repeat(2,minmax(0,1fr))}.postureOrgGrid,.postureComparison{grid-template-columns:1fr}.postureScopeBar{align-items:flex-start;flex-direction:column;width:100%}.postureScopeBar select{width:100%}.postureHistory article{grid-template-columns:1fr 1fr}}
