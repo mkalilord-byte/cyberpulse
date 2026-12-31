@@ -426,7 +426,8 @@ with legacy_engine.connect() as connection:
     legacy_tables = set(inspect(connection).get_table_names())
     assert {"watchlists", "watchlist_items", "watchlist_alerts",
             "external_surface_assets", "external_surface_observations",
-            "external_surface_assessments"} <= legacy_tables
+            "external_surface_assessments", "response_cases",
+            "response_case_actions", "response_case_activity"} <= legacy_tables
     alert_columns = {column["name"] for column in inspect(connection).get_columns("alert_events")}
     assert {"correlation_key", "priority_score", "priority_band", "priority_reasons",
             "occurrences", "first_seen_at", "last_seen_at", "updated_at"} <= alert_columns
