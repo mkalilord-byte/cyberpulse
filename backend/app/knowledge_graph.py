@@ -77,11 +77,15 @@ def build_graph(db):
     attacks = db.execute(text("""SELECT id,stix_id,object_type,external_id,name,url,aliases
         FROM attack_objects WHERE revoked=FALSE AND deprecated=FALSE LIMIT 5000""")).mappings().all()
     attack_nodes = {}
+    attack_nodes_by_id = {}
+    attack_types_by_id = {}
     for row in attacks:
         kind = row["object_type"] if row["object_type"] in {"malware","tool","intrusion-set","campaign","attack-pattern"} else "attack-object"
         aid = node(kind, row["stix_id"], row["name"], row["external_id"], stix_id=row["stix_id"],
             url=row["url"], aliases=json.loads(row["aliases"] or "[]"))
         attack_nodes[row["stix_id"]] = aid
+        attack_nodes_by_id[row["id"]] = aid
+        attack_types_by_id[row["id"]] = row["object_type"]
     relationships = db.execute(text("""SELECT source_ref,target_ref,relationship_type,description
         FROM attack_relationships WHERE revoked=FALSE LIMIT 15000""")).mappings().all()
     attack_by_stix = {row["stix_id"]: attack_nodes[row["stix_id"]] for row in attacks}
@@ -97,10 +101,26 @@ def build_graph(db):
         if left and right:
             edge(left, right, rel["correlation_type"], rel["confidence"],
                  {"source": "CyberPulse correlation", "evidence": (rel["evidence"] or "")[:1200]})
-        if rel["ioc_id"] and rel["attack_object_id"] and rel["attack_object_id"] in attack_nodes:
-            edge(ioc_nodes.get(rel["ioc_id"]), attack_nodes[rel["attack_object_id"]],
-                 rel["correlation_type"], rel["confidence"],
-                 {"source": "CyberPulse correlation", "evidence": (rel["evidence"] or "")[:1200]})
+        attack_node = attack_nodes_by_id.get(rel["attack_object_id"]) if rel["attack_object_id"] else None
+        if attack_node and attack_types_by_id.get(rel["attack_object_id"]) == "intrusion-set":
+            # These edges reflect an explicit stored actor reference in a correlation row.
+            # They remain review leads, not proof that the actor operated the event.
+            if rel["event_id"] and rel["event_id"] in event_nodes:
+                edge(attack_node, event_nodes[rel["event_id"]], "actor_telemetry_correlation",
+                     rel["confidence"], {"source": "CyberPulse stored correlation",
+                     "correlation_type": rel["correlation_type"], "correlation_id": rel["id"],
+                     "evidence": (rel["evidence"] or "")[:1200],
+                     "interpretation": "Direct stored actor reference for analyst review only; not attribution proof."})
+            if rel["ioc_id"] and rel["ioc_id"] in ioc_nodes:
+                edge(attack_node, ioc_nodes[rel["ioc_id"]], "actor_telemetry_correlation",
+                     rel["confidence"], {"source": "CyberPulse stored correlation",
+                     "correlation_type": rel["correlation_type"], "correlation_id": rel["id"],
+                     "evidence": (rel["evidence"] or "")[:1200],
+                     "interpretation": "Direct stored actor reference for analyst review only; not actor ownership proof."})
+        elif attack_node and rel["ioc_id"] and rel["ioc_id"] in ioc_nodes:
+            edge(ioc_nodes[rel["ioc_id"]], attack_node, rel["correlation_type"], rel["confidence"],
+                 {"source": "CyberPulse correlation", "evidence": (rel["evidence"] or "")[:1200],
+                  "correlation_id": rel["id"]})
     assets = db.execute(text("""SELECT id,asset_type,asset_value,organization,source_name,confidence,source_url
         FROM external_surface_assets ORDER BY last_seen DESC LIMIT 5000""")).mappings().all()
     for row in assets:
