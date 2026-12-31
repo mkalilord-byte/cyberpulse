@@ -547,6 +547,8 @@ def verify_response_case_action(
     ))
     if action is None:
         raise HTTPException(status_code=404, detail="Response action not found")
+    if action.category not in {"remediation", "containment"}:
+        raise HTTPException(status_code=409, detail="Only remediation or containment actions are eligible for outcome verification")
     if action.status != "completed":
         raise HTTPException(status_code=409, detail="Only completed actions can be independently verified")
     if action.requires_approval and action.approval_status != "approved":
