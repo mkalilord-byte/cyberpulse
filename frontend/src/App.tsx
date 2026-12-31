@@ -13,6 +13,7 @@ import ExecutiveReports from './ExecutiveReports';
 import ThreatHunting from './ThreatHunting';
 import Watchlists from './Watchlists';
 import ExternalSurface from './ExternalSurface';
+import ThreatActorIntel from './ThreatActorIntel';
 type Risk={score:number|null;level:string;coverage:number;factors:Record<string,number>};
 type Event={id:number;source:string;category:string;title:string;summary:string;url:string;severity:string;confidence:string;published_at:string|null;exploitation_status:string;cvss_score:number|null;cvss_severity:string|null;epss_score:number|null;epss_percentile:number|null;correlation_count:number;risk:Risk};
 type Summary={total_events:number;published_today:number;kev_entries:number;connected_sources:number};
@@ -28,7 +29,7 @@ type Correlation={id:number;type:string;confidence:number;evidence:string;ioc:st
 type CorrelationSummary={total:number;by_type:Record<string,number>};
 const navigationGroups=[
  {id:'intelligence',label:'INTELLIGENCE',icon:'◈',items:[
-  {id:'feed',label:'Threat Feed',icon:'◉'},{id:'attack',label:'ATT&CK & Actors',icon:'⌘'},{id:'iocs',label:'IOC Intelligence',icon:'⌁'},{id:'graph',label:'Intelligence Graph',icon:'⌘'},{id:'correlations',label:'Correlations',icon:'⇄'},{id:'correlationquality',label:'Correlation Quality',icon:'◈'},{id:'evidencegaps',label:'Evidence Gaps',icon:'⌕'},{id:'enrichment',label:'Enrichment Quality',icon:'✧'},{id:'advanced',label:'Advanced Threat Intel',icon:'⌘'}
+  {id:'feed',label:'Threat Feed',icon:'◉'},{id:'attack',label:'ATT&CK Knowledge Base',icon:'⌘'},{id:'actorintel',label:'Threat Actor Intelligence',icon:'◎'},{id:'iocs',label:'IOC Intelligence',icon:'⌁'},{id:'graph',label:'Intelligence Graph',icon:'⌘'},{id:'correlations',label:'Correlations',icon:'⇄'},{id:'correlationquality',label:'Correlation Quality',icon:'◈'},{id:'evidencegaps',label:'Evidence Gaps',icon:'⌕'},{id:'enrichment',label:'Enrichment Quality',icon:'✧'},{id:'advanced',label:'Advanced Threat Intel',icon:'⌘'}
  ]},
  {id:'operations',label:'OPERATIONS',icon:'▦',items:[
   {id:'operations',label:'Operations Center',icon:'▦'},{id:'hunting',label:'Threat Hunting',icon:'⌕'},{id:'watchlists',label:'Threat Watchlists',icon:'◉'},{id:'surface',label:'External Attack Surface',icon:'⌖'},{id:'sources',label:'Collector & Data Quality',icon:'◌'}
@@ -131,7 +132,7 @@ export default function App(){
    <div className="sidebarBottom"><i/> SYSTEM ONLINE <small>PUBLIC CTI WORKSPACE</small><a className="legalSourceLink" href="https://github.com/mkalilord-byte/cyberpulse" target="_blank" rel="noreferrer">SOURCE CODE ↗</a><a className="legalLicenseLink" href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noreferrer">AGPL-3.0-or-later · LICENSE</a><small className="legalWarranty">© 2026 CyberPulse contributors · No warranty · Free software</small></div>
   </aside>
   <main className="workspace">
-  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',iocs:'IOC Intelligence',attack:'ATT&CK & Threat Actors',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="topbarActions"><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div><button className="themeToggle" type="button" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} title={theme==='dark'?'Switch to light mode':'Switch to dark mode'}><span aria-hidden="true">{theme==='dark'?'☀':'☾'}</span><b>{theme==='dark'?'Light mode':'Dark mode'}</b></button></div></header>
+  <header className="topbar"><div><span className="eyebrow">CYBERPULSE / WORKSPACE</span><h1>{({overview:'Overview',feed:'Threat intelligence feed',iocs:'IOC Intelligence',attack:'MITRE ATT&CK Knowledge Base',actorintel:'Threat Actor Intelligence',operations:'Intelligence Operations Center',hunting:'Threat Hunting & Investigations',watchlists:'Threat Watchlists & Continuous Monitoring',surface:'External Attack Surface Intelligence',graph:'Interactive Intelligence Graph',correlations:'Intelligence Correlations',correlationquality:'Correlation Quality & Evidence Review',evidencegaps:'Evidence Gaps & Investigation Queue',enrichment:'Threat Intelligence Enrichment 2.0',sources:'Collector & Data Quality',orgintel:'Organization & Country Intelligence',strategic:'Strategic Cyber Risk Intelligence',alerts:'Proactive Alert Center',earlywarning:'Cyber Threat Early Warning',advanced:'Advanced Threat Intelligence',reports:'CTI Executive Reporting'} as Record<string,string>)[activeView]}</h1></div><div className="topbarActions"><div className="live"><i/> PUBLIC INTELLIGENCE FEED <span>·</span> REFRESH 60s</div><button className="themeToggle" type="button" onClick={()=>setTheme(current=>current==='dark'?'light':'dark')} aria-label={theme==='dark'?'Switch to light mode':'Switch to dark mode'} title={theme==='dark'?'Switch to light mode':'Switch to dark mode'}><span aria-hidden="true">{theme==='dark'?'☀':'☾'}</span><b>{theme==='dark'?'Light mode':'Dark mode'}</b></button></div></header>
   {activeView==='overview' && <>
   <section className="hero"><div><div className="eyebrow">GLOBAL THREAT SITUATION</div><h2>Understand the threat.<br/><em>Stay ahead of it.</em></h2><p>Aggregated cybersecurity intelligence from public and community sources.</p></div><div className="heroTag">OPEN SOURCE INTELLIGENCE<br/><b>OSINT · CTI · VULNERABILITY INTEL</b></div></section>
   <section className="stats">
@@ -188,6 +189,7 @@ export default function App(){
   {activeView==='alerts' && <CampaignAlertCenter />}
   {activeView==='earlywarning' && <EarlyWarningCenter />}
   {activeView==='advanced' && <AdvancedThreatIntel />}
+  {activeView==='actorintel' && <ThreatActorIntel />}
   {activeView==='graph' && <GraphExplorer initialQuery={q} />}
   {activeView==='hunting' && <ThreatHunting onOpenGraph={()=>setActiveView('graph')} />}
   {activeView==='watchlists' && <Watchlists />}
