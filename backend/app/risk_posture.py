@@ -44,7 +44,7 @@ def _metric(row):
         "scope": row.scope_key,
         "captured_at": row.captured_at,
         "exposure_risk_score": row.exposure_risk_score,
-        "posture_score": round(100 - row.exposure_risk_score, 1) if row.exposure_risk_score is not None else None,
+        "posture_score": round(100 - row.exposure_risk_score, 1) if row.exposure_risk_score is not None and row.coverage_percent > 0 else None,
         "coverage_percent": row.coverage_percent,
         "asset_count": row.asset_count,
         "assessed_asset_count": row.assessed_asset_count,
@@ -60,6 +60,7 @@ def _metric(row):
         "verification_sample_count": verification_total,
         "verification_effectiveness_percent": effectiveness,
         "assets": _object(row.data_json).get("assets", {}),
+        "assessment_status": "insufficient_evidence" if row.coverage_percent <= 0 or row.exposure_risk_score is None else "assessed",
     }
 
 
@@ -157,9 +158,9 @@ def risk_posture_summary(db: Session = Depends(get_db)):
         ), reverse=True)
     ]
     return {
-        "status": "assessed" if latest["exposure_risk_score"] is not None else "insufficient_evidence",
+        "status": "assessed" if latest["exposure_risk_score"] is not None and latest["coverage_percent"] > 0 else "insufficient_evidence",
         "latest": latest, "organizations": organizations,
-        "interpretation": "Risk posture reflects the latest passive external-surface assessments. Remediation effectiveness counts only actions explicitly verified or marked ineffective with analyst evidence. Completed but unverified actions remain pending verification.",
+        "interpretation": ("Insufficient evidence: coverage is zero or no usable risk score is available. A zero exposure score must not be interpreted as low risk." if latest["assessment_status"] == "insufficient_evidence" else "Risk posture reflects the latest passive external-surface assessments. Remediation effectiveness counts only actions explicitly verified or marked ineffective with analyst evidence. Completed but unverified actions remain pending verification."),
     }
 
 

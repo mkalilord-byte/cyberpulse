@@ -157,26 +157,41 @@ def build_graph(db):
 
 @router.get("/graph")
 def get_graph(q: str = Query("", max_length=240), limit: int = Query(1200, ge=1, le=5000),
-              db: Session = Depends(get_db)):
-    # Rebuild from source-of-truth records so graph state cannot drift from intelligence tables.
-    nodes, edges = build_graph(db)
-    query = q.strip().casefold()
+              offset: int = Query(0, ge=0, le=100000), db: Session = Depends(get_db)):
+    """Read persisted graph data only; never rebuild it during a GET request."""
+    query = q.strip()
+    params = {"limit": limit, "offset": offset}
+    where = "n.active=TRUE"
     if query:
-        matching = {key for key, value in nodes.items()
-            if query in value["label"].casefold() or query in str(value.get("external_id") or "").casefold()
-            or query in json.dumps(value["attributes"], ensure_ascii=False).casefold()}
-        linked = set(matching)
-        for item in edges.values():
-            if item["source"] in matching or item["target"] in matching:
-                linked.update([item["source"], item["target"]])
-        nodes = {key:value for key,value in nodes.items() if key in linked}
-        edges = {key:value for key,value in edges.items() if item_in_nodes(value, linked)}
-    node_list = [{**value, **value.get("attributes", {})} for value in list(nodes.values())[:limit]]
-    allowed = {item["id"] for item in node_list}
-    edge_list = [item for item in edges.values() if item["source"] in allowed and item["target"] in allowed][:limit*4]
-    return {"nodes": node_list, "edges": edge_list, "total_nodes": len(nodes), "total_edges": len(edges),
-        "limit": limit, "generated_at": datetime.now(timezone.utc).isoformat(),
-        "note": "Graph entities retain source-backed context. Shared labels, co-occurrence and heuristic links are not proof of compromise, causality or threat-actor attribution."}
+        where += " AND (n.label ILIKE :query OR COALESCE(n.external_id, '') ILIKE :query OR n.attributes_json ILIKE :query)"
+        params["query"] = f"%{query}%"
+    total_nodes = db.execute(text(f"SELECT COUNT(*) FROM intelligence_graph_nodes n WHERE {where}"), params).scalar() or 0
+    rows = db.execute(text(f"""SELECT n.id,n.node_type,n.label,n.external_id,n.attributes_json
+        FROM intelligence_graph_nodes n WHERE {where}
+        ORDER BY n.node_type,n.label,n.id LIMIT :limit OFFSET :offset"""), params).mappings().all()
+    node_list = []
+    for row in rows:
+        try: attrs = json.loads(row["attributes_json"] or "{}")
+        except (TypeError, ValueError): attrs = {}
+        node_list.append({"id":row["id"],"type":row["node_type"],"label":row["label"],"external_id":row["external_id"],**attrs})
+    allowed = [item["id"] for item in node_list]
+    edge_list = []
+    if allowed:
+        edge_rows = db.execute(text("""SELECT id,source_id AS source,target_id AS target,relationship,confidence,evidence_json
+            FROM intelligence_graph_edges WHERE active=TRUE AND source_id = ANY(:node_ids) AND target_id = ANY(:node_ids)
+            ORDER BY confidence DESC,id LIMIT :edge_limit"""),
+            {"node_ids":allowed,"edge_limit":min(limit*4,20000)}).mappings().all()
+        for row in edge_rows:
+            try: evidence = json.loads(row["evidence_json"] or "{}")
+            except (TypeError, ValueError): evidence = {}
+            edge_list.append({"id":row["id"],"source":row["source"],"target":row["target"],"relationship":row["relationship"],"confidence":row["confidence"],"evidence":evidence})
+    total_edges = db.execute(text("SELECT COUNT(*) FROM intelligence_graph_edges WHERE active=TRUE")).scalar() or 0
+    latest = db.execute(text("SELECT id,captured_at,node_count,edge_count,source_counts_json FROM intelligence_graph_snapshots ORDER BY captured_at DESC,id DESC LIMIT 1")).mappings().first()
+    return {"nodes":node_list,"edges":edge_list,"total_nodes":total_nodes,"total_edges":total_edges,
+        "limit":limit,"offset":offset,"has_more":offset+len(node_list)<total_nodes,
+        "snapshot":dict(latest) if latest else None,"status":"ready" if latest else "awaiting_graph_snapshot",
+        "generated_at":datetime.now(timezone.utc).isoformat(),
+        "note":"Graph reads use persisted data. Shared labels, co-occurrence and heuristic links are not proof of compromise, causality or attribution."}
 
 
 def item_in_nodes(edge, node_ids):

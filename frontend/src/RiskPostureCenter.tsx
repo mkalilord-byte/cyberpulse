@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 
 type Metric={
- id:number;scope:string;captured_at:string;exposure_risk_score:number|null;posture_score:number|null;
+ id:number;scope:string;captured_at:string;exposure_risk_score:number|null;posture_score:number|null;assessment_status?:string;
  coverage_percent:number;asset_count:number;assessed_asset_count:number;critical_assets:number;high_assets:number;
  open_cases:number;overdue_cases:number;planned_actions:number;completed_actions:number;verified_actions:number;
  ineffective_actions:number;awaiting_verification:number;verification_sample_count:number;
@@ -31,12 +31,13 @@ export default function RiskPostureCenter(){
   return()=>{active=false;window.clearInterval(timer)};
  },[scope]);
  const latest=scope?(summary?.organizations.find(item=>item.scope===scope)||null):summary?.latest;
+ const insufficient=!!latest&&(latest.assessment_status==='insufficient_evidence'||latest.coverage_percent<=0||latest.exposure_risk_score===null);
  return <section className="riskPostureWorkspace">
   <div className="toolbar"><div><h3>Continuous Risk Posture & Remediation Effectiveness</h3><p>Collector-cycle snapshots, comparable exposure trends and independently verified remediation outcomes.</p></div><span className="correlationTotal">CONTINUOUS MEASUREMENT</span></div>
   {error&&<div className="error">{error}</div>}
   {loading?<div className="empty">Loading posture history…</div>:!latest?<div className="empty">No posture snapshots yet. The first snapshot is recorded automatically after a successful collector cycle completes passive exposure assessment.</div>:<>
    <div className="postureStats">
-    <div><b>{latest.exposure_risk_score===null?'Unassessed':latest.exposure_risk_score.toFixed(1)+'/100'}</b><span>EXPOSURE RISK</span></div>
+    <div><b>{insufficient?'Insufficient evidence':latest.exposure_risk_score===null?'Unassessed':latest.exposure_risk_score.toFixed(1)+'/100'}</b><span>{insufficient?'EXPOSURE RISK · NOT ASSESSED':'EXPOSURE RISK'}</span></div>
     <div><b>{latest.coverage_percent.toFixed(1)}%</b><span>ASSESSMENT COVERAGE</span></div>
     <div><b>{latest.assessed_asset_count}/{latest.asset_count}</b><span>ASSESSED ASSETS</span></div>
     <div><b>{latest.critical_assets}</b><span>CRITICAL ASSETS</span></div>
@@ -54,6 +55,7 @@ export default function RiskPostureCenter(){
      <option value="">Global scope</option>{summary!.organizations.map(item=><option key={item.scope} value={item.scope}>{item.scope}</option>)}
     </select>
    </div>
+   {insufficient&&<div className="error postureInsufficient"><b>Insufficient evidence</b><p>Coverage is zero or no valid assessment score is available. This is not a zero-risk result and no positive posture score is reported.</p></div>}
    <div className="postureComparison">
     <div><span>OBSERVED RISK MOVEMENT</span><b>{latest.comparison.comparable?delta(latest):'Not comparable'}</b>
      <small>{latest.comparison.comparable?(String(latest.comparison.matched_assets)+' same assessed assets compared'):'Requires at least one asset assessed in both snapshots'}</small>
@@ -65,7 +67,7 @@ export default function RiskPostureCenter(){
    {history.length===0?<div className="empty">No history available for this scope.</div>:<div className="postureHistory">
     {history.map(item=><article key={item.id}>
      <div><b>{date(item.captured_at)}</b><small>{item.assessed_asset_count}/{item.asset_count} assets assessed · {item.coverage_percent.toFixed(1)}% coverage</small></div>
-     <strong>{item.exposure_risk_score===null?'Unassessed':item.exposure_risk_score.toFixed(1)+'/100'}</strong>
+     <strong>{item.assessment_status==='insufficient_evidence'||item.coverage_percent<=0?'Insufficient evidence':item.exposure_risk_score===null?'Unassessed':item.exposure_risk_score.toFixed(1)+'/100'}</strong>
      <span className={item.comparison.direction==='decreased'?'postureBetter':item.comparison.direction==='increased'?'postureWorse':''}>
       {item.comparison.comparable?delta(item)+' risk':'First / incomparable'}
      </span>
