@@ -59,16 +59,18 @@ async def lifespan(app: FastAPI):
         command.upgrade(migration_config, "head")
     async def refresh_graph_loop():
         from .knowledge_graph import build_graph
-        while True:
+        def refresh_once():
             db = SessionLocal()
             try:
-                await asyncio.to_thread(build_graph, db)
+                build_graph(db)
             except Exception:
                 import logging
                 logging.getLogger(__name__).exception("Scheduled intelligence graph refresh failed")
                 db.rollback()
             finally:
                 db.close()
+        while True:
+            await asyncio.to_thread(refresh_once)
             await asyncio.sleep(max(900, int(os.getenv("GRAPH_REFRESH_INTERVAL_SECONDS", "3600"))))
 
     graph_task = asyncio.create_task(refresh_graph_loop())
