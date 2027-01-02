@@ -160,7 +160,7 @@ def risk_posture_summary(db: Session = Depends(get_db)):
     return {
         "status": "assessed" if latest["exposure_risk_score"] is not None and latest["coverage_percent"] > 0 else "insufficient_evidence",
         "latest": latest, "organizations": organizations,
-        "interpretation": ("Insufficient evidence: coverage is zero or no usable risk score is available. A zero exposure score must not be interpreted as low risk." if latest["assessment_status"] == "insufficient_evidence" else "Risk posture reflects the latest passive external-surface assessments. Remediation effectiveness counts only actions explicitly verified or marked ineffective with analyst evidence. Completed but unverified actions remain pending verification.",
+        "interpretation": ("Insufficient evidence: coverage is zero or no usable risk score is available. A zero exposure score must not be interpreted as low risk." if latest["assessment_status"] == "insufficient_evidence" else "Risk posture reflects the latest passive external-surface assessments. Remediation effectiveness counts only actions explicitly verified or marked ineffective with analyst evidence. Completed but unverified actions remain pending verification."),
     }
 
 
