@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import re
 import json
 import os
+import asyncio
 from fastapi import FastAPI, Depends, Query, Request, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, func, or_, text
@@ -56,7 +57,27 @@ async def lifespan(app: FastAPI):
                 lock_connection.execute(text("SELECT pg_advisory_unlock(7410923)"))
     else:
         command.upgrade(migration_config, "head")
+    async def refresh_graph_loop():
+        from .knowledge_graph import build_graph
+        while True:
+            db = SessionLocal()
+            try:
+                await asyncio.to_thread(build_graph, db)
+            except Exception:
+                import logging
+                logging.getLogger(__name__).exception("Scheduled intelligence graph refresh failed")
+                db.rollback()
+            finally:
+                db.close()
+            await asyncio.sleep(max(900, int(os.getenv("GRAPH_REFRESH_INTERVAL_SECONDS", "3600"))))
+
+    graph_task = asyncio.create_task(refresh_graph_loop())
     yield
+    graph_task.cancel()
+    try:
+        await graph_task
+    except asyncio.CancelledError:
+        pass
 
 app = FastAPI(title="CyberPulse API", version="0.5.0", lifespan=lifespan)
 app.include_router(intelligence_router)
